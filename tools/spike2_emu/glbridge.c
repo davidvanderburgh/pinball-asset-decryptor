@@ -37,6 +37,7 @@ extern int usleep(unsigned int);
  * the game's runs faster - else the 10 s "host stalled" limit below would be
  * 1.25 s at 8x. Weak: without the shim, usleep is the wall clock anyway. */
 extern void pad_real_sleep_us(long long) __attribute__((weak));
+extern long long pad_real_us(void) __attribute__((weak));
 static void host_wait(void)
 {
     if (pad_real_sleep_us) pad_real_sleep_us(50);
@@ -289,12 +290,13 @@ void pad_target(int disp)
 
 void pad_present(void)
 {
-    unsigned int v[1];
+    unsigned int v[2];
     if (!bridge_init()) return;
     frame_no++;
     viv_probe_own();                                     /* item 67 */
     v[0] = (unsigned int)frame_no;
-    emit_u(PADGL_SWAP, v, 1);
+    v[1] = pad_real_us ? (unsigned int)pad_real_us() : 0;    /* PAD-2709: when, for a video */
+    emit_u(PADGL_SWAP, v, pad_real_us ? 2 : 1);
     hdr->frame_seq++;
     /* Frames in flight. Every one of these is 16.7 ms between the game reacting
      * to a switch and the picture showing it, so this is an input-latency knob

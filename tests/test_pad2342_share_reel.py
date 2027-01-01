@@ -363,6 +363,8 @@ def test_the_window_makes_the_video(project, clips, tmp_path, monkeypatch):
         assert _wait(w, lambda: not w.state("shellx")["reel"]["finding"])
         st = w.state("shellx")["reel"]
         assert st["title"] == "proj" and st["cards"] is True and st["card"] == ""
+        assert w.call("shellx.reel_choose", "Mine: a/b") is True
+        assert _wait(w, lambda: w.state("shellx")["reel"]["step"] == "ready", timeout=60)
         assert w.call("shellx.reel_make", "Mine: a/b") is True
         assert _wait(w, lambda: len(asked) > 1, timeout=60)
         assert asked[0] == "Mine a b reel.mp4" and str(out) in asked[1] and out.stat().st_size > 5000

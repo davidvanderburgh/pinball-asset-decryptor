@@ -64,6 +64,9 @@ def main():
                 page.locator(sel).first.evaluate("e => e.scrollIntoView({block: 'start'})")
                 time.sleep(1.5)
                 page.screenshot(path=os.path.join(out, "%s_r26_%s.png" % (prefix, name)))
+            if "--music" in sys.argv:                             # round 27: the Music card, with the tiebreaker's part
+                shoot("music", ".po-opt:has(.po-does:has-text('music for each part'))")
+                return
             if prefix == "after":
                 for k, v in (("tick.on", True), ("tick.secs", 10), ("timeup.on", True), ("timeup.sound", "gong"),
                              ("gi_dark", True), ("tie.min", 3.25), ("tie.max", 7.27)):

@@ -4,6 +4,8 @@
 import { html, useEffect, useLayoutEffect, useRef, useState, Button, Modal, Note, Progress, Seg, Spinner, tip, call, cx, mediaUrl }
   from "../core/ui.js";
 import { useWipe, WipeCover } from "../core/wipe.js";
+import { still } from "../core/motion.js";
+import { arrive, drawCell, onTheWay } from "./cutout_motion.js";
 
 for (const href of ["/static/css/tabs/cutout.css"]) {
   if (typeof document !== "undefined" && !document.querySelector(`link[href="${href}"]`)) {
@@ -21,7 +23,7 @@ const TITLE = "Cut out the subject";
 const STEPS = 50;               // brush strokes Undo goes back
 const ZOOMS = [1, 1.5, 2, 3, 4, 6, 8];
 const TOOLS = [
-  { value: "compare", label: "Compare", title: "Drag the line to see the picture before and after." },
+  { value: "compare", label: "Compare", title: "Click the picture to flip between before and after, or drag the line to compare them." },
   { value: "keep", label: "Keep", title: "Paint to bring back a part that went missing." },
   { value: "remove", label: "Remove", title: "Paint to take away a part that should not be there." },
 ];
@@ -37,10 +39,14 @@ const stampOf = (d) => {
   return c;
 };
 
+const arrived = new Set();       // the results that have been shown arriving: each does once
+
 // The picture over its new background, with the picture as it was wiped over it. api: what the footer and the bar call.
 function Stage({ pic, tool, size, zoom, behind, api, onStrokes, onFail }) {
   const box = useRef(null), canvas = useRef(null), ring = useRef(null);
-  const wipe = useWipe("Compare the picture before and after");
+  const layer = useRef(null), shot = useRef(null), land = useRef(null);
+  const wipe = useWipe("Compare the picture before and after", { flip: true, start: 0 });
+  const [arriving, setArriving] = useState(() => !pic.empty && !arrived.has(pic.mask) && !still());
   const [room, setRoom] = useState(null);
   const [ready, setReady] = useState(false);
   const art = useRef({ front: null, mask: null, was: null, undo: [], redo: [], stroke: null });
@@ -70,16 +76,35 @@ function Stage({ pic, tool, size, zoom, behind, api, onStrokes, onFail }) {
 
   useEffect(() => {
     let gone = false;
-    Promise.all([loadPic(pic.front), loadPic(pic.mask)]).then(([front, mask]) => {
+    Promise.all([loadPic(pic.front), loadPic(pic.mask), arriving ? loadPic(pic.before) : null]).then(([front, mask, before]) => {
       if (gone) return;
       const a = art.current;
-      a.front = front;
+      a.front = front; a.before = before;
       a.mask = sheet(w, h); a.was = sheet(w, h);
       a.mask.getContext("2d").drawImage(mask, 0, 0);
       draw(); setReady(true);
     }).catch(() => { if (!gone) onFail(); });
     return () => { gone = true; };
   }, [pic.mask]);
+
+  // PAD-2721: the result arrives over the picture as it was.  Any press or key, another tool or zoom ends it at once.
+  useLayoutEffect(() => {
+    if (!ready || !arriving) return undefined;
+    arrived.add(pic.mask);
+    const over = () => { art.current.before = null; setArriving(false); };
+    try {
+      shot.current.getContext("2d").drawImage(art.current.before, 0, 0, w, h);
+      land.current = arrive({ layer: layer.current, was: shot.current, front: canvas.current, mask: art.current.mask, over });
+    } catch (e) { over(); return undefined; }
+    const cut = () => land.current();
+    document.addEventListener("pointerdown", cut, true);
+    document.addEventListener("keydown", cut, true);
+    return () => {
+      document.removeEventListener("pointerdown", cut, true);
+      document.removeEventListener("keydown", cut, true);
+      cut();
+    };
+  }, [ready, arriving, tool, zoom, room && room.join()]);
 
   const told = () => onStrokes({ undo: art.current.undo.length, redo: art.current.redo.length });
   const back = (from, to, part) => {
@@ -160,16 +185,38 @@ function Stage({ pic, tool, size, zoom, behind, api, onStrokes, onFail }) {
     if (m) { el.scrollLeft = m[0] * el.scrollWidth - el.clientWidth / 2; el.scrollTop = m[1] * el.scrollHeight - el.clientHeight / 2; }
   }, [k]);
   return html`<div class="co-stage" ref=${box} onScroll=${keepMid}>
-    <div class=${cx("co-pic", k >= 3 && "big", !behind && "clear")} style=${`width:${w * k}px;height:${h * k}px;${behind ? `background:${behind};` : ""}${wipe.style}`}>
+    <div class=${cx("co-pic", k >= 3 && "big", !behind && "clear")} style=${`width:${w * k}px;height:${h * k}px;${behind ? `background:${behind};` : ""}${wipe.style};--lean:${(1 - wipe.split / 50) * 18}px`}>
       ${tool === "keep" ? html`<img class="co-ghost" src=${mediaUrl(pic.before)} alt="" />` : null}
       <canvas ref=${canvas} width=${w} height=${h}></canvas>
-      ${ready && !painting ? html`<img class="wipe-before co-before" src=${mediaUrl(pic.before)} alt="" />
-        <${WipeCover} wipe=${wipe} left="Before" right="After" cls="co-cover" />` : null}
+      ${ready && arriving ? html`<div class="co-arrive" ref=${layer}><canvas ref=${shot} width=${w} height=${h}></canvas></div>` : null}
+      ${ready && !arriving && !painting ? html`<img class="wipe-before co-before" src=${mediaUrl(pic.before)} alt="" />
+        <${WipeCover} wipe=${wipe} left="Before" right="After" cls=${cx("co-cover", wipe.split <= 0 && "all-after", wipe.split >= 100 && "all-before")} />` : null}
       ${painting ? html`<div class="co-brush" onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}
           onPointerLeave=${() => { if (ring.current) ring.current.style.opacity = "0"; }}>
         <i ref=${ring} class=${cx("co-ring", tool)} style=${`width:${size * k}px;height:${size * k}px`}></i></div>` : null}
       ${ready ? null : html`<div class="co-wait"><${Spinner} /></div>`}
     </div>
+  </div>`;
+}
+
+// PAD-2721: a clip at work: up to ten of its frames, each there as soon as it is cut.  What was there when the window opened
+// just stands there.
+function Frame({ path, share, now, isNew, ratio }) {
+  const dots = useRef(null);
+  const [there, setThere] = useState(false);
+  useLayoutEffect(() => { if (!there) drawCell(dots.current, share); }, [share, there]);
+  return html`<div class=${cx("co-cell", now && "now")} style=${`aspect-ratio:${ratio}`}>
+    <canvas ref=${dots}></canvas>
+    ${path ? html`<div class=${cx("co-shot", there && "on", isNew && "new")}><img src=${mediaUrl(path)} alt="" onLoad=${() => setThere(true)} /></div>` : null}
+  </div>`;
+}
+
+function FilmStrip({ strip }) {
+  const { w, h, want, got, at } = strip, had = useRef(got);
+  const now = got.indexOf("");
+  return html`<div class="co-strip" style=${`--cw:${Math.round(Math.min(150, (150 * w) / h))}px`} aria-hidden="true">
+    ${got.map((path, i) => html`<${Frame} key=${want[i]} path=${path} now=${i === now} ratio=${`${w}/${h}`}
+      share=${i === now && !still() ? onTheWay(want, i, at) : 0} isNew=${!had.current[i]} />`)}
   </div>`;
 }
 
@@ -251,12 +298,13 @@ export function CutoutModal({ c, ns }) {
       <${Button} kind="primary" title="Cuts every frame, then makes the new clip this row's replacement." onClick=${() => call(`${ns}.cutout_clip`)}>Cut out the whole clip<//>`
     : st === "clip" ? html`${stop}<span class="grow"></span><${Button} title="The clip carries on in the background. Open this window again to see how far it is." onClick=${close}>Close<//>`
     : html`<span class="grow"></span>${c.retry ? html`<${Button} onClick=${start}>Try again<//>` : null}<${Button} kind="primary" onClick=${close}>Close<//>`;
-  return html`<${Modal} title=${TITLE} icon="scissors" sticky xwide=${st === "try"} cls="co-modal" onClose=${close} footer=${foot}>
+  return html`<${Modal} title=${TITLE} icon="scissors" sticky xwide=${st === "try" || st === "clip"} cls="co-modal" onClose=${close} footer=${foot}>
     <div class="stack co-body">
       <div class="b ellip" ...${tip(c.name)}>${c.name}</div>
       ${st === "ask" ? html`<div>${clip ? "Finds the person or thing in the clip and makes everything around it see-through." : "Finds the person or thing in the picture and makes everything around it see-through."}</div>
         <div class="muted">${`It works on this computer and nothing is sent anywhere. The first use downloads ${c.size} MB, once. It needs about 6 GB of free memory while it works.`}</div>` : null}
       ${st === "work" || st === "clip" ? html`<${Progress} pct=${c.pct} busy=${c.busy} /><div class="small muted" role="status">${c.text}</div>` : null}
+      ${st === "clip" && c.strip ? html`<${FilmStrip} strip=${c.strip} />` : null}
       ${st === "clip" ? html`<div class="muted">You can close this window. The clip becomes the replacement when it is done.</div>` : null}
       ${st === "try" ? html`<${Stage} key=${c.pic.mask} pic=${c.pic} tool="compare" size=${2} zoom=${1} behind="" api=${none} onStrokes=${() => {}} onFail=${() => {}} />
         ${c.pic.empty ? html`<${Note} kind="warn">No clear subject was found in this frame.<//>` : null}

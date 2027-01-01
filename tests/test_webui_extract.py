@@ -88,11 +88,11 @@ LAYOUT = {
     "ap": (".pkg", False, [], False, False, False, False),
     "bof": (".fun", False, ["godot"], False, False, False, False),
     "cgc": (".img", True, [], False, False, False, False),
-    "data_east": (".zip", False, [], False, False, True, True),
+    "data_east": (".zip", False, [], False, False, True, False),
     "dp": (".zip", True, [], False, False, False, False),
     "jjp": (".iso", True, [], True, True, False, False),
     "pb": (".upd", False, [], False, False, False, False),
-    "sega": (".zip", False, [], False, False, True, True),
+    "sega": (".zip", False, [], False, False, True, False),
     "capcom": (".zip", False, [], False, False, True, False),
     "spooky": (".pkg", False, ["godot"], False, False, False, False),
     "stern": ("Card image", True, ["audio", "video", "images", "text"],
@@ -402,14 +402,14 @@ def test_era_auto_switch(tmp_path, monkeypatch):
         # the era switch re-probes the input: its badge lands on a later
         # loop turn, which a loaded machine can push past _settle's rounds
         end = time.time() + 15
-        while w.state("extract")["badge"] is None and time.time() < end:
+        while (w.state("extract")["input_label"] != "ROM zip"
+               and time.time() < end):
             _settle(w, rounds=1)
             time.sleep(0.05)
         st = w.state("extract")
         assert st["input_label"] == "ROM zip"
         assert st["capture_cap"] is True
-        assert st["badge"]["text"] == ("Extract only — this format has no "
-                                       "Write/Replace support.")
+        assert st["badge"] is None      # PAD-2712: Whitestar has a Write
         assert w.state("shell")["mfr"]["era"] == "whitestar"
 
 

@@ -1133,7 +1133,7 @@ countdown running. The tab's **?** explains each control.
   rounds** on the Split Flipper Battle page.
 - **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
 - **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, and turn the playfield lights out until the next round.
-- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background and wait.
+- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background, music and wait.
 - **Bot play.** **Let a bot play it** on the Split Flipper Battle page plays whole matches in the emulator, on Spike 2 and Spike 3. It shows the health left after each round.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
   **⇄ SWAP TEXT** on for it, which is off by default.
@@ -1522,6 +1522,9 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Retheme map > Share reel…** makes a video of about a minute, ready to post.
 
+- **Choose clips** fills a strip of film with what the video will show, each clip with its picture and length. Nothing is drawn yet.
+- **Leave a clip out:** drag it off the strip, or select it and press Delete. The video gets shorter by that clip. **Put back** brings back every clip you left out.
+- **Make video…** asks where to save it and draws what is on the strip. A line runs along the strip to show how far it is. Afterward you can change the strip and make another one.
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
 - **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.

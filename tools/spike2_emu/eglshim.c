@@ -16,6 +16,9 @@ extern int nanosleep(const void *, void *);
  * and the game's clock IS the wall's there. */
 extern long long pad_real_us(void) __attribute__((weak));
 extern void pad_real_sleep_us(long long) __attribute__((weak));
+/* PAD-2709: hwshim's look at the switch block - is a video being recorded */
+extern int pad_filming(void) __attribute__((weak));
+extern void pad_film_swap(int late) __attribute__((weak));
 extern int snprintf(char *, unsigned long, const char *, ...);
 extern char *getenv(const char *);
 
@@ -166,11 +169,15 @@ struct ts_ { long sec, nsec; };
  * as many pictures a real second, and the renderer would pay for every one.
  * On the wall clock the game builds 30 a real second at any speed and skips
  * the rest, as it does on a machine whose GPU is slow (PAD-301); at 1x the
- * two clocks are the same clock and nothing changes. */
-static unsigned long long now_us(void)
+ * two clocks are the same clock and nothing changes.
+ *
+ * PAD-2709: UNLESS A VIDEO IS BEING RECORDED. That wants every picture the game
+ * would have drawn at 1x, so `film` puts the pacing on the game's clock, and the
+ * sleep with it (nanosleep, which hwshim shortens by the speed). */
+static unsigned long long now_us(int film)
 {
     struct tv_ t;
-    if (pad_real_us) return (unsigned long long)pad_real_us();
+    if (pad_real_us && !film) return (unsigned long long)pad_real_us();
     gettimeofday(&t, 0);
     return (unsigned long long)t.sec * 1000000ULL + (unsigned long long)t.usec;
 }
@@ -215,7 +222,9 @@ int eglSwapBuffers(void *dpy, void *surf)
 {
     static unsigned long long next_us;
     static int policy_said, suppressed;
-    unsigned long long now = now_us();
+    static int was_film;
+    const int film = pad_filming && pad_filming();
+    unsigned long long now = now_us(film);
     const unsigned long long frame_us = swap_frame_us();
     unsigned long s = (unsigned long)surf;
     int slot = ((s & ~0xfful) == 0x4000ul) ? (int)(s & 0xff) : 0;
@@ -290,13 +299,16 @@ int eglSwapBuffers(void *dpy, void *surf)
         }
     }
 
+    if (film != was_film) { next_us = 0; was_film = film; }     /* the other clock */
     if (!next_us) next_us = now;
+    /* late = a whole picture was lost and the pacing starts over; a steady lag within one loses none */
+    if (film && pad_film_swap) pad_film_swap(now > next_us + frame_us);
     if (now < next_us) {
         struct ts_ req;
         unsigned long long d = next_us - now;
         req.sec = (long)(d / 1000000ULL);
         req.nsec = (long)((d % 1000000ULL) * 1000ULL);
-        if (pad_real_sleep_us) pad_real_sleep_us((long long)d);
+        if (pad_real_sleep_us && !film) pad_real_sleep_us((long long)d);
         else nanosleep(&req, 0);
     }
     next_us += frame_us;

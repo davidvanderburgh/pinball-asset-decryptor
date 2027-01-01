@@ -847,6 +847,8 @@ def test_a_run_opens_the_two_windows_in_the_native_app(rig, tmp_path,
     from pinball_decryptor.webui import emulate_spike1_core as tks1
     # the rig's own DMD / 16-segment decoders (pure Python in the repo)
     monkeypatch.setenv("PAD_SPIKE1_EMU_DIR", tks1.DEFAULT_RIG_DIR)
+    # Rewind asks the running game as WSL's root (PAD-2735); there is no game here, nor WSL on Linux or a Mac
+    monkeypatch.setattr(tks1, "rewind_link", lambda **told: None)
     with web_app(tmp_path, mfr="stern", era="spike1") as w:
         w.ctx.host = _native_host(w.ctx.token)
         svc = _svc(w)
@@ -914,6 +916,8 @@ def test_a_window_that_will_not_open_hands_over_to_the_cards(
         rig, tmp_path, no_procs, monkeypatch, fake_webview):
     from pinball_decryptor.webui import emulate_spike1_core as tks1
     monkeypatch.setenv("PAD_SPIKE1_EMU_DIR", tks1.DEFAULT_RIG_DIR)
+    # Rewind asks the running game as WSL's root (PAD-2735); there is no game here, nor WSL on Linux or a Mac
+    monkeypatch.setattr(tks1, "rewind_link", lambda **told: None)
     wv = sys.modules["webview"]
     real = wv.create_window
 

@@ -33,8 +33,9 @@ drops it 300 ms after one is left, and takes sounds less than 400 ms apart as on
 `core/jackpot_sounds.py` picks those sounds out of a game's own files by name: a jackpot being lit, built up or missed is
 not one. Monster Bash counts no jackpots, so its lights never flash for one.
 
-They cannot go on Spooky's three pinHeck games (the board has no network), Alice in Wonderland (nothing of ours runs in
-it), Pedretti's games (no remote access and no score feed), Spike 1 (no runtime of ours that reaches the network) or a
+Alice's Adventures in Wonderland has them in its rules library (PAD-2755, `plugins/dp/aaiw_feed.h`).
+
+They cannot go on Spooky's three pinHeck games (the board has no network), Pedretti's games (no remote access and no score feed), Spike 1 (no runtime of ours that reaches the network) or a
 game run from ROMs.
 
 A new engine is proven against the one story in `tests/test_pad2529_lights_on_machine.py`; on the emulator with

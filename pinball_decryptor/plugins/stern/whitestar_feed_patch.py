@@ -8,7 +8,8 @@ into unused 0xFF filler, and the timer interrupt's vector points at a few bytes 
 game's own handler. Nothing of the game's own code is changed.
 
 With the initials a second piece (whitestar_initials.asm) goes into another gap. The game's own routine for calling code in
-another bank runs it, from four places of the game's end, each long enough for that call (:class:`Pages`)."""
+another bank runs it, from four places of the game's end, each long enough for that call (:class:`Pages`). A third (whitestar_question.asm), which that one
+calls, asks "Send scores?" first."""
 import json
 import os
 import re
@@ -20,8 +21,8 @@ FIRQ = 0x1FFF6                          # the vector
 ADJUST, SUM = 0x1FFED, 0x1FFEE
 #: memory no Whitestar game was seen using, 38 bytes of it; the first one the game's code does not name
 SPARE, USED = (0x1530, 0x1508, 0x1560, 0x10A0, 0x10C8, 0x0C50, 0x0C80, 0x0CB0, 0x0CE0), 38
-#: and with the initials: 3 bytes more there, and 64 for the letters, beside it
-USED_INITIALS, LETTERS, LETTERS_USED = 41, (0x0C7A, 0x0C10, 0x0CBE, 0x0CAE, 0x0C81), 64
+#: and with the initials: 4 bytes more there, and 64 for the letters, beside it
+USED_INITIALS, LETTERS, LETTERS_USED = 42, (0x0C7A, 0x0C10, 0x0CBE, 0x0CAE, 0x0C81), 64
 BAUD = 57600
 PIN = 0x20                              # J3 pin 11, in $200b
 _FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "resources", "whitestar_feed",
@@ -64,6 +65,7 @@ class Pages:
     rank: int                           # the place in the table looked up, to copy the letters there
     champ: int                          # a champion's first two letters copied
     end: int                            # a new game allowed again: every page is done
+    question: object = None             # what whitestar_question.asm is given, None: this chip has no such places
 
 
 def _one(name, pattern, d, start=0):
@@ -157,7 +159,36 @@ def _pages(d, s):
     typing = there(n["TYPING"])
     end = _only("end", rb"\xb6" + typing + rb"\x84\xef\xb7" + typing, d[FIXED:])
     return Pages(n, page, far.group(1) == b"\xf6", limit.start(1), rank.start(),
-                 champ.start(), FIXED + end.start())
+                 champ.start(), FIXED + end.start(), _question(d, n, page))
+
+
+#: the switches read into memory, 8 columns of them: where the first goes, in the zero page
+SWITCHES = (rb"\xb6\x34\x00\x84\xfb[\xaa\xba]\xe0\xc6\x02\xf7\x33\x00\x43\x97(.)",
+            rb"\xb6\x34\x00\xc6\x02\xf7\x33\x00\xf7..\x97.\x43\xd6(.)",
+            rb"\xb6\x34\x00\xf6..\x58.{5,40}?\x43\xe6\x88(.)\xa7\x88\1")
+START = 6                               # the Start button's column
+#: how far in front of "no game is being played" the Start button's routine asks whether someone is typing
+ASKS = 0x120
+
+
+def _question(d, n, page):
+    """The places "Send scores?" needs, or None: the initials do without it then."""
+    at = (FIXED - 0x8000 if page is None else page * BANK - 0x4000) + n["PAGE"]
+    # the page starts its music first of all
+    tune = re.compile(rb"(?:\x86(.))?\xbd([\x80-\xff].)", re.S).match(d, at)
+    queue = {m.group(1) for m in re.finditer(rb"\x8e(..)\xe6\x84\x26.\x8e..\xe6\x84\x27", d, re.S)}
+    column = {m.group(1) for p in SWITCHES for m in re.finditer(p, d, re.S)}
+    typing = b"\xb6" + re.escape(n["TYPING"].to_bytes(2, "big"))
+    # Start: a new game when none is being played, nothing when the next bit is set
+    press = [m.start() for m in re.finditer(typing + rb"\x85\x08\x10\x26..\x85\x02\x26", d[FIXED:], re.S)]
+    if not tune or len(queue) != 1 or len(column) != 1 or len(press) != 1:
+        return None
+    press = FIXED + press[0]
+    # Austin Powers never asks there whether someone is typing: the Start that answers would be a new game
+    asks = re.search(typing + rb"\x85\x10", d[press - ASKS:press], re.S)
+    return {"NAMES": n["NAMES"], "RAM": n["RAM"], "SLEEP": n["SLEEP"], "TUNE": int.from_bytes(tune.group(2), "big"),
+            "TUNEN": (tune.group(1) or b"\0")[0], "QUEUE": int.from_bytes(queue.pop(), "big"),
+            "START": column.pop()[0] + START, "PRESS": None if asks else press}
 
 
 def _gaps(d, start, end, size):
@@ -190,25 +221,75 @@ def _body(org, s, game, port, live):
 RANKED = 6
 
 
-def _put_initials(out, p):
-    """The piece that asks for the initials into a gap of *out*, and the calls to it into the game."""
-    made = _made()["initials"]["ask"]
+#: the values that are one byte of a piece; the others are addresses
+ONE_BYTE = ("PAGEB", "SKIP", "RANKED", "QUESTB", "TUNEN")
+
+
+def _filled(made, values):
+    """The bytes of a piece with the game's own *values* in them."""
     code = bytearray.fromhex(made["code"])
+    for name, places in made["fixes"].items():
+        size = 1 if name in ONE_BYTE else 2
+        for i, more in places:
+            code[i:i + size] = (values[name] + more).to_bytes(size, "big")
+    return code
+
+
+def _largest_gap(out, need):
+    """``(offset, address, bank)`` of the largest gap of *out* with *need* bytes; the bank is None for what is always there."""
     gaps = [(size, at, at // BANK if at < FIXED else None) for start, stop in
-            [(n * BANK, (n + 1) * BANK) for n in range(6)] + [(FIXED, ADJUST)] for size, at in _gaps(out, start, stop, len(code))]
+            [(n * BANK, (n + 1) * BANK) for n in range(6)] + [(FIXED, ADJUST)] for size, at in _gaps(out, start, stop, need)]
     if not gaps:
-        raise NoInitials("no gap of %d bytes" % len(code))
+        return None
     _size, at, bank = max(gaps, key=lambda g: g[0])
-    org = at - FIXED + 0x8000 if bank is None else at % BANK + 0x4000
+    return at, at - FIXED + 0x8000 if bank is None else at % BANK + 0x4000, bank
+
+
+def _put_question(out, p, made, mine):
+    """"Send scores?" into gaps of *out*: its address and bank, or None without the room."""
+    code = made["question"]
+    gap = p.question and _largest_gap(out, len(code["code"]) // 2)
+    if not gap:
+        return None
+    at, org, bank = gap
+    was = bytes(out)
+    code = _filled(code, p.question)
+    out[at:at + len(code)] = code
+    press = p.question["PRESS"]
+    if press is not None:
+        # lda TYPING; bita #$10; beq 1f; lda #2 (that is nothing, for Start); 1: bita #8; rts
+        ask = out[press:press + 3] + b"\x85\x10\x27\x02\x86\x02\x85\x08\x39"
+        room = _gaps(bytes(out), FIXED, ADJUST, len(ask))
+        if not room:
+            out[:] = was
+            return None
+        spot = room[0][1]
+        out[spot:spot + len(ask)] = ask
+        out[press:press + 5] = b"\xbd" + (spot - FIXED + 0x8000).to_bytes(2, "big") + b"\x12\x12"
+    return org, 0x38 | (bank if bank is not None else mine)
+
+
+def _put_initials(out, p):
+    """The pieces that ask for the initials into gaps of *out*, and the calls to them into the game."""
+    made = _made()["initials"]
+    size = len(made["ask"]["code"]) // 2
+    gap = _largest_gap(out, size)
+    if not gap:
+        raise NoInitials("no gap of %d bytes" % size)
+    at, org, bank = gap
     # a call names a bank even for what is always there: the one that is showing, so that nothing is switched
     mine = bank if bank is not None else p.page or 0
     page = p.page if p.page is not None else mine
-    values = dict(p.names, PAGEB=0x38 | page, SKIP=3 if mine != page or p.switches else 0, RANKED=RANKED)
-    for name, places in made["fixes"].items():
-        size = 1 if name in ("PAGEB", "SKIP", "RANKED") else 2
-        for i, more in places:
-            code[i:i + size] = (values[name] + more).to_bytes(size, "big")
-    out[at:at + len(code)] = code
+    values = dict(p.names, PAGEB=0x38 | page, SKIP=3 if mine != page or p.switches else 0, RANKED=RANKED, QUEST=0, QUESTB=0)
+    out[at:at + size] = b"\0" * size                # taken, for the question's gap
+    question = _put_question(out, p, made, mine)
+    if question:
+        values.update(QUEST=question[0], QUESTB=question[1])
+    code = _filled(made["ask"], values)
+    if not question:                                     # no room: straight to the initials, as if it was yes
+        call = made["ask"]["fixes"]["QUEST"][0][0] - 3
+        code[call:call + 6] = b"\x12" * 6
+    out[at:at + size] = code
     for i, (place, pad) in enumerate(((p.end, 2), (p.rank, 0), (p.champ, 0), (p.limit, 0))):
         call = b"\xbd" + p.names["FAR"].to_bytes(2, "big") + (org + 3 * i).to_bytes(2, "big") + bytes([0x38 | mine])
         out[place:place + 6 + pad] = call + b"\x12" * pad

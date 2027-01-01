@@ -1408,7 +1408,7 @@ card image with every change since the extract, from every session.
 - **Score feed on Stern SAM:** the scores leave by the serial plug on the machine's CPU board (J4), and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
 - **Score feed on Stern Whitestar** (1999 to 2006, like The Lord of the Rings and Terminator 3): Write makes a new file for the CPU chip, U210, which you burn and fit.
   - The scores then leave by an unused pin of the driver board, J3 pin 11, and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
-  - Tick **Ask players for their initials** to have the game's own high score page ask every player after each game.
+  - Tick **Ask players for their initials** to have the display ask "Send scores?" after each game, with the high score page's music. On Yes, the game's own high score page asks every player. On No, or after 20 seconds without a press, no final scores are sent.
   - Do not use it on a machine with anything plugged into J3. It does not fit in Ripley's Believe It or Not! 3.20 or work in Monopoly.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.

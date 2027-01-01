@@ -8,12 +8,14 @@ Exports ``sam_emulate_file_var`` (the run logic saves it per project) and answer
 ``emulate_shutdown`` (the app-quit fan-out).
 """
 
+import json
 import os
 import threading
 
 from .. import compat
 from .. import emulate_sam_core as sam
 from ..emulate_jjp_common import RigTabMixin, rig_off
+from ..emulate_playlog import Keep
 from ..gamepad_inapp import SAM_COILS, InApp, SamGame
 from .base import TabService, rpc
 
@@ -47,6 +49,8 @@ class EmulateSAMTab(RigTabMixin, TabService):
 
     LOG_PREFIX = "SAM: "
     PHASES = sam.PHASES
+    PLAYLOG = "stern:play_names_sam"                # PAD-2754: the Sound and video log
+    PLAYLOG_CLIPS = False                           # its animations are drawn from the game file: no clips to list
 
     def __init__(self, window):
         super().__init__(window)
@@ -150,8 +154,11 @@ class EmulateSAMTab(RigTabMixin, TabService):
                  hint=STARTING, game="", switches=[], door=False)
         self._footer_now("boot", None, "Starting the game")
         self._log("SAM: starting %s" % os.path.basename(path))
+        self._plog_new_run()
+        self._heard = Keep(None, self._plog_file())
         try:
-            self._player = sam.Player(path, lambda who, kind, d: self._post(self._on_event, who, kind, d))
+            self._player = sam.Player(path, lambda who, kind, d: self._post(self._on_event, who, kind, d),
+                                      play_log=bool(self.PLAYLOG))
         except OSError as e:
             self._player = None
             self._ended("The game couldn't start: %s" % e)
@@ -170,11 +177,16 @@ class EmulateSAMTab(RigTabMixin, TabService):
             self._ready(d)
         elif kind == "waiting":
             self.set(hint=WAITING if d["waiting"] else "")
+        elif kind == "play":
+            self._heard.line(json.dumps(d["ev"]).encode("ascii"))
         elif kind == "say":
             self._log("SAM: " + d.get("text", ""))
         elif kind == "ended":
             asked = self._go_busy
             self._ended("" if asked else who.error or "The game stopped by itself.")
+
+    def _plog_sync(self):
+        """Nothing to follow beside the game: the player says what it plays itself (``play``)."""
 
     def _ready(self, d):
         self._busy, self._last_up = False, True

@@ -631,3 +631,107 @@ def test_a_jersey_jack_game_gets_the_listener_only_when_asked():
     assert block.index('PAD_PLAYLOG:-0}" = 1') < block.index("playlog_begin")
     # last in the list, after the modes runtime, so a clip a mode changes is listed as what really plays
     assert sh.index('[ -z "${PAD_PLAYLOG_FILE:-}" ] || export LD_PRELOAD') > sh.index('\'"$MODS_ENV"\'')
+
+
+# ---- Stern SAM ----------------------------------------------------------------------------------------------------
+def _sam_game():
+    """A game file with the one step the listener looks for, a sound table of two effects, and its checksums."""
+    import struct
+    from pinball_decryptor.plugins.pinmame_classic import sam_play_log as L
+    d = bytearray(b"\xff" * 0x200000)
+    d[:0x80000] = b"\0" * 0x80000
+    struct.pack_into("<8I", d, 0x26590, L.PUSH, L.MOV, L.LDR | 0x74, 0xE4D3E001, 0xE35E0007, 0xE3C034FF, 0xE2833512,
+                     0xE1A0F00E)
+    return d, L
+
+
+def test_a_sam_game_sends_what_it_plays_out_of_its_port(monkeypatch):
+    import struct
+    d, L = _sam_game()
+    assert L.find(d) == 0x26590
+    was = bytes(d)
+    monkeypatch.setattr(L.sam_sound, "fix_checksums", lambda image, changes, trailer: seen.append(changes))
+    seen = []
+    L.patch(d)
+    jump, to = struct.unpack_from("<2I", d, 0x26590)
+    at = to - L.F.FLASH
+    assert jump == L.F.JUMP and was[at:at + 4 * len(L.STUB)] == b"\xff" * (4 * len(L.STUB))
+    code = struct.unpack_from("<%dI" % len(L.STUB), d, at)
+    assert code[1] & 0xFFF == 0x74 and code[L.BACK] == 0x26590 + 8 and code[24:26] == (L.PUSH, L.MOV)
+    for i, w in enumerate(code[:L.BACK]):                                  # every jump stays inside the piece
+        if w & 0x0E000000 == 0x0A000000:
+            off = (w & 0xFFFFFF) - ((w & 0x800000) << 1)
+            assert i + 2 + off in (15, 27, 28, 33, 35), i
+    assert sum(delta for _a, _b, delta in seen[0]) == sum(d) - sum(was)
+    two = bytearray(was)
+    two[0x30000:0x30020] = was[0x26590:0x265B0]
+    with pytest.raises(L.F.NotFound):
+        L.find(two)
+
+
+def _heard(monkeypatch, songs=()):
+    from pinball_decryptor.plugins.pinmame_classic import sam_play_log as L
+    S = L.sam_sound
+    samples = [S.Sample(0x1000 * (i + 1), n, 2, 2) for i, n in enumerate((6000, 12000 * 30, 12000, 12000, 12000))]
+    bank = S.SoundBank("v18", 0, 0, samples)
+    monkeypatch.setattr(S, "read_bank", lambda data: bank)
+    monkeypatch.setattr(S, "songs", lambda data, b: list(songs))
+    now = [0.0]
+    return L.Heard(b"", now=lambda: now[0]), now, L
+
+
+def _sent(L, voice, off):
+    import struct
+    five = bytes([voice]) + struct.pack("<I", L.sam_sound.bank_pointer(off))
+    return L.MARK + five + bytes([sum(five) & 0xFF])
+
+
+def test_sam_lines_are_read_whole_from_among_the_games_own_printing(monkeypatch):
+    h, _now, L = _heard(monkeypatch)
+    wire = b"OK\r\n" + _sent(L, 3, 0x1000) + L.MARK + b"junk.." + _sent(L, 1, 0x9999000) + _sent(L, 2, 0x3000)
+    got = [ev for i in range(len(wire)) for ev in h.feed(wire[i:i + 1])]
+    assert got == [{"k": "sound", "id": 0, "ch": 3}, {"k": "sound", "id": 2, "ch": 2}]
+
+
+def test_sam_music_going_round_and_a_song_in_pieces_are_one_line(monkeypatch):
+    from pinball_decryptor.plugins.pinmame_classic.sam_sound import Song
+    h, now, L = _heard(monkeypatch, [Song(77, (2, 3, 4))])
+    assert len(h.feed(_sent(L, 0, 0x2000))) == 1
+    now[0] = 30.0                                                          # the same 30 s again as it ends
+    assert h.feed(_sent(L, 0, 0x2000)) == []
+    now[0] = 100.0                                                         # and started again later: a line
+    assert len(h.feed(_sent(L, 0, 0x2000))) == 1
+    assert len(h.feed(_sent(L, 3, 0x1000))) == len(h.feed(_sent(L, 3, 0x1000))) == 1       # an effect twice is two
+    got = []
+    for k in range(3):
+        now[0] = 200.0 + k
+        got += h.feed(_sent(L, k % 2, 0x3000 + 0x1000 * k))
+    assert got == [{"k": "music", "f": "song00 - sound0077", "ch": 0}]
+
+
+def test_a_sam_sound_is_found_by_its_number_and_a_song_by_its_sound(tmp_path):
+    from pinball_decryptor.plugins.stern.play_names_sam import Names
+    os.makedirs(tmp_path / "audio")
+    os.makedirs(tmp_path / "music")
+    _wav(str(tmp_path / "audio" / "00m01s000 - idx0021 - get ready.wav"))
+    _wav(str(tmp_path / "music" / "song01 - sound0077 - Band - Title.wav"))
+    n = Names(str(tmp_path))
+    assert n.resolve("sound", {"id": 21})["rel"] == "audio/00m01s000 - idx0021 - get ready.wav"
+    assert n.resolve("sound", {"f": "song00 - sound0077"})["rel"] == "music/song01 - sound0077 - Band - Title.wav"
+    assert n.resolve("sound", {"id": 5}) == {"name": "idx0005", "rel": ""}
+
+
+def test_the_sam_player_adds_the_listener_only_when_asked():
+    from pinball_decryptor.webui import emulate_sam_core as sam
+    assert "--play-log" not in sam.player_cmd("x.bin")[0] and "--play-log" in sam.player_cmd("x.bin", play_log=True)[0]
+
+
+def test_a_sam_game_that_cannot_be_listened_to_still_plays(tmp_path):
+    import zipfile
+    from pinball_decryptor.plugins.pinmame_classic import sam_play
+    at = str(tmp_path / "g.zip")
+    with zipfile.ZipFile(at, "w") as zf:
+        zf.writestr("g.bin", b"\0" * 64)
+    was, said = open(at, "rb").read(), []
+    assert sam_play._listen(at, said.append) is None
+    assert said[0]["log"] == "off" and "can't be listed" in said[0]["why"] and open(at, "rb").read() == was

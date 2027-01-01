@@ -288,7 +288,7 @@ def test_a_player_process_talks_and_stops(tmp_path, monkeypatch):
         "say(t='state', closed=[21], balls={'home': 1}, waiting=True)\n"
         "for line in sys.stdin:\n"
         "    if json.loads(line)['do'] == 'quit': break\n")
-    monkeypatch.setattr(C, "player_cmd", lambda path, muted: ([sys.executable, str(child)], None))
+    monkeypatch.setattr(C, "player_cmd", lambda path, muted, play_log: ([sys.executable, str(child)], None))
     import threading
     got, waiting, over = [], threading.Event(), threading.Event()
 
@@ -306,7 +306,7 @@ def test_a_player_process_talks_and_stops(tmp_path, monkeypatch):
 
 # -- the tab ---------------------------------------------------------------
 class FakePlayer:
-    def __init__(self, path, event, muted=None):
+    def __init__(self, path, event, muted=None, play_log=False):
         self.path, self.event, self.sent, self.stopped, self.error = path, event, [], False, ""
         FakePlayer.last = self
 

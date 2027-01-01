@@ -50,20 +50,30 @@ def font(size, text=""):
     return best[1] if best else ImageFont.load_default(size)
 
 
-def write_mp4(out, size, fps, frames, wav="", crf=20, each=None):
+def write_mp4(out, size, fps, frames, wav="", crf=20, each=None, under=None):
     """Write *frames* (bytes-like rgb24 pictures of *size*) and the sound of *wav* to *out*.  *out* is only replaced by
     a finished video: a fault, or anything raised by *frames* or by *each* (called with the number of every picture
-    before it goes in), leaves it as it was.  *frames* is closed at the end if it can be."""
+    before it goes in), leaves it as it was.  *frames* is closed at the end if it can be.
+
+    *under* = (file, graph) puts the pictures onto another video, inside ffmpeg: *graph* makes [v] of [0:v], the
+    pictures, and [1:v], the video in *file*."""
     from .audio import _CREATE_FLAGS, find_ffmpeg
     fd, tmp = tempfile.mkstemp(prefix=".pad-video-", suffix=".mp4", dir=os.path.dirname(os.path.abspath(out)))
     os.close(fd)
     proc, tail = None, bytearray()
     cmd = [find_ffmpeg(), "-y", "-hide_banner", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % size, "-r", str(fps), "-i", "-"]
+    if under:
+        cmd += ["-i", under[0]]
     if wav:
-        cmd += ["-i", wav, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-    cmd += ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-profile:v", "high", "-pix_fmt", "yuv420p",
+        cmd += ["-i", wav]
+    if under:
+        cmd += ["-filter_complex", under[1], "-map", "[v]"]
+    else:
+        cmd += ["-map", "0:v", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"]
+    if wav:
+        cmd += ["-map", "%d:a" % (2 if under else 1), "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-profile:v", "high", "-pix_fmt", "yuv420p",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
             "-movflags", "+faststart", "-f", "mp4", tmp]
     try:

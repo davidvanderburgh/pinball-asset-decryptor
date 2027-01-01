@@ -105,7 +105,7 @@ static const char *const trig_word[T_N] = { "time", "health", "action", "hits", 
 struct ally { unsigned rgb; char kind[10]; unsigned value; int trig; unsigned tval, uses; char pic[12], snd[16];
               char name[16]; char does[100]; char when[80]; unsigned own; };
 #define NMUSIC 8                             /* music modes with music of their own (split_battle.MUSIC_MODES_MAX) */
-#define NSLOT 13                             /* the music parts; SLOTS */
+#define NSLOT 14                             /* the music parts; SLOTS */
 #define NROUND 9                             /* round 23: the most rounds a battle has (split_battle.ROUNDS_MAX) */
 #define NHARM 48                             /* ... and the most shots with a harm of their own */
 struct hshot { uint64_t mask; unsigned harm; };
@@ -192,8 +192,10 @@ static void play_load(const struct play *p)
 static unsigned char drawn_f[2][NF];   /* PAD-2169: fighters whose card the app drew (battle.cfg `drawn` lines) */
 
 static const char *const SLOTS[NSLOT] = { "intro", "round1", "round2", "combo", "round3", "ending", "select",
-                                           "round4", "round5", "round6", "round7", "round8", "round9" };   /* round 23 */
+                                           "round4", "round5", "round6", "round7", "round8", "round9",      /* round 23 */
+                                           "tie" };                 /* round 27 */
 #define M_SELECT 6                           /* round 7: the fighter select's music, till the intros */
+#define M_TIE 13                             /* round 27: the tiebreaker's, from its first text to the victory */
 
 static int s_eq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 static void s_cpy(char *d, unsigned cap, const char *s, unsigned n)
@@ -816,7 +818,7 @@ static void music(int slot)
     if (slot < 0 || slot >= NSLOT || !own.running) return;
     bed = bed_of(slot);
     if (bed[0]) {
-        pa_music_bed(&own, bed);
+        pa_music_first(&own, bed);
         pm_log("battle: %s's music %s (music mode %u)", SLOTS[slot], bed, m);
     }
 }
@@ -1907,6 +1909,7 @@ static void step_tie(const struct pm_input *in)
     switch (b.tie_stage) {
     case TI_UP:
         if (el < TIE_UP_MS || (b.draining && !b.home)) return;
+        music(M_TIE);                              /* round 27 (DoomWalrus666); none: the last round's plays on */
         tie_to(cfg.tie_title ? TI_TITLE : cfg.tie_how ? TI_HOW : TI_READY);
         return;
     case TI_TITLE:
@@ -3535,6 +3538,7 @@ static void begin_fight(void)
         }
     b.act[0] = b.act[1] = A_IDLE;
     pm_gfx_cover(1, PM_RGB(8, 8, 20));
+    own.music_waits = 1;                           /* round 27: a part with no music before it leaves the game's on */
     pa_start(&own);
     music(bed_of(M_SELECT)[0] ? M_SELECT : 0);     /* round 7: the fighter select's own, else the intro's */
     for (s = 0; s < 2; s++) {

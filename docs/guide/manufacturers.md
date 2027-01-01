@@ -117,12 +117,17 @@ and [Multi-boot cards](multi-boot.md).
 
 - **Games:** 6 (Pinball Magic, Airborne, Breakshot, Flipper Football, Kingpin, Big Bang Bar), every version PinMAME runs
 - **Reads:** `.zip` (MAME ROM dumps; the zip can have any name, the version is read from the ROMs inside)
-- **Tabs:** Extract, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture
 
 Basic extract reads every sound out of the sound ROMs (u28-u31) and writes
 each one whole as a WAV in `audio/`, with `audio/sounds.csv` listing them
-(`u28_017.wav` is sound 17 in u28's sound table); it needs only ffmpeg.
+(`u28_017.wav` is sound 17 in u28's sound table). It needs only ffmpeg.
+
+Write puts changed sounds back on the sound ROMs and gives you a zip with
+the new chips to burn. Every sound keeps its original length: a longer one
+is cut, a shorter one ends in silence.
+
 The capture is the same as Data East's: it runs the game in attract mode
 under PinMAME and records the DMD animations with their sound as one MP4
 per scene, and needs libpinmame too.  You supply the ROMs.
@@ -216,15 +221,41 @@ encryption. The app opens all three; you get the game's asset tree.
 
 - **Games:** 16 (Lethal Weapon 3, Jurassic Park, Tales from the Crypt, Star Trek 25th Anniversary, Hook, Teenage Mutant Ninja Turtles, Batman, The Who's Tommy, Guns N' Roses, WWF Royal Rumble, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture
 
-These games keep their DMD animations compressed in the ROM, readable only
-by the game's own code. So Extract runs the game in attract mode under
-PinMAME and records the 4-shade DMD animations with their sound as one MP4
-per scene.
+Basic extract reads the sound chips (U7, U17, U21, U36, U37):
 
-- Needs libpinmame and ffmpeg. You supply the ROMs; none are bundled.
+- `audio/songs/`: every song, as the game plays it once through.
+- `audio/sounds/`: every callout and effect, each recording once.
+- `audio/instruments/`: the recordings only songs use, such as drums.
+- `audio/sounds.csv`: what each file is and which sound commands play it.
+
+Replace them on the Audio tab, then Write makes a zip with the new sound
+chips in it. The log names the chips that changed: burn those and put each
+in the socket the old one came from.
+
+- A new song can be any length that fits in the free room on the chips. The
+  Audio tab shows how much is left. If the songs do not fit, Write stops
+  and says so.
+- Some games' chips are nearly full. Jurassic Park has no room for a new
+  song and Monopoly has a few seconds. Callouts and effects always fit.
+- More seconds of song means a lower sound quality, from 24 kHz down to
+  6 kHz. All new songs on a game share it.
+- Every other sound keeps its original length. A longer one is cut and a
+  shorter one ends in silence.
+- The new chips are tested in PinMAME, not yet on a real machine.
+- Checkpoint, Teenage Mutant Ninja Turtles and The Simpsons have an older
+  sound board that makes music on a synthesizer chip. Their sounds cannot
+  be replaced.
+
+The games keep their DMD animations compressed in the ROM, readable only
+by the game's own code. So the PinMAME capture runs the game in attract mode
+and records the 4-shade DMD animations with their sound as one MP4 per
+scene.
+
+- The capture needs libpinmame and ffmpeg. You supply the ROMs; none are
+  bundled.
 - Why there is no static decode: [docs/DE_DMD_RE.md](../../docs/DE_DMD_RE.md).
 
 ## Dutch Pinball
@@ -410,12 +441,13 @@ from their restore `.iso`. On a Mac it runs in a container: see
 
 - **Games:** 19 (Apollo 13, GoldenEye, Twister, Independence Day, Space Jam, The Lost World, The X-Files, Starship Troopers, Godzilla, South Park, Star Wars Trilogy, plus the Sega-on-Data-East-hardware titles Maverick, Frankenstein, Baywatch, Batman Forever)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture
 
-The same as Data East: the 1994–99 games keep their animations compressed
-in the ROM, so Extract records them under PinMAME as per-scene MP4s with
-sound. Needs libpinmame and ffmpeg; you supply the ROMs.
+Songs, callouts and effects are read from the sound chips and written back
+to new ones, just as on Data East (see above). The PinMAME capture records the
+DMD animations as per-scene MP4s with sound, which needs libpinmame and
+ffmpeg. You supply the ROMs.
 
 ## Spooky Pinball
 
@@ -705,12 +737,18 @@ needed, so a PC with WSL but no distro can emulate.
 
 - **Games:** 17 (Monopoly, Elvis, The Lord of the Rings, The Sopranos, The Simpsons Pinball Party, Terminator 3, Ripley's Believe It or Not!, NASCAR, Austin Powers, Playboy, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture
 
-The same as Sega's Whitestar games: PinMAME records the DMD animations
-with their sound as MP4s. Pick the **WHITESTAR** era on the Stern card.
-Needs libpinmame and ffmpeg; you supply the ROMs.
+Pick the **WHITESTAR** era on the Stern card. Songs, callouts and effects are
+read from the sound chips and written back to new ones, just as on Data East
+(see above). The later games (The Lord of the Rings, Ripley's, Elvis, The
+Sopranos, NASCAR) have a newer sound board that stores a song in half the
+space, so far longer songs fit.
+
+The PinMAME capture records the DMD
+animations with their sound as MP4s, which needs libpinmame and ffmpeg. You
+supply the ROMs.
 
 ## Williams (WPC-era)
 

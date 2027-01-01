@@ -33,11 +33,13 @@ PLATFORMS = [
     ("bof", "", "Barrels of Fun", "Barrels of Fun",
      "Multi-boot is for Labyrinth. Bon Jovi can be extracted and emulated, but not written."),
     ("capcom", "", "Capcom", "Capcom",
-     "Extract saves every sound as a WAV. PinMAME capture records the DMD animations with sound."),
+     "Extract saves every sound as a WAV, and Write puts new ones on the sound chips to burn. "
+     "PinMAME capture records the DMD animations with sound."),
     ("cgc", "", "Chicago Gaming Company", "Chicago Gaming Company",
      "Multi-boot is for all the remakes except Pulp Fiction."),
     ("data_east", "", "Data East (classic DMD)", "Data East (classic DMD)",
-     "Records the DMD animations with sound."),
+     "Sounds and songs can be replaced: Write makes new sound chips to burn. Checkpoint, Teenage "
+     "Mutant Ninja Turtles and The Simpsons have an older sound board, so those are capture only."),
     ("dp", "", "Dutch Pinball", "Dutch Pinball", "Multi-boot is for The Big Lebowski."),
     ("jjp", "", "Jersey Jack Pinball", "Jersey Jack Pinball",
      "Emulate needs the game's own purple USB key."),
@@ -48,7 +50,7 @@ PLATFORMS = [
      "pictures, and edit its text."),
     ("pb", "", "Pinball Brothers", "Pinball Brothers", "Multi-boot is for Alien, ABBA and Queen."),
     ("sega", "", "Sega (Whitestar DMD)", "Sega (Whitestar DMD)",
-     "Records the DMD animations with sound."),
+     "Sounds and songs can be replaced: Write makes new sound chips to burn."),
     ("spooky", "", "Spooky Pinball", "Spooky Pinball", ""),
     ("stern", "spike3", "Stern Spike 3", "Stern Pinball (Spike 3)",
      "Needs your own OTP key, pasted or as a keyfile. "
@@ -59,7 +61,7 @@ PLATFORMS = [
     ("stern", "sam", "Stern SAM", "Stern Pinball (SAM)",
      "Replace Images covers stills, fonts and DMD animation frames."),
     ("stern", "whitestar", "Stern Whitestar", "Stern Pinball (Whitestar)",
-     "Records the DMD animations with sound."),
+     "Sounds and songs can be replaced: Write makes new sound chips to burn."),
     ("pinball2000", "", "Williams Pinball 2000", "Williams Pinball 2000",
      "Sounds only: reads the sound board's chip dumps and writes new ones to burn. "
      "Emulate plays the game from all the machine's chips."),

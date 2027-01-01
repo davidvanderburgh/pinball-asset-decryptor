@@ -112,10 +112,11 @@ _SEGA_KEYS = ["apollo_13", "goldeneye", "twister", "x_files", "godzilla",
               "maverick_the_movie"]
 
 
-def test_sega_registered_capture_primary(manufacturers_by_key):
+def test_sega_registered(manufacturers_by_key):
     sega = manufacturers_by_key["sega"]
     assert sega.display == "Sega"
-    assert sega.capabilities.capture and not sega.capabilities.extract
+    caps = sega.capabilities
+    assert caps.capture and caps.extract and caps.write      # PAD-2712
     assert sega.games and all(g.manufacturer_key == "sega" for g in sega.games)
 
 
@@ -146,12 +147,10 @@ def test_sega_detect_full_romset(manufacturers_by_key, tmp_path, game_key):
 # libpinmame + ROMs; verified in the GUI).
 # ---------------------------------------------------------------------------
 
-def test_data_east_is_capture_primary(manufacturers_by_key):
+def test_data_east_extracts_captures_and_writes(manufacturers_by_key):
     de = manufacturers_by_key["data_east"]
-    # Capture-only: no static-decode path (the GUI keys its capture-primary
-    # treatment on capture=True + extract=False).
-    assert de.capabilities.capture
-    assert not de.capabilities.extract
+    assert de.capabilities.capture and de.capabilities.extract
+    assert de.capabilities.write and de.capabilities.replace_audio
     assert de.capture_phases
 
 
@@ -215,12 +214,13 @@ def test_stern_input_label_is_era_aware(manufacturers_by_key):
 def test_stern_era_switch_flips_capabilities(manufacturers_by_key):
     s = manufacturers_by_key["stern"]
     s.set_era("whitestar")
-    # Whitestar = capture-only (no write/replace/Direct-SD on a MAME ROM).
-    assert s.capabilities.capture
-    assert not s.capabilities.extract and not s.capabilities.write
-    assert s.extract_phases == s.capture_phases
+    # Whitestar = sounds on ROM chips: no pictures, no card (PAD-2712).
+    caps = s.capabilities
+    assert caps.capture and caps.extract and caps.write
+    assert caps.replace_audio and not caps.replace_image
+    assert s.write_output_ext() == ".zip"
     s.set_era("")
-    assert s.capabilities.write          # back to Spike 2
+    assert s.capabilities.replace_image  # back to Spike 2
 
 
 def test_stern_whitestar_capture_pipeline_constructs(manufacturers_by_key,

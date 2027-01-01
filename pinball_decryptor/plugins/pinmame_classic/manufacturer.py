@@ -8,9 +8,12 @@ early Sega-on-DE-hardware titles; each brand entry exposes only its own
 ``manufacturer`` slice, so they land under separate picker cards.
 """
 
+import os
+
 from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
                                Prerequisite, register_manufacturer)
-from . import capture as _capture
+from . import capcom_write as _capcom_write
+from . import capture as _capture, sound_pipeline as _sounds
 from .formats import detect_game
 from .games import GAME_DB
 
@@ -25,20 +28,21 @@ class _ClassicManufacturer(Manufacturer):
 
     These games store their DMD animations *compressed* in the DMD ROM
     (decodable only by the emulated firmware, see ``docs/DE_DMD_RE.md``),
-    so extraction is **capture-only**: libpinmame runs the game in attract
+    so the pictures are **capture-only**: libpinmame runs the game in attract
     mode and records the decoded 4-shade DMD animations + audio.  There is
     no static-decode path (raw ROM bytes hit the compressed regions and
     decode to static), so this is a capture-primary plugin (``extract``
-    is False) and the GUI hides the "Basic extract" toggle.
+    is False) and the GUI hides the "Basic extract" toggle, unless the brand
+    can read its sound chips (:class:`_ChipSoundsManufacturer`, PAD-2712).
     """
 
     brand = ""               # the GAME_DB ``manufacturer`` value to expose
     badge = "EXTRACT ONLY"   # consistent with Williams (the other PinMAME plugin)
     beta = True
-    # No Images tab (PAD-2158): capture only, no Write, and the ROM draws
-    # every display frame in code, so there is no picture file to swap.
-    # parity: with no Write there is no way to put a changed setting in the
-    # ROM, so there is no Default Settings tab (PAD-2424)
+    # No Images tab (PAD-2158): the ROM draws every display frame in code,
+    # so there is no picture file to swap.
+    # parity: nothing here writes the game ROM, where the settings are, so
+    # there is no Default Settings tab (PAD-2424)
     capabilities = Capabilities(extract=False, capture=True)
     extract_phases = _capture.PHASES
     capture_phases = _capture.PHASES
@@ -99,7 +103,106 @@ class _ClassicManufacturer(Manufacturer):
                 "get these games' compressed DMD animations.")
 
 
-class DataEastManufacturer(_ClassicManufacturer):
+class _ChipSoundsManufacturer(_ClassicManufacturer):
+    """Data East / Sega: every sound is read from the sound chips and put
+    back on them (:mod:`.sound_pipeline`, PAD-2712).  The first games' older
+    sound board makes its music on a synthesizer chip, so those only get the
+    capture."""
+
+    badge = ""
+    # parity: nothing here writes the game ROM, where the settings, the text
+    # and the display's pictures are (PAD-2424, PAD-2159, PAD-2158)
+    capabilities = Capabilities(
+        extract=True, capture=True, write=True, modpack=True,
+        apply_delta=False, iso=False, replace_audio=True,
+        audio_level_offset=True)
+    extract_phases = _sounds.EXTRACT_PHASES
+    combined_phases = _sounds.COMBINED_PHASES
+    write_phases = _sounds.WRITE_PHASES
+    write_build_button = "Build ROM zip"
+    capture_basic_label = _sounds.BASIC_LABEL
+    # attract mode only: no switch maps to play with
+    capture_simulates_gameplay = False
+
+    def _name(self, path):
+        game = self.detect(path)
+        return game.display if game else None
+
+    def capture_help_text(self, basic, capture):
+        return _sounds.capture_help(basic, capture)
+
+    def make_extract_pipeline(self, input_path, output_dir,
+                              log_cb, phase_cb, progress_cb, done_cb,
+                              **_ignored):
+        return _sounds.ExtractPipeline(
+            input_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
+            detect=self._name)
+
+    def make_capture_pipeline(self, input_path, output_dir,
+                              log_cb, phase_cb, progress_cb, done_cb,
+                              **kwargs):
+        if not kwargs.get("also_run_static"):
+            return super().make_capture_pipeline(
+                input_path, output_dir, log_cb, phase_cb, progress_cb,
+                done_cb, **kwargs)
+        return _sounds.ExtractPlusCapturePipeline(
+            input_path, output_dir, log_cb, phase_cb, progress_cb, done_cb,
+            detect=self._name,
+            make_capture=lambda *args: super(
+                _ChipSoundsManufacturer, self).make_capture_pipeline(
+                    *args, **kwargs))
+
+    def make_write_pipeline(self, original_path, assets_dir, output_path,
+                            log_cb, phase_cb, progress_cb, done_cb):
+        return _sounds.WritePipeline(
+            original_path, assets_dir, output_path, log_cb, phase_cb,
+            progress_cb, done_cb, detect=self._name)
+
+    def make_revert_pipeline(self, source, assets_dir, rels, log_cb, phase_cb,
+                             progress_cb, done_cb, is_device=False,
+                             partition_override=None):
+        return _sounds.RevertPipeline(
+            source, assets_dir, rels, log_cb, phase_cb, progress_cb, done_cb,
+            detect=self._name)
+
+    def write_output_ext(self):
+        return ".zip"
+
+    def audio_slot_dirs(self, assets_dir):
+        return [os.path.join(assets_dir, *rel.split("/"))
+                for rel in _sounds.audio_folders(assets_dir)]
+
+    def audio_slot_exts(self, assets_dir):
+        return (".wav",)
+
+    def audio_forces_length_match(self, assets_dir=None):
+        return True
+
+    def audio_grows(self, assets_dir=None):
+        return True
+
+    def audio_slot_grows(self, rel):
+        return _sounds.is_song(rel)
+
+    def audio_length_note(self):
+        return _sounds.LENGTH_NOTE
+
+    def audio_room(self, assets_dir, assigned, levels, stop):
+        return _sounds.room(assets_dir, assigned, levels, stop)
+
+    def write_install_help(self):
+        return _sounds.INSTALL_HELP
+
+    def extract_input_help(self):
+        return (f"Pick a MAME-format ROM zip for a {self.display} DMD game "
+                "(named by its romset, e.g. `apollo13.zip`, `gldneye.zip`, "
+                "`lw3_208.zip`).  Basic extract turns every sound and song "
+                "on the sound chips into a WAV.  The PinMAME capture runs "
+                "the game in attract mode (libpinmame) and records its DMD "
+                "animations + audio.")
+
+
+class DataEastManufacturer(_ChipSoundsManufacturer):
     key = "data_east"
     display = "Data East"
     brand = "Data East"
@@ -107,7 +210,7 @@ class DataEastManufacturer(_ClassicManufacturer):
         label="Data East MAME ROM zips", extensions=(".zip",))
 
 
-class SegaManufacturer(_ClassicManufacturer):
+class SegaManufacturer(_ChipSoundsManufacturer):
     key = "sega"
     display = "Sega"
     brand = "Sega"
@@ -120,7 +223,8 @@ class CapcomManufacturer(_ClassicManufacturer):
 
     Unlike Data East / Sega, Capcom's sounds can be read straight out of
     the ROMs (:mod:`.capcom_sound`, PAD-1088), so it has a Basic extract
-    (every sound to a WAV) beside the PinMAME capture."""
+    (every sound to a WAV) beside the PinMAME capture, and Write puts them
+    back on the chips (:mod:`.capcom_write`, PAD-2712)."""
 
     key = "capcom"
     display = "Capcom"
@@ -128,8 +232,15 @@ class CapcomManufacturer(_ClassicManufacturer):
     input_spec = InputSpec(
         label="Capcom MAME ROM zips", extensions=(".zip",))
     pipeline_class = _capture.CapcomCapturePipeline
-    # parity: no Write, so no Default Settings tab either (PAD-2424)
-    capabilities = Capabilities(extract=True, capture=True)
+    badge = ""
+    # parity: nothing here writes the game ROM, where the settings, the text
+    # and the display's pictures are (PAD-2424, PAD-2159, PAD-2158)
+    capabilities = Capabilities(
+        extract=True, capture=True, write=True, modpack=True,
+        apply_delta=False, iso=False, replace_audio=True,
+        audio_level_offset=True)
+    write_phases = _capcom_write.WRITE_PHASES
+    write_build_button = "Build ROM zip"
     extract_phases = _capture.CAPCOM_SOUND_PHASES
     combined_phases = _capture.CAPCOM_COMBINED_PHASES
     capture_basic_label = "Basic extract (every sound, as WAVs)"
@@ -175,6 +286,42 @@ class CapcomManufacturer(_ClassicManufacturer):
             game_db=self._game_db,
             duration_seconds=kwargs.get("duration_seconds", 180.0),
             frame_cb=kwargs.get("frame_cb"), capture_ready_cb=None)
+
+    def _name(self, path):
+        game = self.detect(path)
+        return game.display if game else None
+
+    def make_write_pipeline(self, original_path, assets_dir, output_path,
+                            log_cb, phase_cb, progress_cb, done_cb):
+        return _capcom_write.WritePipeline(
+            original_path, assets_dir, output_path, log_cb, phase_cb,
+            progress_cb, done_cb, detect=self._name)
+
+    def make_revert_pipeline(self, source, assets_dir, rels, log_cb, phase_cb,
+                             progress_cb, done_cb, is_device=False,
+                             partition_override=None):
+        return _capcom_write.RevertPipeline(
+            source, assets_dir, rels, log_cb, phase_cb, progress_cb, done_cb,
+            detect=self._name)
+
+    def write_output_ext(self):
+        return ".zip"
+
+    def audio_slot_dirs(self, assets_dir):
+        # not the capture's clips
+        return [os.path.join(assets_dir, _capcom_write.AUDIO)]
+
+    def audio_slot_exts(self, assets_dir):
+        return (".wav",)
+
+    def audio_forces_length_match(self, assets_dir=None):
+        return True
+
+    def audio_length_note(self):
+        return _capcom_write.LENGTH_NOTE
+
+    def write_install_help(self):
+        return _sounds.INSTALL_HELP
 
     def extract_input_help(self):
         return ("Pick a MAME-format ROM zip for a Capcom game (e.g. "

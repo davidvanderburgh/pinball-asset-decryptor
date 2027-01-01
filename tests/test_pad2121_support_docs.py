@@ -69,9 +69,9 @@ class SupportDocsTest(unittest.TestCase):
         self.assertIn("Direct SD (read only)", self.facts["Stern Spike 3"]["features"])
         self.assertIn("Direct SD", self.facts["Stern Spike 2"]["features"])
 
-    def test_capture_only_eras_do_not_claim_extract(self):
+    def test_chip_sound_makers_have_both_extracts(self):
         for name in ("Data East (classic DMD)", "Sega (Whitestar DMD)", "Stern Whitestar"):
-            self.assertEqual(self.facts[name]["readme"], ["PinMAME capture"], name)
+            self.assertEqual(self.facts[name]["readme"][:3], ["Extract", "PinMAME capture", "Write"], name)
 
 
 if __name__ == "__main__":

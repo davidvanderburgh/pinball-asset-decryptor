@@ -6,7 +6,8 @@
 // `wipe-before` and is clipped by it.  A tab either makes that box the slider itself (`props`,
 // Color profile) or lays a WipeCover over it.
 
-import { html, useRef, useState, Icon, Seg, cx } from "./ui.js";
+import { html, useEffect, useRef, useState, Icon, Seg, cx } from "./ui.js";
+import { still } from "./motion.js";
 
 const KEY = "pad.wipe.";
 const clamp = (v) => Math.min(100, Math.max(0, v));
@@ -21,19 +22,51 @@ export function useWipeOn(tab, first = false) {
   return [on, set];
 }
 
-export function useWipe(label) {
-  const ref = useRef(null);
-  const [split, setSplit] = useState(50);
+// PAD-2721: with *flip* a click on the picture glides the line to the other side, so all of "before" or all of "after"
+// shows; Space and Enter do it too.  Without it a press moves the line there.  *start*: where the line stands at first.
+const CLICK = 4, GLIDE = 320;            // px the pointer may stray in a click; ms
+export const flipTo = (split) => (split < 50 ? 100 : 0);
+export const strayed = (press, e) => Math.hypot(e.clientX - press.x, e.clientY - press.y) >= CLICK;
+
+export function useWipe(label, { flip = false, start = 50 } = {}) {
+  const ref = useRef(null), press = useRef(null), glide = useRef(null);
+  const [split, setSplit] = useState(start);
+  const halt = () => {
+    const g = glide.current;
+    glide.current = null;
+    if (g) { cancelAnimationFrame(g.raf); clearTimeout(g.timer); }
+  };
+  useEffect(() => halt, []);
+  const turn = () => {
+    const to = flipTo(glide.current ? glide.current.to : split), from = split, t0 = performance.now();
+    halt();
+    if (still()) { setSplit(to); return; }
+    const g = glide.current = { to, raf: 0, timer: 0 };
+    const step = () => {
+      const left = 1 - Math.min(1, (performance.now() - t0) / GLIDE);
+      setSplit(to + (from - to) * left ** 3);
+      g.raf = requestAnimationFrame(step);
+    };
+    g.raf = requestAnimationFrame(step);
+    g.timer = setTimeout(() => { halt(); setSplit(to); }, GLIDE);   // a hidden window gets no frames
+  };
   // a share of the box, so the page's zoom and a zoomed stage do not matter
   const drag = (e) => {
     const box = ref.current && ref.current.getBoundingClientRect();
     if (box && box.width) setSplit(clamp(((e.clientX - box.left) / box.width) * 100));
   };
   const key = (e) => {
+    if (flip && (e.key === " " || e.key === "Enter") && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) turn();
+      return;
+    }
     const to = { ArrowLeft: (v) => v - 5, ArrowRight: (v) => v + 5, Home: () => 0, End: () => 100 }[e.key];
     if (!to || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
     e.stopPropagation();
+    halt();
     setSplit((v) => clamp(to(v)));
   };
   return {
@@ -45,9 +78,20 @@ export function useWipe(label) {
       onPointerDown: (e) => {
         if (e.button) return;
         e.currentTarget.setPointerCapture(e.pointerId);
+        if (flip) press.current = { x: e.clientX, y: e.clientY };
+        else drag(e);
+      },
+      onPointerMove: (e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        if (press.current && !strayed(press.current, e)) return;    // still a click
+        press.current = null;
+        halt();
         drag(e);
       },
-      onPointerMove: (e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) drag(e); },
+      ...(flip ? {
+        onPointerUp: () => { if (press.current) turn(); press.current = null; },
+        onPointerCancel: () => { press.current = null; },
+      } : {}),
       onKeyDown: key,
     },
   };

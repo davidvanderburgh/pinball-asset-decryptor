@@ -5227,7 +5227,8 @@ static unsigned char jgl_in_frame;
 
 /* ---- PAD-2469: a steady picture stream for a video of the game ----
  *
- * clipcap.py writes `glstream.req` beside the ring: one line, "<fifo> <fps>".
+ * clipcap.py writes `glstream.req` beside the ring: one line, "<fifo> <fps>",
+ * and the game's speed after it when that is not 1 (PAD-2709, below).
  * While that file is there, the guest screen goes down the FIFO as raw RGBA,
  * bottom row first, at a CONSTANT rate: a still screen repeats its last frame,
  * so frame N is always N/fps seconds after the `t0` in `glstream.json`
@@ -5236,7 +5237,20 @@ static unsigned char jgl_in_frame;
  * Two threads on purpose. The GL thread only reads the pixels back, once per
  * tick at most (gs_want). The writer owns the clock and the pipe, so an encoder
  * that falls behind costs repeated frames and never stalls the game. Three
- * buffers, swapped by pointer, so neither side copies or waits for the other. */
+ * buffers, swapped by pointer, so neither side copies or waits for the other.
+ *
+ * A GAME AT SPEED k (PAD-2709) is recorded at fps * k frames a real second, and
+ * every real ms a picture spends on its way here is k ms of the video. So at
+ * speed no picture is asked for: each one is read back and kept in a small ring
+ * with the moment the game swapped it (PADGL_SWAP's stamp), and frame N is the
+ * newest one swapped by t0 + N / (fps * k). It is written GS_BEHIND later, when
+ * that picture has had time to come through. */
+#define GS_RING   12
+#define GS_BEHIND 0.060
+static struct { unsigned char *px; double at; } gs_ring[GS_RING];
+static int gs_first, gs_count;                  /* under gs_mu: the oldest, and how many */
+static double gs_speed = 1, gs_swap_at;               /* gs_swap_at: this swap's stamp, 0 without one */
+static long gs_full;                            /* pictures that found no room */
 static pthread_mutex_t gs_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t gs_thread;
 static int gs_on, gs_stop, gs_want, gs_fresh, gs_have, gs_dead;
@@ -5262,6 +5276,19 @@ static void gs_info(double t0)
 
 static int gs_stopping(void) { return __atomic_load_n(&gs_stop, __ATOMIC_ACQUIRE); }
 
+/* At speed: move on to the newest picture swapped by `at`. True for a new one. */
+static int gs_pick(double at)
+{
+    int moved = 0;
+    pthread_mutex_lock(&gs_mu);
+    while (gs_count > 1 && gs_ring[(gs_first + 1) % GS_RING].at <= at) {
+        gs_first = (gs_first + 1) % GS_RING; gs_count--; moved = 1;
+    }
+    gs_front = gs_ring[gs_first].px;
+    pthread_mutex_unlock(&gs_mu);
+    return moved;
+}
+
 static void *gs_writer(void *arg)
 {
     sigset_t no;
@@ -5269,6 +5296,7 @@ static void *gs_writer(void *arg)
     size_t size = (size_t)gs_w * gs_h * 4;
     long sent = 0, repeats = 0;
     double t0;
+    const double rate = gs_fps * gs_speed, behind = gs_speed > 1 ? GS_BEHIND : 0.0;
     (void)arg;
     sigemptyset(&no);
     sigaddset(&no, SIGPIPE);                    /* a dead encoder is EPIPE, not a dead renderer */
@@ -5285,22 +5313,26 @@ static void *gs_writer(void *arg)
     t0 = now_s();
     gs_info(t0);
     while (!gs_stopping()) {
-        long due = (long)((now_s() - t0) * gs_fps) + 1;
+        double late = now_s() - t0 - behind;
+        long due = late < 0 ? 0 : (long)(late * rate) + 1;
         int fresh;
         if (sent >= due) {
-            double wait = t0 + (double)sent / gs_fps - now_s();
+            double wait = t0 + behind + (double)sent / rate - now_s();
             if (wait > 0) usleep((useconds_t)(wait * 1e6) + 1);
             continue;
         }
-        pthread_mutex_lock(&gs_mu);
-        fresh = gs_fresh;
-        if (fresh) {
-            unsigned char *t = gs_front;
-            gs_front = gs_mid; gs_mid = t;
-            gs_fresh = 0;
+        if (gs_speed > 1) fresh = gs_pick(t0 + (double)sent / rate);
+        else {
+            pthread_mutex_lock(&gs_mu);
+            fresh = gs_fresh;
+            if (fresh) {
+                unsigned char *t = gs_front;
+                gs_front = gs_mid; gs_mid = t;
+                gs_fresh = 0;
+            }
+            pthread_mutex_unlock(&gs_mu);
+            __atomic_store_n(&gs_want, 1, __ATOMIC_RELEASE);
         }
-        pthread_mutex_unlock(&gs_mu);
-        __atomic_store_n(&gs_want, 1, __ATOMIC_RELEASE);
         if (!fresh) repeats++;
         {
             size_t at = 0;
@@ -5319,9 +5351,10 @@ static void *gs_writer(void *arg)
     }
 done:
     close(fd);
-    fprintf(stderr, "[padglhost] stream: %ld frames at %d fps (%ld repeated), "
-            "%ld read back in %.2f ms each, worst %.2f ms\n", sent, gs_fps, repeats,
-            gs_reads, gs_reads ? gs_read_us / gs_reads / 1000.0 : 0.0, gs_read_max / 1000.0);
+    fprintf(stderr, "[padglhost] stream: %ld frames at %d fps x%g (%ld repeated), "
+            "%ld read back in %.2f ms each, worst %.2f ms, %ld without room\n", sent, gs_fps,
+            gs_speed, repeats, gs_reads, gs_reads ? gs_read_us / gs_reads / 1000.0 : 0.0,
+            gs_read_max / 1000.0, gs_full);
 out:
     __atomic_store_n(&gs_dead, 1, __ATOMIC_RELEASE);
     return NULL;
@@ -5376,10 +5409,21 @@ static void gs_frame(void)
     int prev = 0, prev_read = 0, w, h;
     double t, us;
     unsigned char *b;
-    if (!gs_on || gs_stopping() || !__atomic_load_n(&gs_want, __ATOMIC_ACQUIRE)) return;
+    const int fast = gs_speed > 1;
+    if (!gs_on || gs_stopping()) return;
+    if (!fast && !__atomic_load_n(&gs_want, __ATOMIC_ACQUIRE)) return;
     gs_size(&w, &h);
     if (gs_w != w || gs_h != h) return;         /* resized under us: the last frame stands */
     t = now_s();
+    if (fast) {                                 /* the slot after the newest is this thread's alone */
+        int slot = -1;
+        pthread_mutex_lock(&gs_mu);
+        if (gs_count < GS_RING) slot = (gs_first + gs_count) % GS_RING;
+        pthread_mutex_unlock(&gs_mu);
+        if (slot < 0) { gs_full++; return; }    /* the encoder is far behind */
+        gs_ring[slot].at = gs_swap_at > 0 ? gs_swap_at : t;
+        gs_back = gs_ring[slot].px;
+    }
     p_glGetIntegerv(0x8CA6, &prev);
     p_glGetIntegerv(0x8CAA, &prev_read);
     if (gs_w != drw_w || gs_h != drw_h) gs_shrink(gs_w, gs_h);
@@ -5391,8 +5435,11 @@ static void gs_frame(void)
     gs_read_us += us; gs_reads++;
     if (us > gs_read_max) gs_read_max = us;
     pthread_mutex_lock(&gs_mu);
-    b = gs_mid; gs_mid = gs_back; gs_back = b;
-    gs_fresh = 1;
+    if (fast) gs_count++;
+    else {
+        b = gs_mid; gs_mid = gs_back; gs_back = b;
+        gs_fresh = 1;
+    }
     pthread_mutex_unlock(&gs_mu);
     __atomic_store_n(&gs_want, 0, __ATOMIC_RELEASE);
     if (!gs_have) {
@@ -5405,12 +5452,36 @@ static void gs_frame(void)
     }
 }
 
+static void gs_free(void)
+{
+    int i;
+    if (gs_speed > 1) {
+        for (i = 0; i < GS_RING; i++) { free(gs_ring[i].px); gs_ring[i].px = NULL; }
+        gs_first = gs_count = 0;
+    } else { free(gs_back); free(gs_mid); free(gs_front); }
+    gs_back = gs_mid = gs_front = NULL;
+}
+
+static int gs_alloc(size_t size)
+{
+    int i, ok = 1;
+    gs_back = gs_mid = gs_front = NULL;
+    gs_first = gs_count = 0;
+    if (gs_speed > 1) {
+        for (i = 0; i < GS_RING; i++) ok &= !!(gs_ring[i].px = malloc(size));
+    } else {
+        gs_back = malloc(size); gs_mid = malloc(size); gs_front = malloc(size);
+        ok = gs_back && gs_mid && gs_front;
+    }
+    if (!ok) gs_free();
+    return ok;
+}
+
 static void gs_end(void)
 {
     __atomic_store_n(&gs_stop, 1, __ATOMIC_RELEASE);
     if (gs_have) pthread_join(gs_thread, NULL);
-    free(gs_back); free(gs_mid); free(gs_front);
-    gs_back = gs_mid = gs_front = NULL;
+    gs_free();
     gs_on = gs_have = gs_want = 0;
     unlink(gs_json);
 }
@@ -5439,30 +5510,23 @@ static void gs_poll(int between)
     if (!spent) {
         FILE *f = fopen(req, "r");
         int n;
-        size_t size;
         if (!f) return;
-        n = fscanf(f, "%419s %d", gs_fifo, &gs_fps);
+        gs_speed = 1;
+        n = fscanf(f, "%419s %d %lf", gs_fifo, &gs_fps, &gs_speed);
         fclose(f);
-        if (n != 2 || gs_fps < 1 || gs_fps > 120) {
+        if (n < 2 || gs_fps < 1 || gs_fps > 120 || !(gs_speed >= 1 && gs_speed <= 8)) {
             fprintf(stderr, "[padglhost] stream: cannot read %s\n", req);
             spent = 1;
             return;
         }
         gs_size(&gs_w, &gs_h);
-        size = (size_t)gs_w * gs_h * 4;
-        gs_back = malloc(size); gs_mid = malloc(size); gs_front = malloc(size);
-        if (!gs_back || !gs_mid || !gs_front) {
-            free(gs_back); free(gs_mid); free(gs_front);
-            gs_back = gs_mid = gs_front = NULL;
-            spent = 1;
-            return;
-        }
+        if (!gs_alloc((size_t)gs_w * gs_h * 4)) { spent = 1; return; }
         snprintf(gs_json, sizeof gs_json, "%s/glstream.json", jdir);
         gs_stop = gs_dead = gs_have = gs_fresh = 0;
-        gs_read_us = gs_read_max = 0; gs_reads = 0;
+        gs_read_us = gs_read_max = 0; gs_reads = gs_full = 0;
         gs_want = gs_on = 1;
-        fprintf(stderr, "[padglhost] stream: %dx%d at %d fps to %s\n",
-                gs_w, gs_h, gs_fps, gs_fifo);
+        fprintf(stderr, "[padglhost] stream: %dx%d at %d fps x%g to %s\n",
+                gs_w, gs_h, gs_fps, gs_speed, gs_fifo);
     }
 }
 
@@ -6939,6 +7003,12 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
                                  * display the ops since the last TARGET drew.
                                  * frame_ack counts BOTH - the guest's
                                  * in-flight throttle counts every swap. */
+                                gs_swap_at = 0;     /* PAD-2709: when the game swapped, in now_s()'s time */
+                                if (len >= 8) {
+                                    double t = now_s();
+                                    unsigned ago = (unsigned)(long long)(t * 1e6) - u[1];
+                                    if (ago < 1000000u) gs_swap_at = t - ago / 1e6;
+                                }
                                 if (cur_tgt) present2(); else present();
                                 hdr->frame_ack++;
                                 /* item 27: what did this frame carry? */

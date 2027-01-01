@@ -281,6 +281,17 @@ struct padsw_shm {
     unsigned rw_none;                    /* presses with nothing to go back to  */
     unsigned rw_key;                     /* presses in the game window; padglhost */
     unsigned rw_req;                     /* presses elsewhere; the scripts only */
+    /* ---- A VIDEO BEING RECORDED (PAD-2709): the picture on the game's clock. -
+     *
+     * A sweep at 4x wants no more pictures a real second than at 1x (eglshim.c
+     * now_us), but a video recorded at 4x wants every picture the game draws a
+     * GAME second. While `film` is 1 the swaps are paced on the game's clock,
+     * and the shim counts them, and the ones that came late, so the recorder
+     * can tell a game that keeps up from one that does not. They do not go back
+     * in a rewind. replayrun.sh clears `film`: the block outlives a run. */
+    unsigned film;                       /* 1 while recording; clipcap.py only  */
+    unsigned film_swaps;                 /* swaps while filming; the shim only  */
+    unsigned film_late;                  /* ... that came late;  the shim only  */
 };
 
 #endif

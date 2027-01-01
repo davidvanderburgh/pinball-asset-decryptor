@@ -30,6 +30,7 @@
 set -u
 RIG=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REC=${1:?usage: replayrun.sh <recording> [--slot N] [--after S] [--out DIR]}
+ASKED=("$@")
 shift
 REC=${REC%/}
 WANT="" AFTER=10 OUT="" WHO=${PAD_LABEL:-PAD-replay} XOPT=() KEEPNV="" SHOW="" CLIP=""
@@ -115,6 +116,7 @@ import struct, sys; sys.path.insert(0, sys.argv[1]); import padsw
 m = padsw.open_block()
 if m is not None:
     struct.pack_into("<I", m, padsw.OFF_GUEST_T0, 0)
+    padsw.set_film(m, 0)
     struct.pack_into("<I", m, padsw.OFF_SPEED_REQ, 1000); m.flush()' "$RIG" > /dev/null 2>&1
 # what watch.sh says when the run is over before it began (PAD-1803 hit every one of them)
 DEAD='^\[watch\] REFUSING\|the game exited\|the game never started\|the renderer died'
@@ -230,7 +232,9 @@ fi
 OUT=$OUT PAD_SW_FILE=$ROOT/dump/padsw python3 -u "$RIG/swreplay.py" "$REC" ${XOPT[@]+"${XOPT[@]}"} --ctl "$CTL" > "$FEEDLOG" 2>&1 &
 FEED=$!
 if [ -n "$CLIP" ]; then
+    # PAD-2709: at 4x, the replay's own speed up to the stretch. The game draws, sounds and lights by its own clock.
     python3 -u "$RIG/clipcap.py" --out "$SPOOL" --state "$STATE" --ctl "$CTL" --jump --from "${CLIP%%:*}" --to "${CLIP##*:}" \
+        --speed "${PAD_CLIP_SPEED:-4}" --block "$ROOT/dump/padsw" \
         --ring "$ROOT/dump" --pcm "$ROOT/dump/audio.raw" --pcm-fmt "$ROOT/dump/audio.fmt" \
         --stage "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["game"])' "$REC/run.json")" &
     CLIPPER=$!
@@ -252,7 +256,8 @@ ts "$(tail -1 "$FEEDLOG")"
 if [ -n "$CLIPPER" ]; then
     # the stretch can run past the last switch: the game plays on until it is all recorded
     [ -n "$GONE" ] && kill "$CLIPPER" 2> /dev/null
-    wait "$CLIPPER" || RC=1
+    wait "$CLIPPER"; CRC=$?
+    [ "$CRC" = 0 ] || RC=1
     [ -n "$RELAY" ] && { kill "$RELAY"; wait "$RELAY"; } 2> /dev/null
 else
     sleep "$AFTER"
@@ -266,5 +271,12 @@ if [ -n "$CLIP" ]; then
     cp "$SPOOL"/* "$OUT/" && rm -rf "$SPOOL" || { ts "the video's files could not be copied to $OUT"; RC=1; }
 fi
 release
+# PAD-2709: a PC that fell behind inside the stretch (clipcap.py BEHIND) gets the video the slow way, from the start
+if [ "${CRC:-0}" = 7 ] && [ -z "$GONE" ] && [ "${PAD_CLIP_SPEED:-4}" != 1 ]; then
+    ts "this PC did not keep up; making the video again at normal speed"
+    rm -f "$OUT"/clip*.* "$OUT"/*.rec "$OUT"/*.part "$OUT"/*.cut
+    trap - EXIT
+    PAD_CLIP_SPEED=1 PAD_LABEL=$WHO exec bash "$RIG/replayrun.sh" "${ASKED[@]}"
+fi
 ts "done (rig $SLOT given back); everything is in $OUT"
 exit $RC

@@ -56,7 +56,8 @@ def test_the_pause_fields_close_the_block():
     # PAD-484's game speed follows them; the pause fields did not move
     assert (padsw.OFF_SPEED_REQ, padsw.OFF_SPEED_NOW) == (1112, 1116)
     assert padsw.OFF_RW_ON == 1120            # PAD-2547's rewind follows that
-    assert padsw.SIZE == 1160
+    assert padsw.OFF_FILM == 1160             # PAD-2709's film fields follow that
+    assert padsw.SIZE == 1172
 
 
 @pytest.mark.skipif(not shutil.which("gcc"), reason="no C compiler")

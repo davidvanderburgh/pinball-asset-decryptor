@@ -2,6 +2,7 @@
 a tournament's losers, names that stay in their boxes, and a battle whose music mode has no music."""
 import io
 import os
+import re
 import wave
 
 import pytest
@@ -160,16 +161,20 @@ static unsigned long now_set(void) { return clk; }
 static unsigned rnd(unsigned n) { return 1234 % n; }
 static void pm_input_reset(void) {}
 #define pm_log(...) ((void)0)
+#define M_TIE 13
+static int songs;
+static void music(int slot);
 static void tie_over(const char *why) { (void)why; over = 1; }
 """ + src[src.index("enum { TI_UP,"):src.index("static void tie_to(")] + R._lift(src, "static void tie_to(int stage)") + "\n" + \
         R._lift(src, "static void step_tie(const struct pm_input *in)") + r"""
+static void music(int slot) { songs += slot == M_TIE && b.tie_stage == TI_UP; }
 /* player 1 presses at *l* ms, player 2 at *r* ms after GET READY has gone (-1: never) */
 static void run(const char *name, long l, long r)
 {
     struct pm_input in;
     unsigned long t0 = 0, n = 0;
     memset(&b, 0, sizeof b);
-    b.tie_early = b.tie_win = -1; b.home = 1; over = 0; clk = 1000;
+    b.tie_early = b.tie_win = -1; b.home = 1; over = songs = 0; clk = 1000;
     tie_to(TI_UP);
     while (!over && n++ < 400000) {
         int was = b.tie_stage;
@@ -185,7 +190,7 @@ static void run(const char *name, long l, long r)
         if (was != TI_COUNT && b.tie_stage == TI_COUNT && !t0) t0 = clk;
         if (was == TI_READY && b.tie_stage == TI_COUNT && t0 != clk) { l = 5000 + (long)(clk - t0); r = -1; }  /* the replay */
     }
-    printf("%s:%d,%d,%d\n", name, b.tie_done ? b.tie_win + 1 : 0, b.tie_early + 1, b.tie_done);
+    printf("%s:%d,%d,%d\n", songs == 1 ? name : "music", b.tie_done ? b.tie_win + 1 : 0, b.tie_early + 1, b.tie_done);
 }
 int main(void)
 {
@@ -312,3 +317,50 @@ def test_ports_of_one_dispatch_read_the_shot_from_the_same_register():
             seen.setdefault(site.group(1), {}).setdefault(at.group(1) if at else "2", []).append(port.stem)
     assert not {k: v for k, v in seen.items() if len(v) > 1}
     assert "foo_fighters_le-1.05" in seen["0xe92d4070 0xe1a05001"]["0"]
+
+
+# ---- round 27: music of the tiebreaker's own ------------------------------------------------------------------------
+def test_the_tiebreaker_has_its_own_music(project):
+    d = sb.load(project, "godzilla_le", _port(PORT))
+    assert sb.music_slots_of(d)[-2:] == ("tie", "ending") and sb.MUSIC_LABELS["tie"] == "Tiebreaker"
+    os.makedirs(os.path.join(project, "battle"), exist_ok=True)
+    for n in ("a", "b"):
+        _wav(os.path.join(project, "battle", n + ".wav"), 0.3)
+    d["music"] = {"tie": "battle/a.wav", "tie@5": "battle/b.wav"}
+    d = sb.clean(d)
+    assert [(k, bed) for k, bed, _s in bb.music_plan(project, d)] == [("tie", "music"), ("tie@5", "tie_m5")]
+    lines = _lines(d, music={"tie": "music", "tie@5": "tie_m5"})
+    assert "music tie music" in lines and "music tie@5 tie_m5" in lines
+    d["tie"]["on"] = False                                   # no tiebreaker: no music part, nothing on the card
+    assert "tie" not in sb.music_slots_of(d) and bb.music_plan(project, d) == []
+
+
+def test_every_music_part_is_one_the_engine_knows():
+    src = _mode_src()
+    slots = src[src.index("SLOTS[NSLOT] = {"):]
+    said = re.findall(r'"(\w+)"', slots[:slots.index("};")])
+    assert sorted(said) == sorted(sb.MUSIC_SLOTS)
+    assert said[int(re.search(r"#define M_TIE (\d+)", src).group(1))] == "tie"
+
+
+def test_the_first_part_with_music_starts_it(tmp_path):
+    """Music for the tiebreaker alone was the mode's first bed, so it would have played from the fighter select on."""
+    h = open(os.path.join(os.path.dirname(bb.source_file()), "pad_mode_assets.h"), encoding="utf-8").read()
+    code = r"""
+#include <stdio.h>
+struct pa_assets { int loaded; unsigned music; const char *folder; };
+static struct { unsigned request; const char *owner; } pa_music;
+static void pa_music_begin(struct pa_assets *a) { pa_music.request = a->music; pa_music.owner = a->folder; printf("begin "); }
+static int pa_music_bed(struct pa_assets *a, const char *n) { (void)a; printf("%s ", n); return 1; }
+static""" + " " + R._lift(h, "void pa_music_first(struct pa_assets *a, const char *name)") + r"""
+int main(void)
+{
+    struct pa_assets a = { 1, 94, "x" }, none = { 1, 0, "x" };
+    pa_music_first(&a, "music"); pa_music_first(&a, "tie_m5"); pa_music_first(&none, "z");
+    return 0;
+}
+"""
+    assert R._host_run(tmp_path, code).split() == ["begin", "music", "tie_m5", "z"]
+    assert "if (!a->music_waits) pa_music_begin(a);" in h
+    start = _mode_src()
+    assert start.index("own.music_waits = 1;") < start.index("pa_start(&own);")

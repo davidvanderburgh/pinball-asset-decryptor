@@ -16,7 +16,7 @@ import { useNs, loadAll, connect } from "../core/store.js";
 import { applyTheme } from "../core/theme.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates, useColWidths } from "../core/savestates.js";
-import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, introLines, LogCard } from "./emulate_jjp_shared.js";
 
 export const css = true;
 const NS = "emulate_spike1";
@@ -373,6 +373,7 @@ export default function EmulateSpike1() {
             extra=${html`<${Button} kind="ghost" onClick=${() => c("cache_open")}>Cache…<//>`} />
         <//>
         <${SaveStates} ns=${NS} s=${s} />
+        <${LogCard} ns=${NS} s=${s} />
         <${GamepadCard} ns=${NS} s=${s} />
       </div>
       <div class="stack emu-col">

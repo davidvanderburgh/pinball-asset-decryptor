@@ -11,7 +11,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { VolumeControl, StateChip, SeeInGame, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
@@ -60,6 +60,7 @@ export default function EmulatePB() {
       </div>
       <div class="stack emu-col">
         <${SeeInGame} ns="emulate_pb" s=${s} />
+        <${LogCard} ns="emulate_pb" s=${s} />
         <${BootCard} boot=${s.boot} />
         <${Card} title="Status" extra=${html`<${StateChip} tone=${s.tone} label=${s.state_label} />`}>
           ${s.state_hint ? html`<div class=${"emu-hint " + (s.tone === "warn" ? "warn" : "")}>${s.state_hint}</div>` : null}

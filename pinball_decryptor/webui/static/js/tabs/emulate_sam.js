@@ -6,7 +6,7 @@ import { html, useEffect, useRef, useState, PageHead, Card, Button, PathField, C
 import { GamepadCard } from "../core/gamepad_card.js";
 import { useNs } from "../core/store.js";
 import { raw } from "../core/rpc.js";
-import { VolumeControl, StateChip, introLines } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, introLines, LogCard } from "./emulate_jjp_shared.js";
 
 export const css = true;
 const NS = "emulate_sam";
@@ -173,6 +173,7 @@ export default function EmulateSAM() {
         </div>
       <//>
     </div>` : null}
+    <${LogCard} ns=${NS} s=${s} />
     <${GamepadCard} ns=${NS} s=${s} />
   </div>`;
 }

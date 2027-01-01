@@ -56,3 +56,23 @@ export function SeeInGame({ ns, s }) {
     </div>
   <//>`;
 }
+
+// PAD-1071: the Sound and video log, a window of its own the user opens (a browser session opens the page in a window
+// of the browser's).  PAD-2754: on every maker's tab, in the card of the same name.
+export function LogRow({ ns, clips = true }) {
+  const open = async () => {
+    const r = await call(ns + ".log_open");
+    if (r && r.url) window.open(r.url, "pad-sound-video-log-" + ns, "width=760,height=640");
+  };
+  return html`<div class="note emu-win"><div class="row emu-win-row"><div class="stack">
+      <b class="emu-wt">Sound and video log</b>
+      <span class="small">${clips
+        ? "Every sound and clip the game plays, in order, from Start to Stop. Play a sound from it, or open a sound or clip on its tab. Put it beside the game wherever you like."
+        : "Every sound the game plays, in order, from Start to Stop. Play a sound from it, or open it on the Audio tab. Put it beside the game wherever you like."}</span>
+    </div><${Button} size="sm" onClick=${open}
+      title="Open the Sound and video log, or bring it back in front">Open<//></div></div>`;
+}
+
+export function LogCard({ ns, s }) {
+  return s.play_log ? html`<${LogRow} ns=${ns} clips=${s.play_log_clips !== false} />` : null;
+}

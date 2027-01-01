@@ -245,10 +245,13 @@ def test_a_stock_card_gets_the_stage_that_hooks_the_sound_worker_and_nothing_els
 def test_the_windows_card_offers_the_log_and_the_page_reads_the_rows():
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "emulate.js"),
               encoding="utf-8").read()
-    assert 'call("emulate.log_open")' in js and "Sound and video log" in js
+    assert '<${LogRow} ns="emulate" />' in js
+    card = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "emulate_jjp_shared.js"),
+                encoding="utf-8").read()
+    assert 'call(ns + ".log_open")' in card and "Sound and video log" in card
     page = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "emulate_log.js"),
                 encoding="utf-8").read()
-    assert '"emulate.log_rows"' in page and '"emulate.log_show"' in page and "/media?p=" in page
+    assert 'NS + ".log_rows"' in page and 'NS + ".log_show"' in page and "/media?p=" in page
 
 
 # ---- the rig ----------------------------------------------------------------------------------------------------

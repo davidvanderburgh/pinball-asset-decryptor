@@ -65,8 +65,9 @@ class LogWindow:
     """The one native window. Every pywebview call is made on this object's own thread, never on
     the UI loop (ViewWindows' rule: a window call from the loop hangs the quit)."""
 
-    def __init__(self, ctx, log_line=None):
+    def __init__(self, ctx, log_line=None, ns="emulate"):
         self._ctx = ctx
+        self._ns = ns              # the Emulate tab whose run it lists (PAD-2754)
         self._log_line = log_line or (lambda _m: None)
         self._cv = threading.Condition()
         self._want = False
@@ -101,7 +102,7 @@ class LogWindow:
 
     def url(self):
         """The page's address with this session's token (the browser fallback opens it)."""
-        return "%s?t=%s" % (PAGE, quote(getattr(self._ctx, "token", "") or ""))
+        return "%s?t=%s&ns=%s" % (PAGE, quote(getattr(self._ctx, "token", "") or ""), quote(self._ns))
 
     def show(self):
         """Open it, or bring it back on screen and to the front when it is open."""
@@ -195,7 +196,7 @@ class EmulateLogMixin:
         d, n = self._elog_dir_slot()
         EL.clear_sounds(d, n)
         with self._elog_lock:
-            self._elog = EL.Log(d, n, project)
+            self._elog = EL.Log(d, n, project, carry=self._elog)
 
     def _elog_replaced(self, assets, left_out=()):
         """The run plays *assets*' replaced files: the log marks their rows (PAD-2722). On a thread
@@ -289,6 +290,7 @@ class EmulateLogMixin:
             project = lg.names.project
         out["project"] = os.path.basename(project.rstrip("\\/")) if project else ""
         out["root"] = project or ""
+        out["clips"] = getattr(self, "PLAYLOG_CLIPS", True)
         out["running"] = bool(getattr(self, "_last_up", False))
         return out
 

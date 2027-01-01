@@ -622,6 +622,39 @@ for _key, _name, _url, _size, _sha, _version, _what in (
         sha256=_sha, size=_size, version=_version, what=_what, dest="",
         resume=True, url=_url))
 
+# PAD-2719: "Make a clip" (core.clip_maker) makes a moving clip from words, on
+# the processor, with the program of "Make a picture": what reads the words,
+# what paints the frames, and the small decoder.  The full one took ten
+# minutes for a second of video.
+for _key, _name, _url, _size, _sha, _version, _what in (
+        ("words", "words.gguf",
+         _HF + "city96/umt5-xxl-encoder-gguf/resolve/"
+         "b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7/"
+         "umt5-xxl-encoder-Q4_K_M.gguf", 3655145312,
+         "17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40",
+         "UMT5-XXL encoder Q4_K_M (Google, Apache-2.0)",
+         "reads the description of a clip"),
+        ("painter", "painter.gguf",
+         _HF + "Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF/resolve/"
+         "3e8fe5537b1200654868aa24ea8d0f4012fb3a1e/"
+         "FastWan2.2-TI2V-5B-q6_k.gguf", 4210247200,
+         "416a87e30f2328dbefd7666ac90b395ead74f443748ff31c83483ac4ac6121cc",
+         "FastWan2.2 TI2V 5B q6_k (Hao AI Lab and Wan-AI, Apache-2.0)",
+         "makes the frames of a described clip"),
+        ("decoder", "decoder.safetensors",
+         "https://github.com/madebyollin/taehv/raw/"
+         "fa579a9a726b0a55951998d73e309bfdf0abd342/safetensors/"
+         "taew2_2.safetensors", 22848048,
+         "b84609b2a133d48434bd9636bfcb44bf05168dc436e2d3cecf26256faa1f5325",
+         "TAEHV taew2_2 (Ollin Boer Bohan, MIT)",
+         "turns a clip's frames into pixels")):
+    register_host(Payload(
+        key="clip-maker-" + _key,
+        filename="clip_maker_" + _name,
+        release_tag=_version.split(" (")[0],
+        sha256=_sha, size=_size, version=_version, what=_what, dest="",
+        resume=True, url=_url))
+
 # PAD-2710: "Make a sound" (core.sound_maker) makes an effect or a piece of
 # music from a description, on the processor.  One of the programs, and a model
 # for each of the two kinds, fetched when that kind is first made.

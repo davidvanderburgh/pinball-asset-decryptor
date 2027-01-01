@@ -2,6 +2,8 @@
 import importlib.util
 import io
 import os
+import shutil
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -249,3 +251,43 @@ def test_old_items_go_and_used_ones_stay(maker, tmp_path):
         os.utime(tmp_path / n, (long_ago, long_ago))
     maker.prune(str(tmp_path), {"used"})
     assert sorted(os.listdir(tmp_path)) == ["new", "used"]
+
+
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not os.path.exists(FONT),
+                    reason="runs the preview's script under a Linux bash, with the menu's font")
+def test_an_update_older_than_the_built_menu_still_replaces_it(tmp_path):
+    """The menu program is known by what its sources say, never by file times (PAD-2793)."""
+    here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu")
+    rig, bins, runs = tmp_path / "spike2_emu", tmp_path / "bin", tmp_path / "runs"
+    (rig / "codeselect").mkdir(parents=True)
+    bins.mkdir()
+    for n in ("testcard_preview.sh", "codeselect/selstamp.sh"):
+        shutil.copy(os.path.join(here, n), str(rig / n))
+    (rig / "testcard_preview.py").write_text("")
+    fakes = {"gcc": "#!/bin/sh\n",
+             "make": '#!/bin/bash\necho run >> "%s"\n[ -z "$FAKE_FAIL" ] || exit 2\n'
+                     'cp "%s/codeselect/codeselect.c" "${@: -1}"\n' % (runs, rig)}
+    for n, text in fakes.items():
+        (bins / n).write_text(text)
+        (bins / n).chmod(0o755)
+
+    def run(word, mtime, fail=""):
+        src = rig / "codeselect" / "codeselect.c"
+        src.write_text("#!/bin/sh\necho %s\n" % word)
+        os.utime(str(src), (mtime, mtime))
+        env = dict(os.environ, PATH="%s:%s" % (bins, os.environ["PATH"]), FAKE_FAIL=fail,
+                   PAD_TCPREVIEW_DIR=str(tmp_path / "home"))
+        p = subprocess.run(["bash", str(rig / "testcard_preview.sh"), "s2", str(tmp_path)], env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
+        return p.returncode, p.stdout.strip(), runs.read_text().count("run")
+
+    assert run("old", 1_700_000_000) == (0, "old", 1)
+    assert run("old", 1_700_000_000) == (0, "old", 1)           # nothing to do twice
+    rc, out, made = run("new", 1_700_003_600, fail="1")         # never the old menu in its place
+    assert rc == 1 and out == "" and made == 2
+    assert run("new", 1_700_003_600) == (0, "new", 3)           # years older than the menu just built
+    assert not [n for n in os.listdir(str(tmp_path / "home" / "s2")) if n.startswith("menu.") and n != "menu.stamp"]

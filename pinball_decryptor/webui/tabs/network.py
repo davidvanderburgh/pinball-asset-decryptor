@@ -298,7 +298,7 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                  scanning=False, scan_pct=0, scan_note='', scan_kind='', found=[],
                  machine_game=_game_name(pad_ssh_key.machine()['game']), machines=_machines_state())
         self.set(lights=None, lights_busy='', room=None)        # PAD-2465, PAD-2616
-        self.set(duel=None)                                     # PAD-2600
+        self.set(duel=None, duel_race=None)                                     # PAD-2600
         self.set(scores=None, scores_undo=False, scores_makers=list(machine_scores.MAKERS))     # PAD-2715
         self._scores_back = {}                                  # address: [what undoes each change, newest last]
         self._card_seq = 0

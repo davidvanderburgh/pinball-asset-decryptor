@@ -78,6 +78,8 @@ if [ "$CMD" = save ]; then
     STAGE=$SAVES/.stage.$NAME.$$
     rm -rf "$STAGE"; mkdir -p "$SAVES/$GAME"
     echo "[savegame] slot '$NAME'  <-  $GAME (pid $PID)"
+    # The slot's picture (PAD-2723): drawn while the game is frozen, put beside the pack.
+    bash "$S/../spike2_emu/savepic.sh" ask "$SD"
     if ! bash "$S/s3save.sh" "$RIG" "$STAGE" | grep -v '^\[s3save\] externals' | sed 's/^\[s3save\]/[save]/'; then
         :
     fi
@@ -105,6 +107,7 @@ if [ "$CMD" = save ]; then
             echo "[savegame] NOTE: packing failed - the slot stays raw"
         fi
     fi
+    bash "$S/../spike2_emu/savepic.sh" keep "$SD" "$STAGE"
     mv "$STAGE/slot.meta.new" "$STAGE/slot.meta"
     rm -rf "$DIR"; mv "$STAGE" "$DIR"
     echo "[savegame] saved to slot '$NAME' ($(du -sh "$DIR" | cut -f1)). Keep playing."

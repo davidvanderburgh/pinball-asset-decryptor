@@ -1,8 +1,9 @@
 // The Save states card of an Emulate tab whose rig can freeze its game (Spike 1,
 // Chicago Gaming, and the makers of webui/box_saves.py, whose card has a tick).
-// Python half: webui/save_slots.py; css: emulate_jjp.css.
+// Python half: webui/save_slots.py; css: emulate_jjp.css and stateshelf.css.
 
-import { html, useEffect, useState, Card, Button, Check, Table, InfoBadge, call } from "./ui.js";
+import { html, useEffect, useState, Card, Button, Check, InfoBadge, call } from "./ui.js";
+import { StateShelf } from "./stateshelf.js";
 
 // ------------------------------------------------------------ save states
 // Column widths the user dragged, kept for the session (Tk's Treeview
@@ -16,25 +17,22 @@ export function useColWidths(key) {
 export function SaveStates({ ns, s }) {
   const c = (m, ...a) => call(ns + "." + m, ...a);
   const [sel, setSel] = useState(null);
-  const [widths, setWidths] = useColWidths("slots");
+  const [lift, setLift] = useState(null);
+  const load = async () => {
+    const id = sel;
+    if (await c("slot_load", id) && id) setLift((l) => ({ id, n: (l ? l.n : 0) + 1 }));
+  };
   const rows = s.slots || [];
   const ok = !!s.slots_enabled;
   useEffect(() => { if (sel && !rows.some((r) => r.ref === sel)) setSel(null); }, [rows]);
-  const cols = [
-    { key: "slot", label: "Slot", width: "64px", cls: "mono" },
-    { key: "name", label: "Name", width: "minmax(0,1fr)" },
-    { key: "game", label: "Game", width: s.slots_game_width || "96px", cls: s.slots_game_width ? "" : "mono" },
-    { key: "size", label: "Size", width: "70px", num: true },
-    { key: "saved", label: "Saved", width: "134px", cls: "dim" },
-  ];
   return html`<${Card} cls="emu-states"
     head=${html`<span class="h2">Save states</span><${InfoBadge} text=${(s.tips || {}).states} />`}>
     <div class="emu-states-row">
-      <${Table} columns=${cols} rows=${rows} rowKey=${(r) => r.ref} selected=${sel}
-        onSelect=${(r) => setSel(r.ref)} cls="emu-slots" resizable widths=${widths} onResize=${setWidths} />
+      <${StateShelf} rows=${rows} idOf=${(r) => r.ref} selected=${sel} showGame=${true}
+        onSelect=${(r) => setSel(r.ref)} read=${!!s.slots_read} lift=${lift} label="Save states" />
       <div class="stack emu-slotbtns">
         <${Button} size="sm" disabled=${!ok} onClick=${() => c("slot_save")}>Save now<//>
-        <${Button} size="sm" kind="primary" disabled=${!ok} onClick=${() => c("slot_load", sel)}>Load<//>
+        <${Button} size="sm" kind="primary" disabled=${!ok} onClick=${load}>Load<//>
         <${Button} size="sm" disabled=${!ok} onClick=${() => c("slots_refresh")}>Refresh<//>
         <${Button} size="sm" disabled=${!ok} onClick=${() => c("slot_rename", sel)}>Rename…<//>
         <${Button} size="sm" kind="ghost" disabled=${!ok} onClick=${() => c("slot_delete", sel)}>Delete<//>

@@ -100,6 +100,7 @@ def test_the_bar_loads_on_the_images_and_video_pages(tmp_path):
                  "repaint.js",                                       # PAD-2666: images.js opens Repaint
                  "clip_cut.js", "video_record.js", "cutout.js",      # PAD-2344: video.js opens Use part of a clip
                  "cutting_room.js",                                  # PAD-2667: and the cutting room
+                 "make_clip.js",                                     # PAD-2719: and Make a clip
                  "still_clip.js"):                # PAD-2551: and Bring a picture to life
         src = _src(name)
         (tmp_path / "tabs" / name).write_text(src, encoding="utf-8")

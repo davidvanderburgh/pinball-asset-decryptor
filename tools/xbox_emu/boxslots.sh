@@ -19,6 +19,7 @@ for r in ${RIGS//,/ }; do
         case "$kind" in
             slot) name=$(sed -n 's/^name=//p' "$R_SAVES/$ref/slot.meta" 2>/dev/null | head -1)
                   echo "slot|$ref|$bytes|${name:-$game}|$rest" ;;
+            pic) echo "pic|$ref|$bytes|$game" ;;
             total) TOTAL=$((TOTAL + ref)) ;;
             free) FREE=$ref ;;
         esac

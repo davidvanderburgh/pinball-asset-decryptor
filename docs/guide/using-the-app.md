@@ -616,6 +616,12 @@ original has it.
   - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
   - **There and back** ends the move where it began, so the clip repeats without a jump. **Keep the original's sound** keeps the slot's sound. Both are on by default.
   - The clip is saved in the project's `Moving pictures` folder. Your own picture is not changed. **Change the move...** opens it again.
+- **Make a clip…** makes a new clip of 3 to 5 seconds from your own words, at the size of the clip it replaces. Right-click a video to find it.
+  - Say what is in the clip, then what moves. English works best. Lettering comes out garbled.
+  - **Start from a picture…** makes your own picture move. Say what is in it too. The clip comes close to the picture but is not exact.
+  - The window says how many minutes a clip takes on your PC before you start. You can close the window while it works.
+  - **Make another** makes a different clip and keeps the ones before. **Use this clip** puts the one you see in the slot and saves it in the project's `Moving pictures` folder.
+  - The first time, PAD downloads the clip maker once (about 7.9 GB). It needs a PC with 12 GB of memory or more, and about 9 GB of it free. The processor does the work, and nothing is uploaded.
 - **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
@@ -1188,6 +1194,7 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
 - **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
 - **If a machine drops off,** the duel ends with no winner and the other game carries on.
+- **Watch it on a TV or in the app.** The TV page and the Duel card draw both scores as bars, with the leader on top, a notch for each ball that ended, and the winner at the end. At least one of the two machines must send its scores to this computer, with Also during the game ticked.
 
 ## Play statistics tab
 

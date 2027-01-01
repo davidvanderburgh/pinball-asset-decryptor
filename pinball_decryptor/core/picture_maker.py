@@ -475,73 +475,93 @@ def _unpack(zip_path):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def ensure(progress=None, cancel=None, log=None, how=None):
-    """The :data:`Files`, exactly the pinned ones, downloading what is
-    missing.  *progress* gets ``(done, total)`` bytes.  With *how* that is
-    what paints, and no card is looked for."""
-    key = _system()
-    if key is None:
-        raise MakeError(problem())
-    need = download_size(how)
-    root = payloads.cache_root()
-    try:
-        os.makedirs(_folder(), exist_ok=True)
-        free = shutil.disk_usage(root).free
+class Fetch:
+    """Bring what *what* ("The picture maker") still needs, told to
+    *progress* as one download of *need* bytes.  Used with ``with``: what goes
+    wrong inside comes out as :class:`MakeError` or :class:`Cancelled`."""
+
+    def __init__(self, what, need, progress=None, cancel=None, log=None):
+        self.what, self.need, self.come = what, need, 0
+        self.progress, self.cancel, self.log = progress, cancel, log
+
+    def __enter__(self):
+        need, root = self.need, payloads.cache_root()
+        try:
+            os.makedirs(_folder(), exist_ok=True)
+            free = shutil.disk_usage(root).free
+        except OSError as e:
+            raise MakeError("%s could not be saved: %s" % (self.what, e)) from e
         if need and free < need + 1e9:
             raise MakeError(
-                "The picture maker needs %.1f GB of free space for its "
-                "download, and the drive with %s has %.1f GB free."
-                % ((need + 1e9) / 1e9, root, free / 1e9))
+                "%s needs %.1f GB of free space for its download, and the "
+                "drive with %s has %.1f GB free."
+                % (self.what, (need + 1e9) / 1e9, root, free / 1e9))
         if need and os.environ.get("PAD_NO_TOOL_DOWNLOAD"):
-            raise MakeError("The picture maker is not on this PC, and "
-                            "downloads are switched off "
-                            "(PAD_NO_TOOL_DOWNLOAD).")
-        come = 0
+            raise MakeError("%s is not on this PC, and downloads are switched "
+                            "off (PAD_NO_TOOL_DOWNLOAD)." % self.what)
+        return self
 
-        def _get(p):
-            """*p* in the cache, its download told as part of the whole."""
-            nonlocal come
-            held, mine = payloads.part_size(p), 0
+    def __exit__(self, kind, e, _tb):
+        if isinstance(e, payloads.DownloadCancelled):
+            raise Cancelled() from None
+        if isinstance(e, (OSError, zipfile.BadZipFile)):
+            raise MakeError("%s could not be saved: %s" % (self.what, e)) from e
+        if isinstance(e, RuntimeError) and not isinstance(e, MakeError):
+            raise MakeError(str(e)) from e
 
-            def _step(done, _size):
-                nonlocal mine
-                mine = max(0, done - held)      # what was left counts as here
-                if progress and need:
-                    progress(min(need, come + mine), need)
-            path = payloads.ensure_cached(p, log=log, progress=_step,
-                                          cancel=cancel)
-            come += mine
-            return path
-        program = _program()
-        if not os.path.isfile(program):
-            path = _get(_pin("program-" + key))
+    def get(self, p):
+        """*p* in the cache, its download told as part of the whole."""
+        held, mine = payloads.part_size(p), 0
+
+        def _step(done, _size):
+            nonlocal mine
+            mine = max(0, done - held)          # what was left counts as here
+            if self.progress and self.need:
+                self.progress(min(self.need, self.come + mine), self.need)
+        path = payloads.ensure_cached(p, log=self.log, progress=_step,
+                                      cancel=self.cancel)
+        self.come += mine
+        return path
+
+    def program(self):
+        """The program, unpacked; its path."""
+        if not os.path.isfile(_program()):
+            path = self.get(_pin("program-" + _system()))
             _unpack(path)
             try:
                 os.remove(path)
             except OSError:
                 pass
-        card = None
+        return _program()
+
+    def rows(self, rows):
+        """Each of the payloads *rows*, checked in full once."""
+        checked = _checked()
+        for p in rows:
+            if not _good(p, checked):
+                path = self.get(p)
+                checked[os.path.basename(path)] = _stamp(path)
+                _write(os.path.join(_folder(), "checked.json"), checked)
+
+
+def ensure(progress=None, cancel=None, log=None, how=None):
+    """The :data:`Files`, exactly the pinned ones, downloading what is
+    missing.  *progress* gets ``(done, total)`` bytes.  With *how* that is
+    what paints, and no card is looked for."""
+    if _system() is None:
+        raise MakeError(problem())
+    with Fetch("The picture maker", download_size(how), progress, cancel,
+               log) as fetch:
+        program, card = fetch.program(), None
         if how is None and engine() is CARD:
             card = _find_card(program)
             if card is None:
                 # the system has one, but its driver cannot do this
                 _set_note(failed="the program does not see it")
-        how, checked = how or (CARD if card else PROCESSOR), _checked()
+        how = how or (CARD if card else PROCESSOR)
         if how is PROCESSOR:
-            need = come + download_size()
-        for p in _rows(how):
-            if not _good(p, checked):
-                path = _get(p)
-                checked[os.path.basename(path)] = _stamp(path)
-                _write(os.path.join(_folder(), "checked.json"), checked)
-    except payloads.DownloadCancelled:
-        raise Cancelled() from None
-    except (OSError, zipfile.BadZipFile) as e:
-        raise MakeError("The picture maker could not be saved: %s" % e) from e
-    except MakeError:
-        raise
-    except RuntimeError as e:
-        raise MakeError(str(e)) from e
+            fetch.need = fetch.come + download_size()
+        fetch.rows(_rows(how))
     # whole paths: the program runs in a folder of its own
     return Files(*(os.path.abspath(p) for p in (
         program, *(payloads.cache_path(p) for p in _rows(how)))), card)
@@ -564,6 +584,12 @@ def _env(card=None):
 STEP, STEP_SIDE = "step-%03d.png", 640
 
 
+def as_words(description):
+    """*description* as the program can be given it: <...> would load an
+    add-on file, and a dash first would be an option."""
+    return re.sub(r"[<>]", " ", description).strip().lstrip("-").strip()
+
+
 def _command(files, description, size, seed, out, steps=False, start=None):
     """*start*: the picture to change, of the same size.  *steps*: also write each step's picture, as :data:`STEP`.  "proj" is a
     sum the processor does on what the painter already hands over; "vae" and
@@ -573,8 +599,7 @@ def _command(files, description, size, seed, out, steps=False, start=None):
     the guess hardly changes after the second.  Over the processor's four the
     first is noise to the last, and it is the guess that forms."""
     how = CARD if files.card else PROCESSOR
-    # <...> would load an add-on file, and a dash first would be an option
-    text = re.sub(r"[<>]", " ", description).strip().lstrip("-").strip()
+    text = as_words(description)
     cmd = [files.program, "--diffusion-model", files.painter,
            "--vae", files.decoder, "--llm", files.words,
            "--cfg-scale", "1.0", "--steps", str(how.steps),
@@ -651,40 +676,30 @@ def _steps_in(folder, count, on_step):
     return _look
 
 
-def _paint(files, description, size, seed, out, moved, cancel, on_step=None,
-           start=None):
-    """One picture into the file *out*.  *moved* gets its share done, and
-    ``on_step(k, path)`` the rough picture after each step, all of them
-    before this returns."""
-    steps = (CARD if files.card else PROCESSOR).steps
-    look = folder = None
-    if on_step:
-        folder = os.path.splitext(out)[0] + "-steps"
-        try:
-            os.makedirs(folder, exist_ok=True)
-            look = _steps_in(folder, steps, on_step)
-        except OSError:
-            folder = None
+def run(command, heard, cancel=None, card=None, cwd=None, look=None):
+    """Run the painting program to its end, or until *cancel* or a *card*
+    that hangs stops it: ``(exit code, what it said last, whether it hung)``.
+    ``heard(line)`` gets what it says; ``look()`` is called all the while, and
+    once more after a run that was not stopped."""
     flags = 0
     if sys.platform == "win32":
         flags = (subprocess.CREATE_NO_WINDOW
                  | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
     try:
         proc = subprocess.Popen(
-            _command(files, description, size, seed, out, bool(look), start),
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, env=_env(files.card),
-            creationflags=flags, cwd=folder)
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, env=_env(card), creationflags=flags,
+            cwd=cwd)
     except OSError as e:
         raise MakeError("The picture maker did not start: %s" % e) from e
     atexit.register(proc.kill)                      # it goes when PAD goes
-    over, heard, hung = threading.Event(), [time.monotonic()], []
+    over, spoke, hung = threading.Event(), [time.monotonic()], []
 
     def _watch():
         while not over.wait(0.1):
             if cancel and cancel():
                 break
-            if files.card and time.monotonic() - heard[0] > PATIENCE:
+            if card and time.monotonic() - spoke[0] > PATIENCE:
                 hung.append(True)
                 break
             if look:
@@ -699,15 +714,12 @@ def _paint(files, description, size, seed, out, moved, cancel, on_step=None,
             pass
     watcher = threading.Thread(target=_watch, daemon=True)
     watcher.start()
-    said, share = collections.deque(maxlen=60), 0
+    said = collections.deque(maxlen=60)
     try:
         for line in _lines(proc.stdout):
-            heard[0] = time.monotonic()
+            spoke[0] = time.monotonic()
             said.append(line)
-            now = _share(line, steps, share)
-            if now != share:
-                share = now
-                moved(share)
+            heard(line)
         code = proc.wait()
     finally:
         over.set()
@@ -716,21 +728,55 @@ def _paint(files, description, size, seed, out, moved, cancel, on_step=None,
             proc.wait()
         proc.stdout.close()
         atexit.unregister(proc.kill)
-        watcher.join()                  # no step comes after its picture
+        watcher.join()                  # no look comes after this returns
+    return code, b"\n".join(said).decode("utf-8", "replace"), bool(hung)
+
+
+def short_of_memory(code, text):
+    """Whether the program went for want of memory."""
+    low = text.lower()
+    return "alloc" in low or "out of memory" in low or code < 0 or not text
+
+
+def _paint(files, description, size, seed, out, moved, cancel, on_step=None,
+           start=None):
+    """One picture into the file *out*.  *moved* gets its share done, and
+    ``on_step(k, path)`` the rough picture after each step, all of them
+    before this returns."""
+    steps = (CARD if files.card else PROCESSOR).steps
+    look = folder = None
+    if on_step:
+        folder = os.path.splitext(out)[0] + "-steps"
+        try:
+            os.makedirs(folder, exist_ok=True)
+            look = _steps_in(folder, steps, on_step)
+        except OSError:
+            folder = None
+    share = 0
+
+    def _heard(line):
+        nonlocal share
+        now = _share(line, steps, share)
+        if now != share:
+            share = now
+            moved(share)
+    try:
+        code, text, hung = run(
+            _command(files, description, size, seed, out, bool(look), start),
+            _heard, cancel, files.card, folder, look)
+    finally:
         if folder:
             shutil.rmtree(folder, ignore_errors=True)
     if cancel and cancel():
         raise Cancelled()
-    text = b"\n".join(said).decode("utf-8", "replace")
     if hung:
         raise _CardFailed("it stopped answering", final=True)
     if code == 0 and os.path.isfile(out):
         return
-    low = text.lower()
     if files.card:
         raise _CardFailed(_reason(text) or "exit code %s" % code,
-                          final="devicelost" in low.replace(" ", ""))
-    if "alloc" in low or "out of memory" in low or code < 0 or not text:
+                          final="devicelost" in text.lower().replace(" ", ""))
+    if short_of_memory(code, text):
         raise MakeError(_SHORT)
     raise MakeError("The pictures could not be made: %s"
                     % (_reason(text) or "exit code %s" % code))

@@ -2,6 +2,7 @@
 import { $, t, say, node, digits, countScore, nameOf, follow, LANG } from "./live.js";
 import { places, glide } from "./listmove.js";
 import { AFTER, arrives, champion, crowning, goesOn, leaves, onScreen, ranked, watcher } from "./moments.js";
+import { finished, raceBoard } from "./duelrace.js";
 import { cupUrl, earned, trophyNews } from "./trophymoment.js";
 
 // PAD-2657: a browser that asks for less motion gets every change at once
@@ -74,6 +75,39 @@ function drawCards(machines) {
   if (els.some((el, i) => box.children[i] !== el)) box.append(...els);
   say($("games-title"), list.some((m) => m.playing) ? t("Playing now") : t("Last game"));
   return list;
+}
+
+// ---------------------------------------------------------------- PAD-2725: two machines in a duel have one race and no cards
+const races = new Map();                  // a duel's id -> {el, title, board, seen}
+
+function drawRaces(duels, cards) {
+  for (const [id, r] of races) if (!duels.some((d) => d.id === id)) { r.board.end(); r.el.remove(); races.delete(id); }
+  const box = $("races"), wide = WIDE.matches;
+  box.hidden = !duels.length;
+  const els = duels.map((d) => {
+    let r = races.get(d.id);
+    if (!r) {
+      const el = node("div", "duel"), title = node("b"), dots = node("div");
+      el.append(title, dots);
+      races.set(d.id, r = { el, title, dots, seen: null, board: raceBoard(dots, { t, digits, still: () => STILL.matches }) });
+    }
+    return r.el;
+  });
+  if (els.some((el, i) => box.children[i] !== el)) box.append(...els);
+  // the machines that play something else keep half of the screen
+  const high = innerHeight * (wide ? (cards ? 0.45 : 0.8) : 0.6) / (wide ? duels.length : 1);
+  for (const d of duels) {
+    const r = races.get(d.id), was = r.seen;
+    r.seen = d;
+    say(r.title, d.game);
+    r.board.update(d, { width: box.clientWidth, height: Math.max(60, high - r.title.offsetHeight) });
+    if (finished(was, d) && !STILL.matches) {
+      inTurn(async () => {
+        await new Promise((done) => setTimeout(done, AFTER));            // the last points are read first
+        await r.board.finish(d.game, false);
+      });
+    }
+  }
 }
 
 // ---------------------------------------------------------------- the two lists
@@ -246,9 +280,9 @@ function biggest(el, least, most, whole) {
 let fitted = "", fittedSide = "";
 
 function fit(list) {
-  const shape = JSON.stringify([innerWidth, innerHeight, $("side").hidden, list.map((m) => [
+  const shape = JSON.stringify([innerWidth, innerHeight, $("side").hidden, $("races").offsetHeight, list.map((m) => [
     m.id, m.game, m.playing, m.names, m.modes.length > 0, (m.playing ? m.scores : m.last).map((s) => s.length)])]);
-  const side = JSON.stringify([innerWidth, innerHeight, told, !list.length]), was = fittedSide;
+  const side = JSON.stringify([innerWidth, innerHeight, told, !list.length && !races.size]), was = fittedSide;
   fittedSide = side;
   if (shape !== fitted) {
     fitted = shape;
@@ -266,6 +300,7 @@ function fitGames(list) {
     return;
   }
   const most = innerHeight * 0.075;
+  if (!list.length) { games.style.fontSize = innerHeight * 0.03 + "px"; return; }
   let top = [0, 1];
   // the names whole, unless that makes letters too small for a room: then the long ones are cut
   for (const whole of [true, false]) {
@@ -325,13 +360,17 @@ function draw(state) {
       }
     }
   }
-  const list = drawCards(state.machines), trophies = listed(state.trophies), any = state.today.length + state.champions.length + trophies.length;
+  const racing = new Set(state.duels.flatMap((d) => d.machines)), list = drawCards(state.machines.filter((m) => !racing.has(m.id)));
+  if (state.duels.some((d) => d.state === "on")) say($("games-title"), t("Playing now"));
+  const trophies = listed(state.trophies), any = state.today.length + state.champions.length + trophies.length;
   drawLists(state.today, state.champions, trophies);
-  $("games").hidden = !list.length;
+  const some = list.length + state.duels.length;
+  $("games").hidden = !some;
   $("side").hidden = !any;
-  $("main").hidden = !list.length && !any;
-  $("main").className = list.length && any ? "" : "alone";
+  $("main").hidden = !some && !any;
+  $("main").className = some && any ? "" : "alone";
   say($("empty"), $("main").hidden ? t("No scores yet. They show here once a machine sends its first game to this computer.") : "");
+  drawRaces(state.duels, list.length);
   if (!$("main").hidden) fit(list);
   landed.forEach(([p, from], n) => arrives(games.get(p.key)?.lines.get(p.id), digits(p.score), from || cardScore(p), n * 160));        // measured before anything glides
   for (const [box, from] of slides) glide(from, box, SLIDE);

@@ -10,8 +10,9 @@
 # standard output  the screen and the sounds (codeselect --stream), nothing else
 # standard error   "[tcpreview] step <words>" while it gets ready, and the menu's own log
 #
-# The program is built when a source is newer than it, per user, under /var/tmp. The files made
-# from the items are kept there too, by what they were made from (testcard_preview.py).
+# The program is built, per user, under /var/tmp, when it is missing or this copy's sources are
+# not the ones it was built from (codeselect/selstamp.sh, PAD-2793). The files made from the
+# items are kept there too, by what they were made from (testcard_preview.py).
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 LOOK=${1:-}; SOUNDS=${2:-}
@@ -25,8 +26,11 @@ shift 2
 fail() { echo "[tcpreview] error: $*" >&2; exit 1; }
 
 SRC=$HERE/codeselect
+. "$SRC/selstamp.sh"
 HOME_DIR=${PAD_TCPREVIEW_DIR:-/var/tmp/pad_tcpreview.$(id -u)}
 BUILD=$HOME_DIR/$LOOK
+SEL=$BUILD
+PREVIEW=0
 PROG=$BUILD/dpselect
 FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 mkdir -p "$BUILD" || fail "cannot make $BUILD"
@@ -35,19 +39,18 @@ mkdir -p "$BUILD" || fail "cannot make $BUILD"
 # one at a time: two windows opened together must not build over each other
 exec 9>"$BUILD/lock"
 flock -w 180 9 || fail "another preview is still building the menu program"
-stale=0
-[ -x "$PROG" ] || stale=1
-for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/themes.json; do
-    [ "$stale" = 1 ] && break
-    [ "$f" -nt "$PROG" ] && stale=1
-done
-if [ "$stale" = 1 ]; then
+sel_want "$BUILD/menu.stamp" "$HERE/testcard_preview.sh"
+if [ ! -x "$PROG" ] || ! sel_current; then
     command -v gcc >/dev/null 2>&1 && command -v make >/dev/null 2>&1 \
         || fail "this Linux has no gcc and make to build the menu program with"
     echo "[tcpreview] step Getting the menu program ready" >&2
-    rm -f "$PROG"
-    make -j4 -C "$SRC" PLATFORM=dp BUILD="$BUILD" EXTRA_CFLAGS="$FLAGS" "$PROG" >"$BUILD/make.log" 2>&1 </dev/null \
+    trap sel_clean EXIT
+    sel_work || fail "cannot make $WORK"
+    make -j4 -C "$SRC" PLATFORM=dp BUILD="$WORK" EXTRA_CFLAGS="$FLAGS" "$WORK/dpselect" >"$BUILD/make.log" 2>&1 </dev/null \
         || { tail -5 "$BUILD/make.log" >&2; fail "the menu program did not build"; }
+    sel_unstamp
+    sel_put 755 "$WORK/dpselect" dpselect && sel_stamped || fail "cannot write to $BUILD"
+    sel_clean
 fi
 flock -u 9
 

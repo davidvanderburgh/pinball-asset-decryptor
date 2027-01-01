@@ -174,13 +174,8 @@ def test_a_saved_form_keeps_it():
     assert mt._state_edits(old) != mt._state_edits(new)
 
 
-@pytest.mark.parametrize("script,binary", [
-    ("spike3_emu/ensures3select.sh", "s3preview"), ("dp_emu/ensuredpselect.sh", "dpselect"),
-    ("bof_emu/ensurebofselect.sh", "bofselect"), ("spooky_emu/ensurespkselect.sh", "spkselect"),
-    ("ap_emu/ensureapselect.sh", "dpselect"), ("pbio_emu/ensurepbselect.sh", "dpselect")])
-def test_the_preview_replaces_a_menu_from_before_it(script, binary):
-    with open(os.path.join(TOOLS, script), encoding="utf-8") as f:
-        assert 'grep -q -e "soundtrack: " "$SEL/%s" || stale=1' % binary in f.read()
+def test_the_menu_program_says_its_soundtrack():
+    # a menu from before it is rebuilt for a preview too: tests/test_pad2793_stale_menu.py
     with open(os.path.join(TOOLS, "spike2_emu", "codeselect", "codeselect.c"), encoding="utf-8") as f:
         assert '"soundtrack: ' in f.read()
 

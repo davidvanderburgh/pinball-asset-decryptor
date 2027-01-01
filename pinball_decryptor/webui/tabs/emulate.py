@@ -39,7 +39,7 @@ import threading
 import time
 
 from ...core import config, rigdata, runtime, sound_store, staging_work, timesync
-from .. import compat, wslg_windows
+from .. import compat, save_slots, wslg_windows
 from .. import emulate_rig as rig
 from ...core import boot_steps
 from ...plugins.stern.boot_steps import Spike2Boot, Spike3Boot
@@ -491,6 +491,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._slots_free = None
         self._slot_by_iid = {}
         self._slot_sel = None
+        self._slot_pics = {}        # {"game/slot": picture file} (PAD-2723)
         self._vals = {"state": "—", "procs": "—", "cpu": "—", "host": "—",
                       "audio": "—"}
 
@@ -2108,7 +2109,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
             return False
 
         def run():
-            rows, total, free = [], None, None
+            rows, total, free, pics = [], None, None, {}
             try:
                 r = self._run(self._slots_cmd("list"), capture_output=True, timeout=30)
                 for ln in (r.stdout or b"").decode("utf8",
@@ -2116,15 +2117,19 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                     p = ln.split("|")
                     if p[0] == "slot" and len(p) >= 6:
                         rows.append(p[1:6])
+                    elif p[0] == "pic" and len(p) >= 4:
+                        pics[p[1]] = save_slots.keep_pic(p[2], p[3])
                     elif p[0] == "total" and len(p) > 1:
                         total = int(p[1] or 0)
                     elif p[0] == "free" and len(p) > 1:
                         free = int(p[1] or 0)
             except Exception:                            # noqa: BLE001
                 pass
+            save_slots.prune_pics()
 
             def apply():
                 self._slots_rows = rows
+                self._slot_pics = pics
                 self._slots_total = total
                 self._slots_free = free
                 self._slots_paint()
@@ -2162,7 +2167,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                 when = "?"
             row = {"iid": name, "slot": name.rsplit("/", 1)[-1],
                    "name": label or "", "game": game,
-                   "size": rig.human(size), "saved": when}
+                   "size": rig.human(size), "saved": when, "at": mtime,
+                   "pic": self._slot_pics.get(name)}
             by_iid[name] = row
             out.append(row)
         self._slot_by_iid = by_iid

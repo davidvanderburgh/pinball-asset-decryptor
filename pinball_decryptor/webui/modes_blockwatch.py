@@ -292,6 +292,9 @@ class BlockWatchMixin:
                 if isinstance(report, dict) and report.get("live"):
                     self._watch_live = new = True
                     continue
+                if isinstance(report, dict) and "took" in report:       # PAD-2746
+                    self._change_took(report)
+                    continue
                 new = self._watch.feed(report) or new
             except ValueError:                  # what WSL itself prints around a command
                 continue

@@ -1,7 +1,10 @@
 """PAD-2746: a Blocks mode changed while it is tried goes into the running game on the other makers' emulators. Each
 runtime's stand-in game gets a changed program the way the emulator's helper hands it over."""
+import base64
 import os
 import sys
+import time
+import types
 
 import pytest
 
@@ -9,6 +12,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import test_pad2392_watch as W                                                                          # noqa: E402
 from test_pad2392_watch import C, T39, godot, mk, spk, standin                                           # noqa: E402,F401
+from pinball_decryptor.core import block_watch as BW                                                     # noqa: E402
+from pinball_decryptor.core import live_blocks as LC                                                     # noqa: E402
+from pinball_decryptor.webui.modes_livechange import LiveChangeMixin                                     # noqa: E402
 
 N = W.N
 
@@ -126,3 +132,176 @@ def test_the_helper_hands_it_over_and_says_what_became_of_it(tmp_path):
     assert files.said_live("w-1") is None
     (tmp_path / "live_w-1.done").write_bytes(b"7 no it has a menu now\n")
     assert files.said_live("w-1") == (7, "no it has a menu now")
+
+
+# ---- the app's side: what differs, and what becomes of a save --------------------------------------
+def _mode(points, sw):
+    return {"name": "Ramps", "seconds": 20, "vars": [], "scripts": [
+        {"hat": {"kind": "shot", "shot": sw, "when": "idle"}, "do": [{"op": "start_mode"}]},
+        {"hat": {"kind": "shot", "shot": sw, "when": "running"},
+         "do": [{"op": "score", "points": {"k": "num", "v": points}}]}]}
+
+
+def _maker(name):
+    if name in ("ap", "dp"):
+        from pinball_decryptor.webui.modes_proc import _PM
+        return _PM.maker(name)
+    import importlib
+    return importlib.import_module("pinball_decryptor.plugins.%s.custom_modes" % name)
+
+
+@pytest.mark.parametrize("name,title", [("spooky", "beetlejuice"), ("spooky", "ultraman"), ("pb", ""), ("bof", ""),
+                                        ("ap", "houdini"), ("dp", "big_lebowski")])
+def test_only_what_the_blocks_changed_goes_in(name, title, tmp_path, monkeypatch):
+    M = _maker(name)
+    monkeypatch.setattr(M, "modes_root", lambda: str(tmp_path / "modes"))
+    label = next(x["label"] for x in M.titles() if title in x["label"] and M.load_port(x["label"]))
+    port = M.load_port(label)
+    sw = list(port.get("switches") or port["shots"])[0]
+    sw = sw if isinstance(sw, str) else sw[0]
+    norm = M.blocks_module().normalize
+    fn = M.new_mode(label, "Ramps", "blocks")
+
+    def stage(folder, program=None):
+        if program is not None:
+            M.save_blocks(label, fn, norm(program))
+        watch = BW.Watched()
+        return LC.read(M.stage_try(label, str(tmp_path / folder), watch=watch)), watch
+    first, watch = stage("a", _mode(1000, sw))
+    again, _w = stage("b")
+    assert list(first.blocks) == list(watch.modes) and len(first.blocks) == 1
+    assert again.blocks == first.blocks and LC.why(first, again) == ""
+    changed, _w = stage("b", _mode(7000, sw))
+    assert LC.why(first, changed) == "" and changed.blocks != first.blocks
+    M.save_blocks(label, M.new_mode(label, "Another", "blocks"), norm(_mode(3000, sw)))
+    assert "a mode is new" in LC.why(first, stage("b")[0])
+
+
+class _Base:
+    def _watch_stop(self):
+        self._watch_other = None
+
+
+class _Tab(LiveChangeMixin, _Base):
+    """The Modes tab as far as a change needs it; the helper is a list of what it was asked."""
+
+    def __init__(self, folder):
+        self.page, self.asked, self.posts, self.timers = {}, [], [], []
+        self._trial, self._watch_other, self._watch_live, self._busy = None, None, False, False
+        self._watch, self.now, self.folder = None, {}, folder
+        self.ctx = types.SimpleNamespace(loop=types.SimpleNamespace(
+            post=lambda f, *a: self.posts.append((f, a)), after=lambda _ms, f: self.timers.append(f)))
+        self._init_livechange()
+
+    def set(self, **k):
+        self.page.update(k)
+
+    def _say(self, _t):
+        pass
+
+    def _watch_show(self):
+        pass
+
+    def _bot_busy(self):
+        return self._busy
+
+    def _bot_elsewhere(self):
+        return False
+
+    def _watch_ask(self, line):
+        self.asked.append(line)
+        return True
+
+    def start(self, **blocks):
+        self._watch = BW.Watch({k: {"program": None} for k in blocks})
+        self._watch_other = {"watched": BW.Watched()}
+        self.now = LC.Staged(blocks, {"a.mode": "1"})
+        self._change_begin("bof", "dune", LC.Staged(blocks, {"a.mode": "1"}), lambda _f, _w: self.now)
+        self.turn()
+
+    def save(self, rest="1", **blocks):
+        self.now = LC.Staged(blocks, {"a.mode": rest})
+        self._change_saved("bof", "dune", "Ramps")
+
+    def turn(self):
+        """Lets the workers finish, and the timer go once."""
+        end = time.time() + 10
+        while (self._change is not None and self._change["working"] and not self.posts) and time.time() < end:
+            time.sleep(0.005)
+        for f, a in self.posts[:]:
+            self.posts.pop(0)
+            f(*a)
+
+    def tick(self):
+        for f in self.timers[:]:
+            self.timers.pop(0)
+            f()
+
+    def told(self):
+        return (self.page["live_change"] or {}).get("text") or ""
+
+
+@pytest.fixture
+def tab(tmp_path):
+    t = _Tab(tmp_path)
+    yield t
+    t._watch_stop()
+
+
+def test_a_save_goes_to_the_helper_and_the_page_says_so(tab):
+    tab.start(m=b"one")
+    tab._watch_live = True
+    tab.save(m=b"two")
+    tab.turn()
+    assert tab.asked == ["live m 1 " + base64.b64encode(b"two").decode()]
+    assert tab._change_press("bof", "dune")                     # Try it does not start the game again for it
+    tab._change_took({"took": "m", "serial": 1, "said": "wait"})
+    assert "as soon as its run is over" in tab.told() and tab._change_press("bof", "dune")
+    tab._change_took({"took": "m", "serial": 1, "said": "ok"})
+    assert "are in the running game" in tab.told() and not tab._change_press("bof", "dune")
+    tab.save(m=b"two")                                          # the same again: nothing to send
+    tab.turn()
+    assert len(tab.asked) == 1
+
+
+def test_a_change_during_the_start_or_the_bot_waits(tab):
+    tab.start(m=b"one")
+    tab.save(m=b"two")
+    assert not tab.asked and "once the game has started" in tab.told()
+    tab._watch_live, tab._busy = True, True
+    tab.tick()
+    assert not tab.asked and "once the bot is done" in tab.told()
+    tab._busy = False
+    tab.tick()
+    tab.turn()
+    assert len(tab.asked) == 1
+
+
+def test_a_change_only_a_start_can_take_says_why_and_try_it_starts(tab):
+    tab.start(m=b"one")
+    tab._watch_live = True
+    tab.save(rest="2", m=b"two")
+    tab.turn()
+    assert not tab.asked and "start again, because" in tab.told() and tab.page["live_change"]["warn"]
+    assert not tab._change_press("bof", "dune")
+    tab.save(m=b"two")                                          # taken back: it goes in after all
+    tab.turn()
+    assert len(tab.asked) == 1
+    tab._change_took({"took": "m", "serial": 1, "said": "no it has too many blocks"})
+    assert "too many blocks" in tab.told() and not tab._change_press("bof", "dune")
+
+
+def test_a_trial_another_title_and_a_game_that_ended_get_nothing(tab):
+    tab._trial = ("x",)
+    tab.start(m=b"one")
+    tab._watch_live = True
+    tab.save(m=b"two")
+    assert tab._change is None and not tab.asked
+    tab._trial = None
+    tab.start(m=b"one")
+    tab._change_saved("bof", "labyrinth", "Ramps")
+    assert not tab.asked
+    folder = tab._change["folder"]
+    tab._watch_stop()
+    tab.save(m=b"two")
+    assert not tab.asked and tab.page["live_change"] is None and not os.path.exists(folder)

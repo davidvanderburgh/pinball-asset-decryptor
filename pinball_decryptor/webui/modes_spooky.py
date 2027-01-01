@@ -356,6 +356,7 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         program = self._mine_saved("spk", self._spk_file, program or {})   # PAD-2711
         SM.save_blocks(label, self._spk_file, program)
         self._blocks_clock("spk", label, SM, self._spk_file, program)          # PAD-2665
+        self._change_saved("spk", label, SM.read_mode(label, self._spk_file).get("name") or self._spk_file)
         port = SM.load_port(label) or {}
         self._spk_publish(form=dict(SM.read_mode(label, self._spk_file)), blocks=self._spk_blocks_state(port), check=self._spk_check_state())
 
@@ -564,6 +565,8 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
         """The stock update in the Emulate tab with these modes in it (the runtime and the mode
         folder as the update's pad/, no new update) -> True when the start was handed over."""
         label = self._spk_need()
+        if self._change_press("spk", label):       # PAD-2746: a change is going into the game that is up
+            return True
         stock = self._spk_build_state().get("iso") or ""
         if not stock or not os.path.isfile(stock):
             raise ValueError("Pick the stock update of %s first (under Build)" % SM.display_name(label))
@@ -595,4 +598,6 @@ class SpookyModesMixin(places("spk", lambda: SM), share("spk", lambda: SM), own(
             cmd = rig_helper(spk, watch.run, "proc/blkwatch.sh" if proc else "blkwatch.sh")
         self._watch_begin("spk", label, watch, cmd,
                         clocks=self._run_clocks("spk", label, SM))
+        if not SM.is_pinheck(label):
+            self._change_begin("spk", label, pad, self._change_maker(SM, self.mfr.key, label, stock))   # PAD-2746
         return True

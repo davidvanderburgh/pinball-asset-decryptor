@@ -202,7 +202,7 @@ def test_what_a_dutch_pinball_build_adds_is_staged(staged):
 
 #: Only the emulators use these, and each has its own container.
 EMULATOR_ONLY = {"cgcpf_emu", "pb_emu", "pedretti_emu", "proc_emu", "replay", "mode_views",
-                 "spike3_emu"}
+                 "spike3_emu", "rewind"}
 
 
 def test_every_tools_folder_a_staged_tool_names_is_staged(staged):

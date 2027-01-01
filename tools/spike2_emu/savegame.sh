@@ -79,6 +79,11 @@ GAME=$(envval PAD_GAME)
 # twin at the old path for the next list to resurrect.
 [ -n "$GAME" ] || { echo "savegame: the guest has no PAD_GAME"; exit 1; }
 DIR=$ROOT/saves/$GAME/$SLOT
+# PAD-2723: a slot is listed once it is whole, picture and all. While this file
+# is there slots.sh leaves the slot out and status.sh tells of no change.
+SAVING=$ROOT/saves/$GAME/.$SLOT.saving
+mkdir -p "$ROOT/saves/$GAME"; : > "$SAVING"
+trap 'rm -f "$SAVING"' EXIT
 rm -rf "$DIR"; mkdir -p "$DIR"
 if [ -f "$ROOT/saves/$SLOT/slot.meta" ] && \
    [ "$(sed -n 's/^game=//p' "$ROOT/saves/$SLOT/slot.meta" | head -1)" = "$GAME" ]; then

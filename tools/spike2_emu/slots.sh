@@ -127,6 +127,8 @@ list)
         [ -d "$d" ] || continue
         s=${d%/}; s=${s#"$SAVES"/}
         is_slot "$s" || continue
+        # being saved right now (savegame.sh): listed when it is whole
+        [ -z "$(find "${d%/*/}/.${s##*/}.saving" -mmin -5 2>/dev/null)" ] || continue
         bytes=$(du -sb "$SAVES/$s" 2>/dev/null | cut -f1)
         bytes=${bytes:-0}
         total=$((total + bytes))

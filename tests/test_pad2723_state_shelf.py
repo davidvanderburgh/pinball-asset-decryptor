@@ -259,3 +259,37 @@ def test_every_rig_that_saves_keeps_a_picture():
     # (CGC and the boxed makers list theirs through the Spike 1 script)
     for name in ("spike2_emu/slots.sh", "spike1_emu/s1slots.sh"):
         assert "savepic.sh\" record" in _read(TOOLS, *name.split("/")), name
+
+
+@on_linux
+def test_a_save_being_made_is_not_listed_and_the_tab_hears_when_it_is_whole(tmp_path):
+    """The tab read the list while the save was being packed, and showed a tile without its picture for good."""
+    saves = tmp_path / "saves"
+    slot = saves / "godzilla_le" / "slot1"
+    slot.mkdir(parents=True)
+    (slot / "slot.meta").write_text("game=godzilla_le\n")
+    status = _read(TOOLS, "spike2_emu", "status.sh")
+    part = status[status.index("S3SAVES="):status.index("    echo \"saves_mtime=$sm\"")] + "    echo \"saves_mtime=$sm\""
+    lists = _read(TOOLS, "spike2_emu", "slots.sh")
+    skip = [ln for ln in lists.splitlines() if ".saving" in ln and ln.strip().startswith("[")]
+    assert len(skip) == 1
+
+    def ask():
+        sh = ("PAD_ROOT=%s PAD_S3_SAVES=%s/s3\n%s\nSAVES=$PAD_ROOT/saves\nfor d in \"$SAVES\"/*/*/; do\n"
+              "s=${d%%/}; s=${s#\"$SAVES\"/}\n%s\necho slot=$s\ndone\n" % (tmp_path, tmp_path, part, skip[0]))
+        return subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout
+    before = ask()
+    assert "saves_mtime=" in before and "slot=godzilla_le/slot1" in before
+    mark = saves / "godzilla_le" / ".slot1.saving"
+    mark.write_text("")
+    assert ask() == ""
+    mark.unlink()
+    after = ask()
+    assert "slot=godzilla_le/slot1" in after and after != before
+    # a Spike 3 save is told of as well
+    (tmp_path / "s3" / "fallout_le" / "a").mkdir(parents=True)
+    assert ask().split()[0] != after.split()[0]
+    # one left behind by a PC that went down hides nothing for long
+    mark.write_text("")
+    os.utime(mark, (1, 1))
+    assert "slot=godzilla_le/slot1" in ask()

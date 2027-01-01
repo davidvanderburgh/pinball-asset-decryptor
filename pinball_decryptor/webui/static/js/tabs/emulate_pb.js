@@ -11,7 +11,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { VolumeControl, StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, PlayProject, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
@@ -51,6 +51,7 @@ export default function EmulatePB() {
             extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call("emulate_pb.open_cache")}
               title="Shows and manages what the emulator keeps in the app's Linux: each game unpacked from its updates, and the one-time setup. Deleting frees the space now; it is unpacked (or downloaded) again on the next Start.">Cache…<//>`} />
           <span class="small muted">${s.file_tip}</span>
+          <${PlayProject} ns="emulate_pb" s=${s} />
         <//>
         ${s.title_note ? html`<${Note} kind="info">${s.title_note}<//>` : null}
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}

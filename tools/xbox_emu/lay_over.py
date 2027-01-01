@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""lay_over.py STOCK PROJECT [SLOT] - the open project's changes over the unpacked stock game (PAD-2770).  Root.
+"""lay_over.py STOCK PROJECT [SLOT [FOLDER]] - the open project's changes over the unpacked stock game (PAD-2770).  Root.
 
 STOCK is a game a rig keeps unpacked, PROJECT the folder the app made (core/lay_over.py: manifest.json and the small
 files).  Makes STOCK~project<SLOT> beside it: every file a hard link to the stock one, the changed ones files of their
-own.  Takes a second, and next to no room.
+own.  Takes a second, and next to no room.  FOLDER: STOCK is only this folder of the update; the rest is left out.
 
 The stock game is never written to.  A link shares its bytes with the stock file, so nothing here opens one for
 writing: a changed file is written under another name and renamed over the link.
@@ -101,12 +101,21 @@ def take_tree(tree, stock, part):
     shutil.move(tree, part)             # a rename: both are in /var/tmp
 
 
-def lay_over(stock, project, slot="", say=print):
+def beneath(man, folder):
+    """The manifest's rows inside *folder*, named from there."""
+    folder = folder.strip("/") + "/"
+    return ([[r[0][len(folder):]] + r[1:] for r in man["put"] if r[0].startswith(folder)],
+            [r[len(folder):] for r in man["remove"] if r.startswith(folder)])
+
+
+def lay_over(stock, project, slot="", say=print, folder=""):
     stock = os.path.realpath(stock)
     with open(os.path.join(project, "manifest.json"), encoding="utf-8") as f:
         man = json.load(f)
     if man.get("version") != 1:
         raise Refused("the app and the emulator are not the same version")
+    if folder:
+        man["put"], man["remove"] = beneath(man, folder)
     if MARK in os.path.basename(stock):
         raise Refused("%s is a laid-over game already" % stock)
     build = stock + MARK + slot
@@ -162,11 +171,12 @@ def lay_over(stock, project, slot="", say=print):
 
 
 def main(argv):
-    if len(argv) not in (3, 4):
+    if not 3 <= len(argv) <= 5:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        build = lay_over(argv[1], argv[2], argv[3] if len(argv) == 4 else "", lambda s: print(s, flush=True))
+        build = lay_over(argv[1], argv[2], argv[3] if len(argv) > 3 else "", lambda s: print(s, flush=True),
+                         argv[4] if len(argv) > 4 else "")
     except (Refused, OSError, ValueError, KeyError) as e:
         print("lay_over.py: your project's changes could not be laid over the game: %s" % e, file=sys.stderr)
         return 16

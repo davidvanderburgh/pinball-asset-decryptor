@@ -278,6 +278,9 @@ class WritePipeline(BasePipeline):
         ("Finishing", 2),
     )
 
+    #: PAD-2770: a core.lay_over.LayOver when the changes are for the emulator: nothing is packed
+    lay_over = None
+
     def __init__(self, original_upd, assets_dir, output_upd,
                  log_cb, phase_cb, progress_cb, done_cb):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
@@ -430,7 +433,7 @@ class WritePipeline(BasePipeline):
         changed = {rel: os.path.join(self.assets_dir, rel)
                    for rel in modified_files(self.assets_dir, baseline)}
         changed = self._with_text(changed)
-        self._remote = self._remote_config(game_key)
+        self._remote = None if self.lay_over is not None else self._remote_config(game_key)
 
         if changed:
             self._log(f"  {len(changed)} modified file(s):", "info")
@@ -439,6 +442,8 @@ class WritePipeline(BasePipeline):
             if len(changed) > 25:
                 self._log(f"    ... and {len(changed) - 25} more", "info")
         self._title_modes(changed)
+        if self.lay_over is not None:
+            return self._hand_over(changed, self._find_extra_files({r.replace("\\", "/") for r in baseline}))
         if not changed and not self._overlay:
             self._log("  No modified files found.", "info")
             self._log("  The output `.upd` will be a byte-for-byte rebuild of "
@@ -474,8 +479,27 @@ class WritePipeline(BasePipeline):
             return super().run()
         finally:
             tmp = getattr(self, "_text_tmp", None)
-            if tmp:
+            if tmp and self.lay_over is not None:       # the rig reads the files in it: gone when the start is over
+                self.lay_over.at_end.append(lambda: shutil.rmtree(tmp, ignore_errors=True))
+            elif tmp:
                 shutil.rmtree(tmp, ignore_errors=True)
+
+    def _hand_over(self, changed, extras=()):
+        """PAD-2770: what the update built otherwise would have that the original has not, into ``self.lay_over``."""
+        lay = self.lay_over
+        for rel, path in changed.items():
+            lay.put(rel, path)
+        for rel, path in extras:
+            lay.put(rel, path, self._guess_mode(path, rel))
+        for name, path, mode in self._overlay:
+            if path is None:
+                lay.folder_entry(name, mode)
+            else:
+                lay.put(name, path, mode)
+        lay.changed = len(changed)
+        if self._modes_why:
+            lay.notes.append(self._modes_why)
+        self._done(True, "")
 
     def _with_text(self, changed):
         """PAD-1732: *changed* plus each game program with edited Text-tab
@@ -559,8 +583,10 @@ class WritePipeline(BasePipeline):
         self._set_phase(1)
         self._log("Scanning for modified files...", "info")
         changed = self._with_text(self._changed_files())
-        self._remote = self._remote_config(game_key)
+        self._remote = None if self.lay_over is not None else self._remote_config(game_key)
         self._title_modes(changed)
+        if self.lay_over is not None:
+            return self._hand_over(changed)
         if not changed and not self._overlay and self._remote is None:
             raise PipelineError("Scan", self._modes_why or
                 "No modified files found: nothing to put in the update.\n\n"

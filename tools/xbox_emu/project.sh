@@ -1,8 +1,10 @@
 # project.sh - sourced by a rig's watch.sh once its stock game is unpacked (PAD-2770).
 #
-#   project_build <slot>    with PAD_PROJECT set (the folder the app made: the open project's changes), $BUILD becomes
+#   project_build <slot> [<folder>]
+#                           with PAD_PROJECT set (the folder the app made: the open project's changes), $BUILD becomes
 #                           a copy of it, out of links, with those changes in it (lay_over.py).  The stock game is not
-#                           touched.  Else nothing happens.  Returns 16 when it could not be done.
+#                           touched.  Else nothing happens.  Returns 16 when it could not be done.  <folder>: the
+#                           part of the update the rig unpacks, when that is not all of it.
 #
 # PAD_PROJECT is gone afterwards: the run itself is told nothing, since a boot saved before an edit (PAD-2591) is used
 # again only when the run has the same options.
@@ -22,7 +24,7 @@ project_build() {
         return 0 ;;
     esac
     echo "project: laying your changes over the game"
-    python3 "$(dirname "${BASH_SOURCE[0]}")/lay_over.py" "$real" "$PAD_PROJECT" "${1:-}" || return 16
+    python3 "$(dirname "${BASH_SOURCE[0]}")/lay_over.py" "$real" "$PAD_PROJECT" "${1:-}" "${2:-}" || return 16
     BUILD=$real~project${1:-}
     unset PAD_PROJECT
 }

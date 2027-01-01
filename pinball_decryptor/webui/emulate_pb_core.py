@@ -38,6 +38,7 @@ import re
 from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import wsl_up as _wsl_up
+from .emulate_project import PROJECT_EXIT, PROJECT_EXIT_TEXT
 
 #: The rigs ship next to this package.  ``PAD_PB_EMU_DIR`` moves Predator's,
 #: ``PAD_PBIO_EMU_DIR`` the I/O-board one.
@@ -90,6 +91,7 @@ EXIT_TEXT = {
     7: "The emulator's one-time setup did not finish (it downloads about "
        "150 MB) - check the connection and press Start again.",
     macbox.UNSEEN: macbox.UNSEEN_TEXT,
+    PROJECT_EXIT: PROJECT_EXIT_TEXT,
 }
 PBIO_EXIT_TEXT = {
     3: "Not enough free space in the app's Linux to unpack this game "
@@ -107,6 +109,7 @@ PBIO_EXIT_TEXT = {
        "pictures, videos and sound.",
     6: "The game did not reach attract mode.",
     macbox.UNSEEN: macbox.UNSEEN_TEXT,
+    PROJECT_EXIT: PROJECT_EXIT_TEXT,
 }
 
 SETUP_LABEL = "Set up emulator…"

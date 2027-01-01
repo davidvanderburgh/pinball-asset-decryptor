@@ -190,11 +190,13 @@ class ZipPlan:
         self._members[new] = m
 
     # -- writing it ---------------------------------------------------------
-    def write(self, out, progress=None, cancelled=None, threads=None, spool_dir=None):
+    def write(self, out, progress=None, cancelled=None, threads=None, spool_dir=None, check=False):
         """Write the zip to *out* (``write`` and ``tell``), which is left for the caller to close.
         *progress(bytes done, bytes in all, the member's name)*.  Raises :class:`Cancelled` once *cancelled()* is
         true and :class:`SourceError` when the original cannot be read; no thread is left running either way.
-        *spool_dir*: where a large compressed file waits for its turn."""
+        *spool_dir*: where a large compressed file waits for its turn.
+        *check*: also unpack each copied member on the way, so a damaged original is a :class:`SourceError` and not
+        a damaged copy."""
         cancelled = cancelled or (lambda: False)
         order = sorted(self._members.values(), key=lambda m: m.order)
         total, done, said = sum(m.size() for m in order), 0, 0.0
@@ -219,7 +221,7 @@ class ZipPlan:
 
         try:
             if raws:
-                reader = threading.Thread(target=self._feed, args=(raws, fed, stop), name="zip-copy", daemon=True)
+                reader = threading.Thread(target=self._feed, args=(raws, fed, stop, check), name="zip-copy", daemon=True)
                 reader.start()
             if todo:
                 from concurrent.futures import ThreadPoolExecutor
@@ -272,7 +274,7 @@ class ZipPlan:
             if reader is not None:
                 reader.join()
 
-    def _feed(self, raws, fed, stop):
+    def _feed(self, raws, fed, stop, check):
         """The reader thread: every copied member's compressed bytes, in the order they are wanted."""
         def give(b):
             while not stop.is_set():
@@ -292,6 +294,7 @@ class ZipPlan:
                 if info.flag_bits & 1:
                     raise ValueError("it is password protected")
                 left = info.compress_size
+                crc = _Crc(info) if check and info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) else None
                 fp.seek(info.header_offset)
                 head = fp.read(30)
                 if len(head) < 30 or head[:4] != b"PK\x03\x04":
@@ -302,6 +305,10 @@ class ZipPlan:
                     b = fp.read(min(_CHUNK, left))
                     if not b:
                         raise ValueError("the file ends inside it")
+                    if crc:
+                        crc.add(b)
+                        if len(b) == left:          # before its last bytes go: no one waits for word after them
+                            crc.done()
                     if not give(b):
                         return
                     left -= len(b)
@@ -309,6 +316,30 @@ class ZipPlan:
             err = SourceError("%s: %s" % (name, e))
             err.__cause__ = e
             give(err)
+
+
+class _Crc:
+    """Whether a copied member's compressed bytes still unpack to the size and CRC the zip gives for it."""
+
+    def __init__(self, info):
+        self.info, self.crc, self.size = info, 0, 0
+        self.z = zlib.decompressobj(-15) if info.compress_type == zipfile.ZIP_DEFLATED else None
+
+    def _count(self, b):
+        self.crc, self.size = zlib.crc32(b, self.crc), self.size + len(b)
+
+    def add(self, b):
+        if self.z is None:
+            return self._count(b)
+        while b:
+            self._count(self.z.decompress(b, _CHUNK))
+            b = self.z.unconsumed_tail
+
+    def done(self):
+        if self.z is not None:
+            self._count(self.z.flush())
+        if (self.crc, self.size) != (self.info.CRC, self.info.file_size) or (self.z and not self.z.eof):
+            raise ValueError("its content is damaged")
 
 
 def _next(fed, go_on):

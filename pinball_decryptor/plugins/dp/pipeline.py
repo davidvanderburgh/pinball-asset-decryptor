@@ -5,10 +5,10 @@ installer ``.img`` (see :mod:`.aaiw`).  Neither is encrypted.
 """
 
 import os
-import time
 import zipfile
 import zlib
 
+from ...core import zip_patch
 from ...core.checksums import (generate_checksums, modified_files,
                                note_extract_files, read_checksums)
 from ...core.executor import CommandError, create_executor
@@ -599,60 +599,51 @@ class TblWritePipeline(BasePipeline):
         pad_files = pad_files or []
         replaced = {rel for rel, _data, _mode in pad_files}
         top = target_version or base_version
-        with zipfile.ZipFile(self.original_zip) as src:
-            members = src.infolist()
-            total = len(members)
-            orig_names = {m.filename.replace("\\", "/") for m in members}
-            with zipfile.ZipFile(self.output_zip, "w",
-                                 zipfile.ZIP_DEFLATED) as dst:
-                for i, m in enumerate(members):
-                    self._check_cancel()
-                    rel = m.filename.replace("\\", "/")
-                    # Drop the original delta marker — we write a fresh one.
-                    if rel == delta_marker or is_ours(rel):
+        # PAD-2769: what did not change goes over compressed as it is, only its name is new.  Made beside the
+        # output, which it becomes once it is whole.
+        partial = self.output_zip + ".partial"
+        try:
+            with zipfile.ZipFile(self.original_zip) as src, open(partial, "wb") as out:
+                plan = zip_patch.ZipPlan(src)
+                members = plan.namelist()
+                for name in members:
+                    rel, info = name.replace("\\", "/"), plan.source(name)
+                    # Drop the original delta marker: a fresh one is written.
+                    if rel == delta_marker or is_ours(rel) or (
+                            "/" in rel and rel.split("/", 1)[1] in replaced):
+                        plan.drop(name)
                         continue
-                    if pad_files and "/" in rel and rel.split("/", 1)[1] in replaced:
-                        continue
-                    out_name = remap(rel)
-                    # Preserve the original member's mode/mtime under the
-                    # remapped name (writestr with a copied ZipInfo).
-                    zi = zipfile.ZipInfo(out_name, date_time=m.date_time)
-                    zi.external_attr = m.external_attr
-                    zi.internal_attr = m.internal_attr
-                    zi.create_system = m.create_system
-                    zi.compress_type = zipfile.ZIP_DEFLATED
-                    if m.is_dir():
-                        dst.writestr(zi, b"")
-                    elif rel in self._baked:
-                        dst.writestr(zi, self._baked[rel])
-                    elif rel in changed:
-                        with open(changed[rel], "rb") as f:
-                            dst.writestr(zi, f.read())
-                    else:
-                        dst.writestr(zi, src.read(m.filename))
-                    if i % 25 == 0 or i == total - 1:
-                        self._progress(i + 1, total, out_name)
+                    if rel in self._baked:
+                        plan.put(name, self._baked[rel], date=info.date_time)
+                    elif rel in changed and not info.is_dir():
+                        plan.put_file(name, changed[rel], date=info.date_time)
+                    if remap(rel) != name:
+                        plan.rename(name, remap(rel))
 
                 # Fresh delta marker so the machine knows which installed
                 # versions this build can be applied on top of.
                 if target_version and compatible:
-                    dst.writestr(f"{target_version}/delta", ",".join(compatible))
-
+                    plan.put(f"{target_version}/delta", ",".join(compatible).encode())
                 for rel, data, mode in pad_files:
-                    zi = zipfile.ZipInfo(f"{top}/{rel}", date_time=time.localtime()[:6])
-                    zi.create_system = 3
-                    zi.external_attr = (0o100000 | mode) << 16
-                    zi.compress_type = zipfile.ZIP_DEFLATED
-                    dst.writestr(zi, data)
-
-                extras = self._find_extra_files(orig_names)
+                    plan.put(f"{top}/{rel}", data, mode)
+                extras = self._find_extra_files({n.replace("\\", "/") for n in members})
                 if extras:
                     self._log(f"  Appending {len(extras)} new file(s).", "info")
-                    for j, (rel, abs_path) in enumerate(extras):
-                        self._check_cancel()
-                        dst.write(abs_path, arcname=remap(rel))
-                        if j % 25 == 0 or j == len(extras) - 1:
-                            self._progress(j + 1, len(extras), f"append: {rel}")
+                for rel, abs_path in extras:
+                    plan.put_file(remap(rel), abs_path)
+
+                self._log(f"  {plan.copied()} unchanged file(s) copied as they are, {plan.packed()} packed.", "info")
+                plan.write(out, self._progress, lambda: self._cancelled,
+                           spool_dir=os.path.dirname(os.path.abspath(self.output_zip)), check=True)
+            os.replace(partial, self.output_zip)
+        except zip_patch.Cancelled:
+            self._check_cancel()
+            raise
+        except zip_patch.SourceError as e:
+            raise PipelineError("Repack", f"The original update is damaged ({e}). Download it again.") from e
+        finally:
+            if os.path.exists(partial):
+                os.remove(partial)
         if self.carry is not None:
             self.carry.member(self.output_zip, f"{top}/{NAME}" if top else NAME)
 

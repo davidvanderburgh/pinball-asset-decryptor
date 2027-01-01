@@ -2313,8 +2313,16 @@ HELP_CONTENT = {
             "exactly as it was. The machine's volume sets how loud the music can get, and Quiet hours keeps it quiet too.",
             "On Android 10 or newer, BubbleUPnP can also send what other apps are playing (it calls this Audio Cast). Its "
             "free version stops that after 15 minutes. Spotify can't be sent this way.",
+            "**Also play over Bluetooth** lets a phone connect to the machine directly. It plays any app on the phone, "
+            "Spotify too, and needs no home network. Off by default.\n\n"
+            "- Plug a USB Bluetooth adapter into the machine, such as a TP-Link UB500. Tick the box and Write the card.\n"
+            "- Open the phone's Bluetooth settings, pick the machine, then play music in any app.\n"
+            "- When a game starts the machine lets go of the phone. After the game it connects to the same phone again.",
+            "**Show a light show on the screen while music plays** puts bars and a pinball on the machine's screen that "
+            "move to the beat. It works with every phone and goes away when somebody presses Start. On by default.",
             "It works on Stern Spike 2 games.",
-            {"note": "There is no password. Anyone on your home network can play music on the machine.", "kind": "warn"},
+            {"note": "There is no password. Anyone on your home network can play music on the machine. With Bluetooth on, so "
+                     "can anyone near it while no game is on.", "kind": "warn"},
         ]),
         ("Room lights", [
             "**Room lights** makes smart lights in the room follow the game. They dim when a game starts, pulse in "

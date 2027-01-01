@@ -1547,10 +1547,11 @@ def speaker_into(result, game_elf, scratch, name, only):
     if why:
         raise ModeWriteError(why)
     try:
-        result.speaker_files = MSP.write_files(os.path.join(scratch, "speaker"), name, game_elf, only)
+        result.speaker_files = MSP.write_files(os.path.join(scratch, "speaker"), name, game_elf, only,
+                                               MSP.core.options(result.project))
     except MSP.SpeakerError as e:
         raise ModeWriteError(str(e)) from None
-    result.lines.append("speaker: %s" % (MSP.HOW % name))
+    result.lines.append("speaker: %s" % MSP.how(name, result.project))
 
 
 def feed_plan(project, game_elf, prof):

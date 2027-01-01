@@ -14849,6 +14849,8 @@ def _speaker_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     if not why:
         try:
             _SK.payload("armv7")
+            if _SK.options(assets_dir)["bluetooth"]:
+                _SK.bt_payload("armv7")
         except _SK.SpeakerError as e:
             why = str(e)
     prof = None
@@ -14863,7 +14865,7 @@ def _speaker_for_build(assets_dir, dest_is_device, log, ext4_available=None):
         log("Speaker: left out of this build: %s." % why.rstrip("."), "warning")
         return None, ""
     name = _SP.card_name(assets_dir, prof)
-    log("Speaker: %s." % (_SP.HOW % name), "info")
+    log("Speaker: %s." % _SP.how(name, assets_dir), "info")
     return prof, name
 
 

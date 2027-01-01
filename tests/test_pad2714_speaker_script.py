@@ -133,7 +133,8 @@ def test_a_new_one_takes_over(rig):
         assert second.poll() is None
     finally:
         if second.poll() is None:
-            second.kill()
+            second.terminate()          # not kill: its receivers would stay behind
+            second.wait(10)
 
 
 @pytestmark_linux

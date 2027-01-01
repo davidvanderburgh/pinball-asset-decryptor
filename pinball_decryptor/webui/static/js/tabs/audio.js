@@ -14,6 +14,7 @@ import { UndoButtons } from "../core/undobuttons.js";
 import { useBoxMark } from "../core/undomark.js";
 import { LevelBars, WaveBand, soundClock, useLevels } from "../core/soundmeter.js";
 import { still } from "../core/motion.js";
+import { EqCurve } from "../core/eqview.js";
 import { letGo } from "../core/letgo.js";
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
@@ -569,6 +570,36 @@ function EqNum({ eq, k, min, max, step = 1, unit, set, label, width = 64 }) {
   </span>`;
 }
 
+// PAD-2758: the sound under the curve, with a line going through it while the Replacement pane plays it.  Every edit makes
+// the pane a new copy, so the last one's waveform stays until the next is read.
+function EqSound({ pane, name }) {
+  const p = usePlayer("rep");
+  const strip = useRef(null), kept = useRef(null);
+  const mine = !!(pane && pane.path && pane.name === name), blank = !!pane && !pane.path, calm = still();
+  const got = useLevels("audio.levels", mine ? pane.path : null, pane ? pane.v : 0);
+  if (mine && got) kept.current = got;
+  else if (!mine && !blank) kept.current = null;
+  const levels = kept.current, on = mine && p.path === pane.path, moving = on && p.playing;
+  const dur = (mine && pane.dur) || (levels && levels.seconds) || 0, lim = mine && pane.limit != null ? pane.limit : undefined;
+  const paint = useRef(null);
+  paint.current = () => {
+    if (!strip.current) return;
+    let t = on && p.time ? p.time(lim) : 0;
+    if (calm) t = Math.floor(t);
+    strip.current.style.setProperty("--at", dur > 0 ? Math.max(0, Math.min(1, t / dur)).toFixed(5) : "0");
+  };
+  useLayoutEffect(() => { paint.current(); });
+  useEffect(() => {
+    if (!moving || calm) return undefined;           // calm: the player's own updates repaint it often enough
+    let raf = requestAnimationFrame(function step() { paint.current(); raf = requestAnimationFrame(step); });
+    return () => cancelAnimationFrame(raf);
+  }, [moving, calm]);
+  return html`<div ref=${strip} class="eqv-sound" aria-hidden="true">
+    ${levels ? html`<${WaveBand} data=${levels} gain=${pane ? pane.gain : 0} /><i class="eqv-head"></i>`
+      : html`<span class="small muted">${blank && pane.hint ? pane.hint : "Play shows the sound here."}</span>`}
+  </div>`;
+}
+
 // PAD-1781: data.extra = a flipper sound in attract, a sound on a shot or a jukebox song:
 // no stock sound to match and no shown rows to share with, so those buttons stay off
 export function EqModal({ data, s, onClose }) {
@@ -576,6 +607,7 @@ export function EqModal({ data, s, onClose }) {
   const [desc, setDesc] = useState(data.desc || "");
   const [err, setErr] = useState("");
   const [preset, setPreset] = useState("");
+  const [tone, setTone] = useState(null), [slow, setSlow] = useState(false);
   const timer = useRef(0);
   const busy = !!s.eq_busy;
   const push = (next) => {
@@ -585,12 +617,17 @@ export function EqModal({ data, s, onClose }) {
       if (got) setDesc(got.desc || "");
     }, 250);
   };
-  const set = (k, v) => { const next = { ...eq, [k]: v }; setEq(next); setPreset(""); push(next); };
-  const setAll = (next) => { setEq(next); push(next); };
+  const set = (k, v) => { const next = { ...eq, [k]: v }; setSlow(false); setEq(next); setPreset(""); push(next); };
+  const setAll = (next) => { setSlow(false); setEq(next); push(next); };
+  useEffect(() => {
+    let live = true;
+    call("audio.eq_tone", data.rel).then((got) => { if (live && got) setTone(got); });
+    return () => { live = false; };
+  }, [data.rel]);
   useEvent("eq_done", (e) => {
     if (e.rel !== data.rel) return;
     if (e.error) { setErr(e.error); return; }
-    if (e.state) { setErr(""); setEq(e.state.eq); setDesc(e.state.desc || ""); setPreset(""); }
+    if (e.state) { setErr(""); setSlow(true); setEq(e.state.eq); setDesc(e.state.desc || ""); setPreset(""); }
   });
   const num = (k, min, max, unit, step, label) => html`<${EqNum} eq=${eq} k=${k} min=${min} max=${max}
     step=${step || 1} unit=${unit} set=${set} label=${label} width=${unit === "Hz" ? 76 : 60} />`;
@@ -622,6 +659,10 @@ export function EqModal({ data, s, onClose }) {
       <${Button} icon="play" title=${T.eqPlay} onClick=${() => call("audio.eq_play", data.rel)}>Play<//>
       <${Button} kind="primary" onClick=${onClose}>Close<//>`}>
     <div class="stack" style="gap:10px">
+      <div class="eqv">
+        <${EqCurve} eq=${eq} data=${data} tone=${tone} slow=${slow} desc=${desc} />
+        <${EqSound} pane=${(s.panes || {}).rep} name=${data.pane} />
+      </div>
       <div class="row" style="gap:8px;align-items:center">
         <${Select} sm value=${preset} options=${presets} title=${T.eqPreset} width=${220}
           onChange=${(v) => { setPreset(v); if (v !== "") setAll({ ...data.defaults, ...data.presets[Number(v)].eq }); }} />

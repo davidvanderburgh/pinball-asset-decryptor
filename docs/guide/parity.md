@@ -41,7 +41,7 @@ The last row is how much of what could apply each platform has.
 | Video Modes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Play Options | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Start Menu | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Network | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Network | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Plugins | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Service Menu | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Expression Lights | · | ✓ | · |  | · | · | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
@@ -64,7 +64,7 @@ The last row is how much of what could apply each platform has.
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Wi-Fi options | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · | · |
 | Remote buttons | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| Score feed | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Mode boards | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Challenge of the week | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Shots light up on the playfield | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
@@ -80,9 +80,9 @@ The last row is how much of what could apply each platform has.
 | Players list with handicaps | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Champion photos | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | League night | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| TV and stream pages | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Trophies | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
-| Topper screen | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| TV and stream pages | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Trophies | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
+| Topper screen | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | · | · |
 | Twitch chat votes | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Music modes | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Leave a sound out of the game |  |  | · |  | · |  |  |  |  | · |  | · | ✓ |  | · | · | · | · |
@@ -123,7 +123,7 @@ The last row is how much of what could apply each platform has.
 | See it in the game | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Watch a Blocks mode run | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | My blocks | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Change a Blocks mode while the game runs |  |  | · | · | · |  |  | · |  | · |  |  | ✓ | · | · | · | · | · |
+| Change a Blocks mode while the game runs | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Let a bot play a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | The bot balances a mode | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | The bot plays several games at once | ✓ | ✓ | · | · | · | ✓ | · | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -222,7 +222,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 90% | 75% | 73% | 76% | 91% | 91% | 63% | 91% | 76% | 91% | 97% | 100% | 67% | 98% | 76% | 79% | 79% |
+| **Share of what applies** | 91% | 90% | 75% | 73% | 76% | 91% | 91% | 63% | 92% | 76% | 91% | 98% | 100% | 67% | 98% | 79% | 79% | 79% |
 
 Why a cell is · (can't apply there):
 

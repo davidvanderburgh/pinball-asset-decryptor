@@ -161,7 +161,7 @@ function ScoreFeed({ s, n }) {
 // PAD-1479: online co-op - machines in different places playing toward one shared goal (plugins/stern/online_coop.py).
 // The campaign's design (teams, what counts, regions) is edited here and saved with the project; the campaign file
 // is what its server runs and what the other machines' owners load to join.
-function OnlineCoop({ n }) {
+function OnlineCoop({ n, s }) {
   const o = n.online;
   const [d, setD] = useState(o ? o.design : null);
   const [dirty, setDirty] = useState(false);
@@ -247,7 +247,7 @@ function OnlineCoop({ n }) {
       <p class="small muted">The webhook is a Discord channel's (Edit Channel, Integrations, Webhooks). The server posts
         the map there as a region is taken and when the campaign is won; its own page shows the map at any time.</p>
     <//>
-    <${Ways} n=${n} panel="score_feed" />
+    ${s.feed_modes ? null : html`<${Ways} n=${n} panel="score_feed" />`}
   <//>`;
 }
 
@@ -286,7 +286,7 @@ function WeeklyBoard({ w, url }) {
 }
 
 // PAD-2293: score boards for shared custom modes (webui/tabs/network_boards.py). A machine's key never reaches the page.
-function ModeBoards({ n }) {
+function ModeBoards({ n, s }) {
   const b = n.boards;
   const [mode, setMode] = useState("");
   const [url, setUrl] = useState("");
@@ -357,7 +357,7 @@ function ModeBoards({ n }) {
           <${Button} size="sm" onClick=${() => call("network.boards_open")}>Open a board file…<//>
         </div>`}
     <//>
-    <${Ways} n=${n} panel="score_feed" />
+    ${s.feed_modes ? null : html`<${Ways} n=${n} panel="score_feed" />`}
   <//>`;
 }
 
@@ -1097,8 +1097,10 @@ const S1_DOES = {
 
 // PAD-2756: a SAM game sends its scores out of its CPU board's own serial plug
 const SAM_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through the serial plug on the machine's CPU board." };
+// and a Whitestar game out of a spare pin of its driver board
+const WHITESTAR_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through an unused pin of the machine's driver board." };
 
-const settingsSub = (s, n) => n.sam ? "Saved with this project and put in the game file when you write it"
+const settingsSub = (s, n) => n.whitestar ? "Saved with this project and put in the CPU chip's file when you write it" : n.sam ? "Saved with this project and put in the game file when you write it"
   : n.relay ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
@@ -1110,6 +1112,7 @@ const remoteSub = (n) => byInstall(n)
 const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
+    : n.whitestar ? "Where the machine sends its scores. Saved with this project and put in the CPU chip's file when you write it."
     : n.sam ? "Where the machine sends its scores. Saved with this project and put in the game file when you write it."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
   lights: ["Room lights", (n, s) => s.feed_modes
@@ -1137,7 +1140,7 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.whitestar ? WHITESTAR_DOES : n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
     ${n.offered === false && !n.relay ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
@@ -1236,8 +1239,8 @@ function FeedPage({ n, s }) {
     <//>` : null;
   }
   if (isCgc(n) || n.relay) return html`<${ScoreFeed} s=${s} n=${n} />`;
-  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
-    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
+  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} s=${s} n=${n} /><${Duel} n=${n} /></div>
+    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} s=${s} n=${n} />` : null}`;
 }
 
 export default function NetworkTab() {

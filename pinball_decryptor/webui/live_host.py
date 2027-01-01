@@ -12,7 +12,7 @@ import time
 
 from . import compat
 from .translate import game_title
-from ..core import config, desktop, league, live_pages, qr, staged_modes, topper
+from ..core import config, desktop, league, live_pages, players, qr, staged_modes, topper
 from ..core.atomic_file import write_json_atomic
 
 
@@ -205,8 +205,26 @@ class LiveHost:
         self._race = next(iter(self.races()), None)         # as it is now: posts of two machines come on two threads
         self.net.set(duel_race=self._race)
 
+    def _champions(self, champions):
+        """*champions* as the records have them, each with the address of a photo of them, or ""."""
+        known = players.known_as(self.phone.players.all())
+        who = lambda name: known.get(name.casefold(), name.casefold())                       # noqa: E731
+
+        def photo(c):
+            one = self.phone.photos.face(c["game"], int(c["score"]), lambda e: bool(c["who"]) and who(c["who"]) in [
+                who(n) for n in (e["name"], e["initials"]) if n])
+            return "/live/photo/%s.jpg" % one if one else ""
+        return [dict(c, photo=photo(c)) for c in champions]
+
+    def photo(self, one):
+        """The face in photo *one* (PAD-2760), b"" unless it is a champion's who is on the TV page now."""
+        if not any(c["photo"] == "/live/photo/%s.jpg" % one for c in self._champions(self.records.view()["champions"])):
+            return b""
+        return self.phone.photos.thumb(one, 320)
+
     def shown(self, machines):
-        return dict(self.records.view(), trophies=self.phone.trophies.shown(), duels=self.races(), machines=[
+        view = self.records.view()
+        return dict(view, champions=self._champions(view["champions"]), trophies=self.phone.trophies.shown(), duels=self.races(), machines=[
             {"id": m["source"], "game": league.base_game(m["game"]), **{k: m[k] for k in (
                 "playing", "player", "ball", "scores", "names", "modes", "last", "silent", "ended")}} for m in machines])
 
@@ -221,13 +239,13 @@ class LiveHost:
     def _turn(self, on):
         self.on = bool(on)
         self._save()
-        self._tell()
+        self.tell()
         self.phone.on_or_off()
         if on:
             self.phone.shown()
             self.look()
 
-    def _tell(self):
+    def tell(self):
         """The pages that are open ask again now."""
         if self.phone.server is not None:
             self.phone.server.news.tell()
@@ -257,13 +275,13 @@ class LiveHost:
             return False
         self.records.clear()
         self._changed()
-        self._tell()
+        self.tell()
 
 
     # ------------------------------------------------------------------------------------------------ the topper's clips
     def _topper_kept(self):
         self._changed()
-        self._tell()
+        self.tell()
 
     def _topper_machine(self, machine):
         self.topper.machine = _address(machine)
@@ -354,7 +372,7 @@ class LiveHost:
         if not clip:
             return False
         self.topper.moments.show(clip)
-        self._tell()
+        self.tell()
         return True
 
 

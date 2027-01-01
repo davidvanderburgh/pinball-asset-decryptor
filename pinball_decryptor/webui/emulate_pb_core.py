@@ -189,6 +189,7 @@ def rig_available(kind=None):
     tools = os.path.dirname(rig_dir("pb"))
     return (os.path.isfile(os.path.join(rig_dir("pb"), "pbpf.py"))
             and os.path.isfile(os.path.join(tools, "ap_emu", "appf.py"))
+            and os.path.isfile(os.path.join(tools, "rewind", "rwlink.py"))
             and os.path.isfile(os.path.join(tools, "spooky_emu", "spkvol.py")))
 
 

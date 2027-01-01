@@ -3,12 +3,17 @@
 
     rwctl.py <control file>          what it says: on, how far back one can go, the last freeze
     rwctl.py <control file> back     go back about ten seconds; exit 0 once the game has, 1 when it could not
+    rwctl.py --stream <tools/*_emu>  for a window: a line of JSON at every change, `back` on stdin goes back; the
+                                     rig's status.sh names the control file (rewind=...)
 
 The control file lies in the rig folder (`rewind`) for as long as the run does. Windows use Ctl below.
 """
+import json
 import mmap
 import os
+import select
 import struct
+import subprocess
 import sys
 import time
 
@@ -66,10 +71,51 @@ class Ctl:
         return 0
 
 
+def named(rig):
+    """The control file this rig's status.sh names, or ""."""
+    try:
+        out = subprocess.run(["bash", os.path.join(rig, "status.sh")], stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, errors="replace", timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return next((ln[7:].strip() for ln in out.splitlines() if ln.startswith("rewind=")), "")
+
+
+def stream(rig):
+    """Until stdin closes. The file is looked for again after a run's Rewind has gone (a save, a new game)."""
+    c, said, look, text = None, None, 0.0, b""
+    while True:
+        v = c.state() if c else None
+        if not (v and v["on"]) and time.monotonic() >= look:
+            path = named(rig)
+            c = Ctl(path) if path else None
+            v = c.state() if c else None
+            look = time.monotonic() + 2.0
+        now = {k: v[k] if v else 0 for k in ("on", "gen", "none", "back_ms", "pid")}
+        now["ready"] = int(bool(v and v["avail_ms"]))
+        if now != said:
+            said = now
+            print(json.dumps(now), flush=True)
+        if select.select([0], [], [], 0.05)[0]:
+            got = os.read(0, 4096)
+            if not got:
+                return 0
+            text += got
+            while b"\n" in text:
+                line, text = text.split(b"\n", 1)
+                if line.strip() == b"back" and c:
+                    c.press()
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 2
+    if a[0] == "--stream":
+        try:
+            return stream(a[1])
+        except BrokenPipeError:
+            return 0
     c = Ctl(a[0])
     if a[1:] == ["back"]:
         s = c.back()

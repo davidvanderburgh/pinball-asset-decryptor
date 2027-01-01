@@ -4,6 +4,7 @@
 
 import { html, useEffect, useState, Card, Button, Check, InfoBadge, call } from "./ui.js";
 import { StateShelf } from "./stateshelf.js";
+import { useNs } from "./store.js";
 
 // ------------------------------------------------------------ save states
 // Column widths the user dragged, kept for the session (Tk's Treeview
@@ -12,6 +13,14 @@ const colWidths = {};
 export function useColWidths(key) {
   const [w, setW] = useState(colWidths[key] || null);
   return [w, (next) => { colWidths[key] = next; setW(next); }];
+}
+
+// The Rewind tick (PAD-2735): one setting for every maker, the Spike 2 tab's.
+function RewindTick({ s }) {
+  const e = useNs("emulate");
+  if (!e.rewind_offer || !(s.tips || {}).rewind) return null;
+  return html`<${Check} ns="emulate" k="rewind" checked=${e.rewind !== false}
+    disabled=${!!s.rewind_needs_saves && !s.saves} label="Rewind" title=${s.tips.rewind} />`;
 }
 
 export function SaveStates({ ns, s }) {
@@ -38,8 +47,11 @@ export function SaveStates({ ns, s }) {
         <${Button} size="sm" kind="ghost" disabled=${!ok} onClick=${() => c("slot_delete", sel)}>Delete<//>
       </div>
     </div>
-    ${s.saves_tick ? html`<${Check} ns=${ns} k="saves" checked=${!!s.saves} disabled=${!ok}
-      label="Allow save states" title=${(s.tips || {}).saves} />` : null}
+    <div class="row emu-flags">
+      ${s.saves_tick ? html`<${Check} ns=${ns} k="saves" checked=${!!s.saves} disabled=${!ok}
+        label="Allow save states" title=${(s.tips || {}).saves} />` : null}
+      <${RewindTick} s=${s} />
+    </div>
     <span class="small muted">${s.slots_sum}</span>
   <//>`;
 }

@@ -743,7 +743,8 @@ if [ -n "$RESTORE" ]; then
 fi
 # REWIND (PAD-2735): the daemon beside the game, as soon as there is one - a boot's or a load's (s3rewind.sh)
 rm -f "$SD/rewind" "$SD/rewind.log"
-if [ "$WINDOW" = 1 ] && [ "${PAD_REWIND:-1}" != 0 ]; then
+# parity: the daemon copies an x86 program's registers; a Mac runs the game on an arm64 Linux
+if [ "$WINDOW" = 1 ] && [ "${PAD_REWIND:-1}" != 0 ] && [ "$(uname -m)" = x86_64 ]; then
     bash "$S/s3rewind.sh" on "$SLOT" &
     BUSPIDS="$BUSPIDS $!"
 fi

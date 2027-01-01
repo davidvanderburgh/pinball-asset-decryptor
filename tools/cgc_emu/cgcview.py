@@ -163,6 +163,7 @@ def main(argv=None):
     except (OSError, ValueError):
         keys = gamekeys.Keys([], board)
     print("cgcview: window %dx%d" % (w, h), flush=True)
+    keys.rewinds(os.path.join(folder, "rewind"))
     ev = C.create_string_buffer(64)
     shown, check, closed, draw = None, 0.0, False, True
     while not closed:
@@ -181,6 +182,7 @@ def main(argv=None):
                 if ev.raw[13]:                                  # auto-repeat
                     continue
                 keys.key(SCANCODES.get(struct.unpack_from("<i", ev.raw, 16)[0], ""), kind == 0x300)
+        keys.look()
         now = time.monotonic()
         if now >= check:
             check = now + 0.5

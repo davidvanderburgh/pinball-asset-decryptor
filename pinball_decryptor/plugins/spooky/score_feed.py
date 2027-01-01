@@ -13,12 +13,11 @@ from .. import mode_feed as _MF
 from ..stern import score_feed as _SF
 
 CFG_NAME = _MF.CFG_NAME
-#: the engines whose mode runtime posts the feed (mkspkmodes.engine)
-ENGINES = ("unity", "godot", "proc")
+#: the engines whose mode runtime posts the feed (mkspkmodes.engine); padrules is Dutch Pinball's Alice (PAD-2755)
+ENGINES = ("unity", "godot", "proc", "padrules")
 NO_TITLE = "Pick a Spooky game's update first: the feed goes on the machine with that game's modes."
 NO_PORT = "The score feed does not work on %s: the app has no mode runtime for it."
 NO_NET = "The score feed does not work on %s: its game runs on a board with no network connection."
-NO_RULES = "The score feed does not work on %s: its custom modes only add points, lights and sounds to the game."
 
 TIP = ("After every game the machine sends the players' final scores to a server of your own on your network (a "
        "high-score board on a TV, a spreadsheet, a home automation hub...). It is one JSON message a game, posted to "
@@ -48,18 +47,15 @@ online_load, online_save, online_wanted, online_counts = (_F.online_load, _F.onl
 
 
 def title_refusal(label):
-    """Why the feed cannot go on *label*'s machine, or ``""``: a Unity, Godot or P-ROC title the app has a port
-    report for."""
+    """Why the feed cannot go on *label*'s machine, or ``""``: a title the app has a port report for, with a runtime
+    that posts."""
     if not label:
         return NO_TITLE
     CM = _mk()
     port = CM.load_port(label)
     eng = ((port or {}).get("engine") or "unity") if port else ""
-    if eng == "pinheck":
+    if eng == "pinheck":        # parity: the game runs on the board's PIC32, which has no network connection
         return NO_NET % CM.display_name(label, port)
-    if eng == "padrules":       # Alice's Adventures in Wonderland (PAD-2516)
-        # parity: the rules engine only adds points, lamps and sounds, it sends nothing over the network
-        return NO_RULES % CM.display_name(label, port)
     if eng not in ENGINES:
         return NO_PORT % CM.display_name(label, port)
     return ""

@@ -234,10 +234,17 @@ static void score_text(char *out, int up)
     memmove(out, p, strlen(p) + 1);
 }
 
+/* PAD-2746: the game's own score routine stops the whole program ("Fatal error 54", Alien) when the last digit is not a 0 */
+static long pb_tens(long pts)
+{
+    return pts < 10 ? 10 : (pts + 5) / 10 * 10;
+}
+
 static void pay(long pts)
 {
     if (!g_bps || pts <= 0) return;
     if (!*g_in_game) { say("%s: not paid (%ld): the game is over", C.slug, pts); return; }
+    pts = pb_tens(pts);
     uint8_t bcd[8] = {0};
     long v = pts;
     for (int i = g_bps - 1; i >= 0 && v; i--) { bcd[i] = (uint8_t)((v % 10) | ((v / 10 % 10) << 4)); v /= 100; }

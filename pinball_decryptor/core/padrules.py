@@ -457,6 +457,11 @@ def _fill(C, to, v):
             setattr(to, k, x)
 
 
+# padrules.h's struct pr_page as the libraries read it.  PAD-2755: its rows are two bytes since PAD-2745; packed as one,
+# every value after them was read from the place before its own.
+PAGE_LAYOUT = "<H9bx2hI7Bx"
+
+
 def data_blob(modes, port, title=None, title_max=0, bits=64):
     """:func:`data_h`'s data already compiled for a little-endian machine of *bits* bits, for a game PAD has no compiler for
     (PAD-2384): a header, the places that hold a distance into the data (the library turns them into addresses), and
@@ -498,7 +503,7 @@ def data_blob(modes, port, title=None, title_max=0, bits=64):
         places.append(Data.lamp_colours.offset)
     out[:C.sizeof(Data)] = bytes(d)
     rows, start, left, right, takes = page_table(modes, port, title)
-    page = struct.pack("<B9b2hxxI7Bx", rows, *start, left, right, takes, *page_shares(modes, title))
+    page = struct.pack(PAGE_LAYOUT, rows, *start, left, right, takes, *page_shares(modes, title))
     page_at = add(page, 4)
     out.extend(bytes(-len(out) % 8))
     at = (32 + 4 * len(places) + 7) & ~7

@@ -261,9 +261,9 @@ export function TwitchPage({ n, s }) {
         ${number("gap", "Then wait", "seconds", "The time from one vote's end to the next vote. 30 to 600.")}
       </div>
       ${(t.vote || {}).game ? null : html`<div class="lbl">The machine</div>
-      <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the votes first."
+      ${s.feed_no_votes ? html`<${Said} text=${s.feed_no_votes} kind="" />` : html`<${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the votes first."
         missing="This game has no score feed yet, so chat can't vote on it." />
-      <span class="small muted">A card written by an older PAD has to be written again first.</span>`}
+      <span class="small muted">A card written by an older PAD has to be written again first.</span>`}`}
     <//>
     <${VoteNow} t=${t} />
     <${Picks} n=${n} t=${t} />

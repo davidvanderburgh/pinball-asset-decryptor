@@ -589,18 +589,26 @@ class WritePipeline(_Pipeline):
     PHASES = WRITE_PHASES
 
     def __init__(self, original_path, assets_dir, output_path, log_cb,
-                 phase_cb, progress_cb, done_cb, detect=None):
+                 phase_cb, progress_cb, done_cb, detect=None, cpu_chip=None):
+        """*cpu_chip*: PAD-2756's ``(zip, game) -> (chip's name, bytes)`` when the CPU chip changes too, or None."""
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
         self.original_path, self.assets_dir = original_path, assets_dir
         self.output_path, self.detect = output_path, detect
+        self.cpu_chip = cpu_chip
 
     def _run(self):
         self._set_phase(0)
-        _name, board = self._read(self.original_path)
+        game, board = self._read(self.original_path)
+        cpu = None
+        if self.cpu_chip:
+            try:
+                cpu = self.cpu_chip(self.original_path, game)
+            except ValueError as e:
+                raise PipelineError("Write file", str(e))
         self._check_cancel()
 
         self._set_phase(1)
-        if not audio_folders(self.assets_dir):
+        if not cpu and not audio_folders(self.assets_dir):
             raise PipelineError(
                 "Compare", "This project has no audio folder with the sounds "
                 "of the game. Extract the game again with \"Basic extract\" "
@@ -635,12 +643,24 @@ class WritePipeline(_Pipeline):
         except chips.SoundChipError as e:
             raise PipelineError("Write file", str(e))
         try:
-            write_zip(self.original_path, _ZipSet(board), edited,
+            files = _ZipSet(board)
+            if cpu:
+                files.chips["cpu"] = _ZipChip(chips.Chip(*cpu))
+            write_zip(self.original_path, files,
+                      dict(edited, cpu=cpu[1]) if cpu else edited,
                       self.output_path)
         except OSError as e:
             raise PipelineError("Write file", str(e))
         left_out = "  %d left out (see the log)." % skipped if skipped else ""
         count = len(packed) + len(played)
+        if cpu:
+            feed = "%s (U210, %d KB)" % (os.path.basename(cpu[0]),
+                                         len(cpu[1]) >> 10)
+            self._log("Score feed: in the CPU chip, %s" % feed, "success")
+            if not count:
+                self._done(True, "The score feed is in %s.%s  Chip to burn: "
+                           "%s." % (self.output_path, left_out, feed))
+                return
         if not count:
             self._done(True, "No changed sounds found. %s is a copy of the "
                        "original.%s" % (self.output_path, left_out))
@@ -650,6 +670,8 @@ class WritePipeline(_Pipeline):
             "%d MB" % (len(d) >> 20) if len(d) >= 0x100000
             else "%d KB" % (len(d) >> 10))
             for n, d in sorted(edited.items()))
+        if cpu:
+            names = ", ".join(filter(None, (feed, names)))
         self._log("Chips that changed: %s" % (names or "none"), "success")
         self._done(True, "Replaced %d sound(s) in %s.%s  Chips to burn: %s."
                    % (count, self.output_path, left_out, names or "none"))

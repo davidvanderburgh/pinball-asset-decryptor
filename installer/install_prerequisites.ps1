@@ -548,6 +548,7 @@ $ManufacturerPrereqs = [ordered]@{
         WslPackages  = @(
             @{ probe="gpg";      pkg="gnupg"; label="gnupg (in WSL)";    reason=".fun GPG decryption / re-encryption" }
             @{ probe="tar";      pkg="tar";   label="tar (in WSL)";      reason="Archive packing/unpacking" }
+            @{ probe="pigz";     pkg="pigz";  label="pigz (in WSL)";     reason="Packs the update on every processor core - a much faster Write" }
             @{ probe="curl";     pkg="curl";  label="curl (in WSL)";     reason="Downloads GDRE Tools release zip" }
             @{ probe="unzip";    pkg="unzip"; label="unzip (in WSL)";    reason="Unpacks GDRE Tools release zip" }
             @{ probe="xvfb-run"; pkg="xvfb";  label="xvfb (in WSL)";     reason="Headless X server for GDRE Tools on WSL/Linux" }

@@ -45,6 +45,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "spike2_emu"))
 import pfweb  # noqa: E402  (the rig windows' shared web host)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "rewind"))
+import rwlink  # noqa: E402  (Rewind: the button and F8)
 
 _CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 POLL_S = 0.1
@@ -101,7 +103,7 @@ def page_model(prof):
         })
     return {"title": prof.get("title", ""), "switches": rows,
             "coin_door": keys.get("coin_door"),
-            "trough": prof.get("trough_switches") or [],
+            "trough": prof.get("trough_switches") or [], "shooter": prof.get("shooter_switch"),
             "balls_total": prof.get("balls")}
 
 
@@ -120,8 +122,11 @@ class Rig:
         self.cmd = cmd
         self.proc = None
         self.lock = threading.Lock()
+        self.hands = None               # rwlink.Hands: what to press again after a rewind
 
     def ask(self, line):
+        if self.hands:
+            self.hands.sent(line)
         with self.lock:
             for _attempt in (1, 2):
                 try:
@@ -152,7 +157,7 @@ class Rig:
                 p.kill()
 
 
-class App:
+class App(rwlink.Host):
     def __init__(self, prof, rig, art):
         self.model = page_model(prof)
         self.rig = rig
@@ -165,7 +170,7 @@ class App:
     # -- pfweb's four calls -------------------------------------------------
     def state(self, page):
         return dict(self.model, art="/file/art" if self.art else "",
-                    live=self.live)
+                    live=self.live, rewind=self.rewind_run())
 
     def api(self, m, args):
         if m == "hold":
@@ -174,6 +179,8 @@ class App:
             return self.rig.ask("tap %d 150" % int(args[0]))
         if m in ("plunge", "drain"):
             return self.rig.ask(m)
+        if m == "rewind":
+            return self.rewind()
         raise ValueError("unknown call %r" % m)
 
     def blob(self, key):
@@ -182,8 +189,22 @@ class App:
     def file(self, name):
         return self.art if name == "art" else None
 
+    # -- Rewind ---------------------------------------------------------------
+    def rewind_say(self, text):
+        self.host.publish("said", text)
+
+    def rewind_shown(self):
+        self.host.publish("rewind", self.rewind_run())
+
     # -- the live state -----------------------------------------------------
     def poll(self):
+        self.rewind_start(self.model["trough"] + [self.model["shooter"]])
+        try:
+            self._poll()
+        finally:
+            self.rewind_end()
+
+    def _poll(self):
         while not self.stopping:
             reply = self.rig.ask("state")
             try:

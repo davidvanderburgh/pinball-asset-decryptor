@@ -90,7 +90,7 @@ class Relay:
         self.buf += data
         while b"\n" in self.buf:
             line, self.buf = self.buf.split(b"\n", 1)
-            line = line.strip()
+            line = line[max(line.find(b"{"), 0):].strip()
             if not line:
                 continue
             if not report_in(line):
@@ -101,6 +101,8 @@ class Relay:
             if len(self.waiting) > KEEP:
                 self.waiting.pop(0)
                 self.say("too many reports are waiting: the oldest was dropped")
+        # a report starts with a brace: what comes before it is noise (some machines make it at power-on)
+        self.buf = self.buf[self.buf.find(b"{"):] if b"{" in self.buf else b""
         if len(self.buf) > LINE_MAX:
             self.buf = b""
 

@@ -7,6 +7,8 @@
  * a mode's .so finds the runtime's jm_* calls in this program. */
 #include "../tools/jjp_emu/jjpmodes.c"
 
+int switch_other;                                /* PAD-2746: a switch of the game's that no mode names at the start */
+
 static pthread_mutex_t turn = PTHREAD_MUTEX_INITIALIZER;
 static int up_procs;
 static int h_state(void) { return 5; }
@@ -49,6 +51,7 @@ int main(int argc, char **argv)
         pthread_mutex_lock(&turn);
         if (!started) { started = 1; start_mode(&pms[0], 0); }
         starts_tick("the harness", 0);
+        if (!running(&pms[0])) mode_over(&pms[0]);      /* as per_frame does */
         code14_frame(1);                         /* the game's frame hook: a mode's always() */
         pthread_mutex_unlock(&turn);
     }

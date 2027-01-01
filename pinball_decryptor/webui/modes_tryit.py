@@ -454,7 +454,7 @@ class TryItMixin:
                         "progress": list(prog) if prog else None,
                         "working": self._tryit_working, "started": self._tryit_started,
                         # PAD-2704: a saved Blocks mode goes into the game that is up (the editor says so)
-                        "takes": self._tryit["state"] == "live" and bool((self._tryit_live or {}).get("blocks"))})
+                        "takes": self._tryit["state"] == "live" and bool((self._tryit_live or self._lb_s3 or {}).get("blocks"))})
         if self._tryit_working:
             self._kick_ticker()
 
@@ -713,7 +713,7 @@ class TryItMixin:
         return ""
 
     def _tryit_prepare(self, card):
-        self._watch_s3 = None               # PAD-2392: the run before this one's
+        self._watch_s3 = self._lb_s3 = None     # PAD-2392, PAD-2746: the run before this one's
         project = self._tryit_project or self.project()
         ffmpeg = self._ffmpeg_path()
         if not card or not os.path.isfile(card):
@@ -862,6 +862,7 @@ class TryItMixin:
         if why:
             return self._tryit_refuse(why)
         self._tryit_set("building")
+        self._live_blocks_begin(project)        # PAD-2746
         work = os.path.join(self._tryit_base, "spike3")
         shutil.rmtree(work, ignore_errors=True)
         try:
@@ -897,7 +898,7 @@ class TryItMixin:
                 shutil.copyfile(src, os.path.join(files, name))
         for line in MT.room_into_stage(project, card, files, only=not mplan.names and not getattr(mplan.result, "code", None)):
             say(line)
-        self._tryit_live = None            # no hot reload on the Spike 3 rig: Try it again
+        self._tryit_live = None            # the .mode settings have no hot reload on the Spike 3 rig: Try it again
         so = mplan.payload["so"]
         # PAD-2392: this run's own build of the blocks modes says which block runs
         stage = os.path.join(work, "watched")
@@ -910,6 +911,9 @@ class TryItMixin:
             return self._tryit_refuse(TRIAL_UNBUILT)
         if self._watch_s3:
             so = os.path.join(stage, MT.OBJECT_NAME)
+        blocks = self._live_blocks_take(self._watch_s3)
+        if blocks:                                              # PAD-2746: changed blocks go into this run's game
+            self._lb_s3 = {"project": project, "stage": work, "watch": self._watch_s3, "blocks": blocks}
         note = ("%d mode(s) ready (%s). Start a game, then play the starting shots."
                 % (len(mplan.names), ", ".join(mplan.names)) if mplan.names else
                 # PAD-1379: no modes - the rest of what the card carries (light shows, attract items, ...)
@@ -1032,6 +1036,8 @@ class TryItMixin:
         live = self._tryit_live
         if live is not None and (serial is None or live.get("run") in (None, serial)):
             self._tryit_live = None
+        if run is None or serial in (None, run):
+            self._lb_s3 = None
         if st == "live" and (run is None or serial == run):
             self._tryit_set("ended")
             self._watch_follow()

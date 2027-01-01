@@ -47,6 +47,103 @@ def _art(pdf):
     return Image.open(io.BytesIO(pdf[start:])).convert("RGB")
 
 
+# ------------------------------------------------------------------ the opening
+JJP = T.cabinet("jjp")
+GLASS, HOLE = (JJP.w, JJP.h), JJP.opening
+
+
+def test_the_jersey_jack_opening_is_a_27_inch_screen_centered_on_the_glass():
+    assert (HOLE.w ** 2 + HOLE.h ** 2) ** 0.5 == pytest.approx(27 * 25.4, abs=1)
+    assert HOLE.w / HOLE.h == pytest.approx(16 / 9, abs=0.01)
+    assert HOLE.left * 2 + HOLE.w == pytest.approx(JJP.w, abs=0.1) and T.fits(HOLE, GLASS)
+    assert T.opening(T.clean({}), JJP) == HOLE and T.opening(T.clean({"opening": False}), JJP) is None
+    assert [c.key for c in T.CABINETS if c.opening] == ["jjp"] and T.opening(T.clean({}), None) is None
+
+
+@pytest.mark.parametrize("marks", [True, False])
+def test_nothing_is_printed_in_the_opening(tmp_path, marks):
+    fitz = pytest.importorskip("fitz")
+    project, data = _project(tmp_path, marks=marks)
+    page = fitz.open(stream=T.to_pdf(project, data, GLASS, dpi=30, hole=HOLE), filetype="pdf")[0]
+    k, trim = 2, page.trimbox
+    pix = page.get_pixmap(matrix=fitz.Matrix(k, k))
+    im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+    left, bottom = trim.x0 + HOLE.left / MM, trim.y1 - HOLE.bottom / MM
+    right, top = left + HOLE.w / MM, bottom - HOLE.h / MM
+
+    def white(x, y):
+        return min(im.getpixel((round(x * k), round(y * k)))) > 250
+    over, mid = (6.35 if marks else 0) / MM, ((left + right) / 2, (top + bottom) / 2)
+    for x, y, dx, dy in ((left, mid[1], 1, 0), (right, mid[1], -1, 0), (mid[0], top, 0, 1), (mid[0], bottom, 0, -1)):
+        assert white(x + dx * (over + 2), y + dy * (over + 2))
+        assert not white(x + dx * (over - 2), y + dy * (over - 2))
+    cuts = [d["rect"] for d in page.get_drawings() if d["color"] == (1, 0, 1)]
+    if marks:
+        assert list(cuts[0]) == pytest.approx([left, top, right, bottom], abs=0.3) and len(cuts) == 1
+        assert "597.7 x 336.3 mm" in page.get_text() and "44.1 mm" in page.get_text()
+    else:
+        assert not cuts
+
+
+@pytest.mark.parametrize("y", [0, 40, 96, 100])
+@pytest.mark.parametrize("what", ["title", "logo"])
+def test_the_title_and_the_logo_keep_clear_of_the_opening(tmp_path, what, y):
+    fields = {"title": {"text": "GODZILLA\nRETHEME", "size": 40, "y": y, "color": "#00ff00", "edge": "#00ff00"}}
+    project, data = _project(tmp_path, **(fields if what == "title" else {}))
+    if what == "logo":
+        data["logo"].update(size=90, y=y, file=T.keep(project, "logo", _picture(tmp_path / "l.png", (300, 200), (0, 255, 0))))
+    im, said = T.draw(project, data, GLASS, 30, hole=HOLE)
+    green = im.getchannel("G").point(lambda v: 255 if v > 150 else 0)
+    k = 30 / 25.4
+    top = GLASS[1] - HOLE.bottom - HOLE.h
+    hole = tuple(round(v * k) for v in (HOLE.left - 9, top - 9, HOLE.left + HOLE.w + 9, top + HOLE.h + 9))
+    assert green.getbbox() and not green.crop(hole).getbbox() and not said.covered
+    box = green.getbbox()
+    assert box[0] >= 9 * k and box[1] >= 9 * k and box[2] <= im.width - 9 * k and box[3] <= im.height - 9 * k
+
+
+def test_an_opening_with_no_room_around_it_is_said(tmp_path):
+    project, data = _project(tmp_path, title={"text": "A"})
+    assert T.draw(project, data, (400, 300), 30, hole=T.Opening(390, 290, 5, 5))[1].covered
+
+
+def test_a_kept_opening_is_read_back_and_a_bad_one_is_not(tmp_path):
+    hole = {"w": 500.0, "h": 300.0, "left": 90.0, "bottom": 50.0}
+    project, data = _project(tmp_path, opening=hole)
+    assert T.load(project)["opening"] == hole and T.opening(data, None) == T.Opening(**hole)
+    for bad in (None, [], "x", {"w": 1}, {"w": 500, "h": 300, "left": "x", "bottom": 0}):
+        assert T.clean({"opening": bad})["opening"] is None
+
+
+def test_the_opening_from_the_window(tmp_path, monkeypatch):
+    project = tmp_path / "p"
+    _picture(project / "images" / "x.png")
+    checksums.generate_checksums(str(project))
+    with web_app(tmp_path, mfr="jjp") as w:
+        _set_folder(w, str(project))
+        w.call("shellx.translite_open")
+        st = _until(w, _drawn)
+        assert st["opening"]["fits"] and st["opening"]["w"] == HOLE.w
+        assert w.call("shellx.translite_opening_size", "23,4", "13.1", "1.8", "2.25", "in")
+        st = _until(w, _drawn)
+        assert st["opening"]["w"] == pytest.approx(594.36) and st["opening"]["bottom"] == pytest.approx(57.15)
+        for bad in (("24", "13", "9", "2"), ("x", "13", "1", "2"), ("24", "13", "-1", "2"), ("nan", "13", "1", "2")):
+            assert not w.call("shellx.translite_opening_size", *bad, "in")
+            assert w.window.service("shellx").get("translite")["holed"]
+        seen, real = [], T.to_pdf
+        monkeypatch.setattr(T, "to_pdf", lambda *a, **k: seen.append(k["hole"]) or real(*a, dpi=30, **k))
+        monkeypatch.setattr(w.window, "ask_save", lambda *a, **k: str(tmp_path / "o.pdf"))
+        assert w.call("shellx.translite_save") and _until(w, lambda s: s["saved"])
+        assert seen[0].w == pytest.approx(594.36)
+        assert w.call("shellx.translite_size", "20", "20", "in")        # too small for it
+        assert _until(w, _drawn)["opening"]["fits"] is False
+        assert w.call("shellx.translite_opening", False) and _until(w, _drawn)["opening"] is None
+        assert w.call("shellx.translite_cabinet", "stern-spike2") and _until(w, _drawn)["opening"] is None
+        assert w.call("shellx.translite_opening", True) and _until(w, _drawn)["opening"]["fits"]
+        assert w.call("shellx.translite_cabinet", "jjp") and _until(w, _drawn)["opening"]["w"] == HOLE.w
+        w.call("shellx.translite_close")
+
+
 # ------------------------------------------------------------------- the sizes
 @pytest.mark.parametrize("maker, era, inches", [
     ("stern", "spike2", (25.875, 16.5)), ("stern", "spike3", (25.875, 16.5)), ("stern", "spike1", (25.875, 19.125)),

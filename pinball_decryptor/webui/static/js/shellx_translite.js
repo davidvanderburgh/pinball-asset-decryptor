@@ -10,6 +10,11 @@ import { MakePicture } from "./tabs/make_picture.js";
 const T = {
   cabinet: "Sets the size of the glass in the backbox.",
   size: "The width and height of the glass itself, not of the part you can see.",
+  opening: "Leaves the part over the screen without any print. On by default for Jersey Jack.",
+  openW: "The width of the part the screen shows through.",
+  openH: "The height of the part the screen shows through.",
+  openLeft: "How far the opening is from the left edge of the glass.",
+  openBottom: "How far the opening is from the bottom edge of the glass.",
   project: "Shows the pictures in this project. Your replacements come first.",
   browse: "Picks a picture file on this PC. The project keeps its own copy.",
   make: "Paints pictures from your description, on this PC.",
@@ -67,6 +72,25 @@ function Glass({ st }) {
         : `There is no known glass size for ${st.maker}. Measure the glass from your machine and type its width and height.`}</p>`
       : html`<p class="muted small sxa-p">${`${cab.words}, ${cab.source}. Measure your own glass before you pay for a print.`}${cab.note ? html` <span>${cab.note}</span>` : null}</p>`}
   </div>`;
+}
+
+function Opening({ st }) {
+  const o = st.opening, { unit } = st.data;
+  const [typed, setTyped] = useState({});
+  const cab = st.cabinets.find((c) => c.key === (st.data.cabinet || st.known));
+  const own = !!st.data.opening, at = (k) => (k in typed ? typed[k] : o ? shown(o[k], unit) : "");
+  useEffect(() => setTyped({}), [unit, st.data.cabinet, !!o]);
+  const send = () => { if (Object.keys(typed).length) call("shellx.translite_opening_size", at("w"), at("h"), at("left"), at("bottom"), unit).then((ok) => { if (ok) setTyped({}); }); };
+  const box = (k, label, title) => html`<span class="lbl nw" ...${tip(title)}>${label}</span>
+    <${Field} value=${at(k)} onChange=${(v) => setTyped((t) => ({ ...t, [k]: v }))} onCommit=${send} width=${84} suffix=${unit} title=${title} label=${label} />`;
+  return html`<div class="sxa-look"><div class="h3">Screen opening</div>
+    <${Check} checked=${!!o} label="Leave an opening for the screen" title=${T.opening} onChange=${(v) => call("shellx.translite_opening", v)} />
+    ${o ? html`<div class="sxa-form">${box("w", "Opening width", T.openW)}${box("h", "Opening height", T.openH)}
+        ${box("left", "From the left", T.openLeft)}${box("bottom", "From the bottom", T.openBottom)}</div>` : null}
+    ${st.holed ? html`<${Note} kind="err">${st.holed}<//>` : o && !o.fits ? html`<${Note} kind="warn">The opening goes past the edge of this glass, so it is left out. Type its size again.<//>` : null}
+    ${o ? html`<p class="muted small sxa-p">${!own && cab && cab.opening ? "Measured from a photo of The Hobbit's backglass. Other games can differ, so measure yours before you pay for a print."
+      : "Measure the opening on your machine's glass."}</p>` : null}
+    ${o && st.info && st.info.covered ? html`<${Note} kind="warn">The opening leaves no room for a title or a logo.<//>` : null}</div>`;
 }
 
 function Picture({ st }) {
@@ -147,7 +171,7 @@ function TransliteDialog({ close }) {
   }, []);
   if (dup || !st) return null;
   const d = st.data, cab = st.cabinets.find((c) => c.key === (d.cabinet || st.known));
-  const size = d.size || (cab ? [cab.w, cab.h] : null), mk = images.mkpic;
+  const size = d.size || (cab ? [cab.w, cab.h] : null), mk = images.mkpic, hole = st.opening;
   const said = st.saving ? "Making the PDF…" : st.saved ? `Saved as ${st.saved}` : "Saved with the project.";
   return html`<${FloatWin} title="Translite" icon="image" onClose=${close} cls="sx-apron"
     footer=${html`<span class="small muted grow" role="status">${said}</span>
@@ -157,12 +181,13 @@ function TransliteDialog({ close }) {
       <div class="sxa-side">
         ${st.picker ? html`<${PictureGrid} p=${st.picker} onFind=${(v) => call("shellx.translite_pictures", st.picker.part, v)}
             onPick=${(path) => call("shellx.translite_pick", st.picker.part, path)} onBack=${() => call("shellx.translite_pictures_close")} />`
-          : html`<${Glass} st=${st} /><${Picture} st=${st} /><${Logo} st=${st} /><${Title} st=${st} /><${Print} st=${st} />`}
+          : html`<${Glass} st=${st} />${size ? html`<${Opening} st=${st} />` : null}<${Picture} st=${st} /><${Logo} st=${st} /><${Title} st=${st} /><${Print} st=${st} />`}
       </div>
       <div class="sxa-view" aria-busy=${st.drawing ? "true" : undefined}>
         ${st.error ? html`<${Note} kind="err">${st.error}<//>` : null}
         <div class="sxt-glass" style=${`--ratio:${size ? size[0] / size[1] : 1.5}`}>
-          ${st.pic ? html`<img src=${mediaUrl(st.pic)} alt="The translite" draggable="false" />`
+          ${st.pic ? html`<img src=${mediaUrl(st.pic)} alt="The translite" draggable="false" />
+              ${hole && hole.fits ? html`<span class="sxt-open" style=${`left:${(100 * hole.left) / size[0]}%;bottom:${(100 * hole.bottom) / size[1]}%;width:${(100 * hole.w) / size[0]}%;height:${(100 * hole.h) / size[1]}%`}>The screen shows here</span>` : null}`
             : html`<span class="muted small">${size ? html`<${Spinner} />` : "Type the size of the glass to see it."}</span>`}</div>
         ${st.info ? html`<div class="small muted sxa-cap"><span>${`Glass ${st.info.glass}`}</span>
           ${st.info.dpi ? html`<span>${`Picture ${st.info.dpi} dots per inch`}</span>` : null}</div>` : null}

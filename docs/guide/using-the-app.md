@@ -1549,7 +1549,9 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Project ▾ > Translite…** makes the art for the backbox glass and saves it as a PDF for a print shop.
 
-- **Glass size:** filled in for Stern, Jersey Jack, and Williams and Bally WPC. Data East and Sega games came with different sizes, so pick yours from the list. For other makers, measure the glass and type its size. Measure your own glass before you pay for a print.
+- **Glass size:** filled in for Stern, Jersey Jack, and Williams and Bally WPC. Data East and Sega games came with different sizes, so pick yours from the list. For other makers, measure the glass and type its size.
+- **Before you pay for a print,** measure your own glass.
+- **Screen opening:** on by default for Jersey Jack, whose screen shows through the glass. Nothing is printed there, and the title and logo keep clear of it. The size comes from a photo of The Hobbit's backglass, so measure yours and type it.
 - **Picture:** one from the project, a file, or one from **Make a picture…**. The window warns when it is under 150 dots per inch, too small to print sharp.
 - **Sharpen the picture** makes a small picture 4 times as wide and high on your graphics card. **Undo** brings the first one back.
 - **Logo:** a picture with a see-through background works best.

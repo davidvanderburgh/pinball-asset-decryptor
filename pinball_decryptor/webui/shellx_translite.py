@@ -61,8 +61,8 @@ class TransliteMixin:
         self.set(translite={
             "project": folder, "maker": mfr.display, "data": T.load(folder), "known": known.key if known else "",
             "cabinets": [{"key": c.key, "label": c.label, "w": c.w, "h": c.h, "words": T.size_words((c.w, c.h)),
-                          "source": c.source, "note": c.note} for c in T.CABINETS],
-            "sized": "", "bled": "", "pic": "", "info": None, "error": "", "drawing": True, "saving": False, "saved": "",
+                          "source": c.source, "note": c.note, "opening": bool(c.opening)} for c in T.CABINETS],
+            "sized": "", "bled": "", "holed": "", "opening": None, "pic": "", "info": None, "error": "", "drawing": True, "saving": False, "saved": "",
             "can_make": picture_maker.offered(mfr), "can_sharpen": sharpen.supported(), "sharp": None, "fonts": [],
             "picker": None})
 
@@ -87,11 +87,14 @@ class TransliteMixin:
         return True
 
     # ------------------------------------------------------------ what is set
-    def _tl_size(self):
-        """The glass to draw, in mm, or None: a typed size, else the picked cabinet's, else the project's maker's."""
+    def _tl_cabinet(self):
         from ..core import translite as T
         st = self.get("translite")
-        cab = T.cabinet(st["data"]["cabinet"] or st["known"])
+        return T.cabinet(st["data"]["cabinet"] or st["known"])
+
+    def _tl_size(self):
+        """The glass to draw, in mm, or None: a typed size, else the picked cabinet's, else the project's maker's."""
+        st, cab = self.get("translite"), self._tl_cabinet()
         return tuple(st["data"]["size"]) if st["data"]["size"] else (cab.w, cab.h) if cab else None
 
     def _tl_change(self, change):
@@ -138,13 +141,14 @@ class TransliteMixin:
         if not st or key != OWN and T.cabinet(key) is None:
             return False
         now = self._tl_size()
-        self._tl_say(sized="")
+        self._tl_say(sized="", holed="")
 
         def change(data):
             if key == OWN:
                 data["size"] = list(now) if now else None
             else:
                 data["cabinet"], data["size"] = "" if key == st["known"] else key, None
+                data["opening"] = None
         return self._tl_change(change)
 
     @rpc
@@ -159,6 +163,37 @@ class TransliteMixin:
         return self._tl_change(lambda data: data.update(size=size, unit=unit))
 
     @rpc
+    def translite_opening(self, on):
+        """Leave room for a screen, or not.  A cabinet with no known opening starts with one to type over."""
+        size = self._tl_size() if self.get("translite") else None
+        if not size:
+            return False
+        self._tl_say(holed="")
+        cab, (w, h) = self._tl_cabinet(), size
+        start = None if cab and cab.opening else {"w": w / 2, "h": h / 2, "left": w / 4, "bottom": h / 4}
+        return self._tl_change(lambda data: data.update(opening=start if on else False))
+
+    @rpc
+    def translite_opening_size(self, w, h, left, bottom, unit):
+        """The opening as typed, in *unit*: its size, and how far it is from the glass's left and bottom edges."""
+        from ..core import translite as T
+        st = self.get("translite")
+        size = self._tl_size() if st else None
+        if not size:
+            return False
+        mm = [_mm(v, unit) for v in (w, h, left, bottom)]
+        if any(v is None or not v >= 0 for v in mm) or min(mm[:2]) < T.MIN_OPENING:
+            self._tl_say(holed="Type four numbers. The opening is at least %s wide and high."
+                         % ("0.79 in" if unit == "in" else "20 mm"))
+            return False
+        hole = T.Opening(*mm)
+        if not T.fits(hole, size):
+            self._tl_say(holed="The opening goes past the edge of the glass. Type smaller numbers.")
+            return False
+        self._tl_say(holed="")
+        return self._tl_change(lambda data: data.update(opening=hole._asdict(), unit=unit))
+
+    @rpc
     def translite_bleed(self, v, unit):
         from ..core import translite as T
         mm = _mm(v, unit)
@@ -169,11 +204,21 @@ class TransliteMixin:
         return self._tl_change(lambda data: data.update(bleed=mm))
 
     # ---------------------------------------------------------------- drawing
+    def _tl_hole(self):
+        """The opening to print, or None."""
+        from ..core import translite as T
+        now = self.get("translite")["opening"]
+        return T.Opening(*(now[k] for k in T.Opening._fields)) if now and now["fits"] else None
+
     def _tl_draw(self):
+        from ..core import translite as T
         st = self.get("translite")
         if not st:
             return
-        self._tl_want = (self._tl_run, st["project"], st["data"], self._tl_size())
+        size, hole = self._tl_size(), T.opening(st["data"], self._tl_cabinet())
+        inside = bool(size and hole and T.fits(hole, size))
+        self._tl_say(opening=dict(hole._asdict(), fits=inside) if size and hole else None)
+        self._tl_want = (self._tl_run, st["project"], st["data"], hole if inside else None, size)
         if not self._tl_drawing:
             self._tl_drawing = True
             self._tl_say(drawing=True)
@@ -201,12 +246,12 @@ class TransliteMixin:
         else:
             self._tl_say(drawing=False)
 
-    def _tl_picture(self, project, data, size):
+    def _tl_picture(self, project, data, hole, size):
         from ..core import translite as T
         if self._tl_dir is None or not os.path.isdir(self._tl_dir):
             self._tl_dir = pad_temp.mkdtemp(prefix="pad-translite-")
         self._tl_n += 1
-        im, said = T.preview(project, data, size)
+        im, said = T.preview(project, data, size, hole=hole)
         path = os.path.join(self._tl_dir, "glass-%d.png" % self._tl_n)
         im.save(path, compress_level=1)
         old = os.path.join(self._tl_dir, "glass-%d.png" % (self._tl_n - 3))
@@ -219,6 +264,7 @@ class TransliteMixin:
         info = {"dpi": said.dpi and int(said.dpi), "low": low(said.dpi), "need": "%d x %d" % said.need,
                 "logo_dpi": said.logo_dpi and int(said.logo_dpi), "logo_low": low(said.logo_dpi),
                 "smaller": said.smaller, "lost": said.lost, "font_gone": said.font_gone, "gone": said.gone,
+                "covered": said.covered,
                 "sharpens": low(said.dpi) and not data["picture"]["original"] and T.can_sharpen(project, name),
                 "page": T.size_words(T.page_size(data, size)), "glass": T.size_words(size)}
         return path, info, ""
@@ -413,11 +459,12 @@ class TransliteMixin:
         if not path or not self._tl_ready():
             return False
         run, project, data, size = self._tl_run, st["project"], self.get("translite")["data"], self._tl_size()
+        hole = self._tl_hole()
         self._tl_say(saving=True, saved="")
 
         def write():
             try:
-                raw = T.to_pdf(project, data, size, name)
+                raw = T.to_pdf(project, data, size, name, hole=hole)
                 with open(path, "wb") as f:
                     f.write(raw)
                 err = None

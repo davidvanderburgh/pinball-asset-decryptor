@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -24,18 +25,26 @@ DPI = 300                               # what the PDF is drawn at
 SHARP = 150                             # dots per inch print shops ask for at the least
 SAFE = 10.0                             # mm of the glass the title and the logo keep clear of
 MIN_SIDE, MAX_SIDE = 100.0, 800.0       # what can be typed, mm
+MIN_OPENING = 20.0                      # the same for a side of the screen opening
 BLEED, MAX_BLEED = 6.35, 30.0           # mm of picture past the cut line
 MOST_PX = 12000                         # the longest side of a kept picture
 MOST_SHARPEN = 10_000_000               # pixels of a picture the sharpener takes: it makes 16 of each
 PRINT_MM = 25.4
+SCREEN = (14, 14, 17)                   # the opening in the preview
 
-Cabinet = namedtuple("Cabinet", "key makers label w h source url note")
+Cabinet = namedtuple("Cabinet", "key makers label w h source url note opening", defaults=(None,))
+#: The part of the glass left without art for the screen behind it, in mm from the glass's left and bottom edges.
+Opening = namedtuple("Opening", "w h left bottom")
 
 
 def _in(whole, part=0.0):
     return round((whole + part) * PRINT_MM, 3)
 
 
+#: Jersey Jack's screen shows through the glass.  Nobody publishes the opening.  Scaled from the seller's photo of The
+#: Hobbit's glass (the page below), it is the picture of a 27 in 16:9 screen, centered, 2-3/8 in from the bottom; a photo
+#: of The Wizard of Oz's has the same layout.
+_JJP_OPENING = Opening(_in(23.53), _in(13.24), _in(1.735), _in(2, 3 / 8))
 _STERN = "the size sellers list for these games' translites"
 _WIKI = "https://www.pinwiki.com/wiki/index.php/General"
 #: The cabinets with a size somebody published: the glass's width and height in mm, and where the number came from.
@@ -54,7 +63,7 @@ CABINETS = (
             "dot-matrix-displays.html", ""),
     Cabinet("jjp", ("jjp",), "Jersey Jack", _in(27), _in(24.5), "the size listed for The Hobbit's replacement backglass",
             "https://www.pinballlife.com/hobbit-backglass.html",
-            "One mirrored backglass was listed at 27.5 in wide."),
+            "One mirrored backglass was listed at 27.5 in wide.", _JJP_OPENING),
     Cabinet("wpc", ("williams",), "Williams and Bally WPC", _in(27), _in(18, 7 / 8),
             "the glass in the Williams parts catalog", "https://www.planetarypinball.com", ""),
     Cabinet("de-16", (), "Data East, small display (128 x 16)", _in(26), _in(23), "the size listed on PinWiki", _WIKI, ""),
@@ -98,6 +107,16 @@ def _file(v, kind):
     return v if isinstance(v, str) and kind.fullmatch(v) else ""
 
 
+def _opening(v):
+    """An opening as it is kept: None is the cabinet's own, False none at all."""
+    if v is False:
+        return False
+    v = _dict(v)
+    got = {k: round(_number(v.get(k), low, MAX_SIDE, -1), 3) for k, low in
+           (("w", MIN_OPENING), ("h", MIN_OPENING), ("left", 0), ("bottom", 0))}
+    return got if min(got.values()) >= 0 else None
+
+
 def clean(data):
     """*data* with every field there and of its kind, whatever a file or a pack held."""
     data = _dict(data)
@@ -113,6 +132,7 @@ def clean(data):
     return {
         "cabinet": data.get("cabinet") if data.get("cabinet") in _BY_KEY else "",
         "size": size if size and all(size) else None,
+        "opening": _opening(data.get("opening")),
         "unit": "mm" if data.get("unit") == "mm" else "in",
         "picture": {"file": _file(pic.get("file"), _PICTURE), "original": _file(pic.get("original"), _PICTURE),
                     "zoom": pct(pic, "zoom", 100, 100, 400), "x": pct(pic, "x", 50), "y": pct(pic, "y", 50),
@@ -125,6 +145,19 @@ def clean(data):
                  "x": pct(logo, "x", 50), "y": pct(logo, "y", 4)},
         "bleed": round(_number(data.get("bleed"), 0, MAX_BLEED, BLEED), 3),
         "marks": data.get("marks") is not False}
+
+
+def opening(data, cab):
+    """The :class:`Opening` of the translite *data* on the cabinet *cab* (or None), or None when it has none."""
+    own = data["opening"]
+    if own:
+        return Opening(**own)
+    return cab.opening if cab and own is None else None
+
+
+def fits(hole, size):
+    """Whether the opening *hole* is inside a glass of *size*."""
+    return hole.left + hole.w <= size[0] + 0.05 and hole.bottom + hole.h <= size[1] + 0.05
 
 
 def folder(project):
@@ -279,7 +312,7 @@ def _font(name, px, text):
 
 
 # ----------------------------------------------------------------- the picture
-Drawn = namedtuple("Drawn", "dpi logo_dpi need smaller lost font_gone gone")
+Drawn = namedtuple("Drawn", "dpi logo_dpi need smaller lost font_gone gone covered")
 
 
 def _open(project, name):
@@ -329,9 +362,17 @@ def _title(t, room, height, k):
     return fill, line, (px < asked * 0.97, "".join(lost), not here)
 
 
-def draw(project, data, size, dpi=DPI, bleed=0.0):
+def _bands(room, hole, least):
+    """The parts of the box *room* above, below, left and right of the box *hole*, at least *least* each way."""
+    x0, y0, x1, y1 = room
+    found = ((x0, y0, x1, min(y1, hole[1])), (x0, max(y0, hole[3]), x1, y1),
+             (x0, y0, min(x1, hole[0]), y1), (max(x0, hole[2]), y0, x1, y1))
+    return [b for b in found if b[2] - b[0] >= least and b[3] - b[1] >= least]
+
+
+def draw(project, data, size, dpi=DPI, bleed=0.0, hole=None):
     """The translite as an RGB picture, with *bleed* mm past each side of the glass, and what there is to say of it as
-    a :class:`Drawn`."""
+    a :class:`Drawn`.  The title and the logo keep clear of the :class:`Opening` *hole*; the picture runs across it."""
     from PIL import Image
     pic, logo, title, k = data["picture"], data["logo"], data["title"], dpi / PRINT_MM
     box = tuple(v + 2 * bleed for v in size)
@@ -354,36 +395,58 @@ def draw(project, data, size, dpi=DPI, bleed=0.0):
     edge = (bleed + SAFE) * k
     room = tuple(max(1, int(v * k - 2 * SAFE * k)) for v in size)
 
+    bands = [(edge, edge, edge + room[0], edge + room[1])]
+    if hole:
+        top = size[1] - hole.bottom - hole.h
+        shut = tuple((bleed + v) * k for v in (hole.left - SAFE, top - SAFE, hole.left + hole.w + SAFE,
+                                               top + hole.h + SAFE))
+        bands = _bands(bands[0], shut, SAFE * k)
+    covered = not bands and bool(logo["file"] or title["text"])
+    spaces = [(int(b[2] - b[0]), int(b[3] - b[1])) for b in bands] or [room]
+
     def spot(what, at):
-        return tuple(round(edge + (room[i] - what[i]) * at["xy"[i]] / 100) for i in (0, 1))
+        """Where *what* goes: where it was put, or the nearest place clear of the opening."""
+        want = [edge + (room[i] - what[i]) * at["xy"[i]] / 100 for i in (0, 1)]
+        near = [[min(max(want[i], b[i]), b[i + 2] - what[i]) for i in (0, 1)]
+                for b, s in zip(bands, spaces) if what[0] <= s[0] and what[1] <= s[1]]
+        return tuple(round(v) for v in min(near, key=lambda p: math.dist(p, want), default=want))
     logo_dots = None
     mark = _open(project, logo["file"])
     if mark is not None:
         mark = mark.convert("RGBa")
-        scale = min(room[0] * logo["size"] / 100 / mark.width, room[1] / mark.height)
+        scale = min(room[0] * logo["size"] / 100 / mark.width,
+                    max(min(s[0] / mark.width, s[1] / mark.height) for s in spaces))
         logo_dots = dpi / scale
-        mark = mark.resize(tuple(max(1, round(v * scale)) for v in mark.size), Image.LANCZOS).convert("RGBA")
+        mark = mark.resize(tuple(max(1, int(v * scale + 1e-6)) for v in mark.size), Image.LANCZOS).convert("RGBA")
         im.paste(mark, spot(mark.size, logo), mark)
     elif logo["file"]:
         gone.append("logo")
     smaller, lost, font_gone = False, "", False
     if title["text"]:
-        fill, line, (smaller, lost, font_gone) = _title(title, room, size[1], k)
+        made = _title(title, room, size[1], k)
+        if not any(made[0].width <= s[0] and made[0].height <= s[1] for s in spaces):
+            made = max((_title(title, s, size[1], k) for s in spaces), key=lambda m: m[0].height)
+        fill, line, (smaller, lost, font_gone) = made
         at = spot(fill.size, title)
         im.paste(_rgb(title["edge"]), at, line)
         im.paste(_rgb(title["color"]), at, fill)
     need = tuple(int(-(-v / PRINT_MM * SHARP * pic["zoom"] / 100 // 1)) for v in box)
-    return im, Drawn(dots, logo_dots, need, smaller, lost, font_gone, gone)
+    return im, Drawn(dots, logo_dots, need, smaller, lost, font_gone, gone, covered)
 
 
-def preview(project, data, size, width=1100):
-    """The glass alone, small enough for the window, cropped as the PDF is."""
+def preview(project, data, size, width=1100, hole=None):
+    """The glass alone, small enough for the window, cropped as the PDF is, with the opening dark like a screen that is off."""
     from PIL import Image
     bleed = data["bleed"] if data["marks"] else 0.0
     dpi = min(width / size[0], width * 0.8 / size[1]) * PRINT_MM
-    im, said = draw(project, data, size, dpi, bleed)
+    im, said = draw(project, data, size, dpi, bleed, hole)
     b = round(bleed / PRINT_MM * dpi)
-    return (im.crop((b, b, im.width - b, im.height - b)) if b else im).convert("RGB"), said
+    im = (im.crop((b, b, im.width - b, im.height - b)) if b else im).convert("RGB")
+    if hole:
+        k = dpi / PRINT_MM
+        top = size[1] - hole.bottom - hole.h
+        im.paste(SCREEN, tuple(round(v * k) for v in (hole.left, top, hole.left + hole.w, top + hole.h)))
+    return im, said
 
 
 # ------------------------------------------------------------------ sharpening
@@ -414,14 +477,19 @@ def page_size(data, size):
     return size[0] + 2 * off, size[1] + 2 * off
 
 
-def to_pdf(project, data, size, title="Translite", dpi=DPI):
+def _far(mm):
+    return "%s in (%.1f mm)" % (("%.2f" % (mm / PRINT_MM)).rstrip("0").rstrip("."), mm)
+
+
+def to_pdf(project, data, size, title="Translite", dpi=DPI, hole=None):
     """The PDF's bytes.  With marks the page is the glass, its bleed and the cut marks around them; without, the page is
-    the glass and nothing else."""
+    the glass and nothing else.  Nothing is printed in the opening *hole*; with marks the picture goes past its edge by
+    the bleed too, and a thin magenta line is on the edge to cut along."""
     from . import pdf_sheet
     if data["picture"]["file"] and _open(project, data["picture"]["file"]) is None:
         raise TransliteError("The picture is no longer in the project. Pick it again.")
     bleed = data["bleed"] if data["marks"] else 0.0
-    im, _said = draw(project, data, size, dpi, bleed)
+    im, _said = draw(project, data, size, dpi, bleed, hole)
     out = io.BytesIO()
     im.save(out, "JPEG", quality=95, subsampling=0, dpi=(dpi, dpi))
     page, (pw, ph), (w, h) = pdf_sheet._Page(), page_size(data, size), size
@@ -431,6 +499,11 @@ def to_pdf(project, data, size, title="Translite", dpi=DPI):
                (h + 2 * bleed) * MM)
     page.trim = tuple(v * MM for v in (x, y, x + w, y + h))
     page.bleed = tuple(v * MM for v in (x - bleed, y - bleed, x + w + bleed, y + h + bleed))
+    if hole:
+        ox, oy, in_ = x + hole.left, y + hole.bottom, min(bleed, hole.w / 4, hole.h / 4)
+        page.rect((ox + in_) * MM, (oy + in_) * MM, (hole.w - 2 * in_) * MM, (hole.h - 2 * in_) * MM, 1)
+        if data["marks"]:
+            page.ops.append("1 0 1 RG 1 w %.4f %.4f %.4f %.4f re S" % tuple(v * MM for v in (ox, oy, hole.w, hole.h)))
     if data["marks"]:
         near, far = bleed + _GAP, bleed + _GAP + _MARK
         for ex in (x, x + w):
@@ -439,7 +512,11 @@ def to_pdf(project, data, size, title="Translite", dpi=DPI):
         for ey in (y, y + h):
             for a, b in ((x - near, x - far), (x + w + near, x + w + far)):
                 page.line(a * MM, ey * MM, b * MM, ey * MM)
-        page.text((x + 6) * MM, (y - far + 2) * MM, "Print at 100% (actual size). Cut along the marks to " + size_words(size)
+        if hole:
+            page.text((x + 6) * MM, (y - far + 1) * MM, "Cut out the opening for the screen along the magenta line: %s. "
+                      "It is %s from the left edge and %s from the bottom edge."
+                      % (size_words((hole.w, hole.h)), _far(hole.left), _far(hole.bottom)), 9)
+        page.text((x + 6) * MM, (y - far + (5 if hole else 2)) * MM, "Print at 100% (actual size). Cut along the marks to " + size_words(size)
                   + ".", 9)
     return pdf_sheet._document([page], 0, 0, title, exact=True)
 

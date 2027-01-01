@@ -855,6 +855,13 @@ if [ -e "$SD/speed" ] && [ -e "$B/s3speed.so" ] && [ "$DEVMODE" != kernel ]; the
     mkdir -p "$R/usr/lib/pad"; cp "$B/s3speed.so" "$R/usr/lib/pad/"
     PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3speed.so"
 fi
+# PAD-2735: a game starts a new thread for every tick of its 60 Hz timer, and on some screens for every picture, and
+# qemu loses 39 KB with each one that ends: 2.3 MB a second. Under qemu finished threads are used again (s3thr.so).
+# PAD_S3_THREADS=0 leaves them alone.
+if [ -e "$B/s3thr.so" ] && [ "$NATIVE" != 1 ] && [ "${PAD_S3_THREADS:-1}" != 0 ]; then
+    mkdir -p "$R/usr/lib/pad"; cp "$B/s3thr.so" "$R/usr/lib/pad/"
+    PRELOAD="${PRELOAD:+$PRELOAD:}/usr/lib/pad/s3thr.so"
+fi
 # the video decoder (s3vid.so): takes the game's HEVC/H.264 decoding to the
 # host when /run/s3vid is there (--bus), and leaves it alone when it is not
 if [ -e "$B/s3vid.so" ]; then

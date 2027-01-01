@@ -7,6 +7,7 @@ motion <artifacts> <views>    after_<view>-motion.gif of each view (comma list),
 measure                       the Timeline's line beside the mode's seconds over a whole run, with a Pause in it; what lit, and
                               where the line stood then; nothing moving after it
 switch                        every view in turn in the middle of one run, a ramp made on each
+held                          stepped to a block on each view: what is outlined, and the strip's words
 """
 import io
 import json
@@ -18,7 +19,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import look_pad2338 as L  # noqa: E402
+
+L = None                      # look_pad2338, which reads the run as it is loaded
 
 JS = "pinball_decryptor/webui/static/"
 VIEWS = {"timeline": "Timeline", "story": "Story", "graph": "Node graph", "cards": "Rule cards", "table": "Shot table", "playfield": "Playfield"}
@@ -54,8 +56,7 @@ def open_page(b, view, motion=True, old=None, size=(1500, 1000), full=False):
     if full:
         page.click("button:has-text('Full screen')")
     page.wait_for_timeout(600)
-    if view == "cards":                                      # the cards that run while the mode does
-        page.evaluate("document.querySelectorAll('.rc-card')[1].scrollIntoView({block: 'start'})")
+    page.mouse.move(3, 3)
     return page
 
 
@@ -92,7 +93,10 @@ def do_film(b):
     from PIL import Image
     out, view, go, secs = sys.argv[3], sys.argv[4], float(sys.argv[5]), float(sys.argv[6])
     page = open_page(b, view, size=(1300, 1000), full=True)
-    box = page.evaluate("(() => { const r = document.querySelector('[data-watch-root]').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()")
+    box = page.evaluate("""(() => { const top = document.querySelector('[data-watch-root]'), r = top.getBoundingClientRect();
+      const list = top.classList.contains('rv-scroll') ? top : top.querySelector('.rv-scroll');
+      const end = Math.max(...[...list.children].map((e) => e.getBoundingClientRect().bottom));
+      return [r.x, r.y, r.width, Math.min(r.height, end + 14 - r.y)]; })()""")
     clip = {"x": box[0], "y": box[1], "width": min(box[2], 1300 - box[0]), "height": min(box[3], 1000 - box[1])}
     print(view, "ready", round(go - time.time(), 1), "s early")
     while time.time() < go:
@@ -106,7 +110,9 @@ def do_film(b):
     w = 900
     pics = [q.resize((w, q.height * w // q.width), Image.LANCZOS) for q in pics]
     some = pics[::max(1, len(pics) // 12)][:12]              # one palette for all, out of frames across the run: the lights in it
-    both = Image.new("RGB", (w, some[0].height * len(some)))
+    both = Image.new("RGB", (w, some[0].height * len(some) + 300), "#46d160")
+    for i in range(10):                                      # and the green as it fades, or its few dots are lost in it
+        both.paste(tuple(int(a + (c - a) * i / 10) for a, c in zip((70, 209, 96), (38, 41, 46))), (0, both.height - 30 * (i + 1), w, both.height - 30 * i))
     for i, q in enumerate(some):
         both.paste(q, (0, q.height * i))
     pal = both.quantize(128)
@@ -196,7 +202,29 @@ def do_switch(b):
     print("errors", page.errors)
 
 
+def do_held(b):
+    """Stepped to a block on each view: what is outlined, and what the strip says of it."""
+    page = open_page(b, "timeline", size=(1400, 1000), full=True)
+    L.start_mode()
+    for v in VIEWS:
+        show(page, v)
+        page.click(".bk-watch button:has-text('Step')")
+        time.sleep(.3)
+        L.ramp(L.RIGHT)
+        w = L.until(lambda w: w.get("held"))
+        page.wait_for_timeout(500)
+        print(v, "|", w.get("held"), "|", page.inner_text(".bk-watch [role=status]"), "|", page.evaluate(
+            "[...document.querySelectorAll('[data-bk-held]')].map((e) => e.getAttribute('class') + ' ' + (e.dataset.watchRule || e.dataset.watchAt || e.dataset.bkPath))"))
+        if v in ("timeline", "graph"):
+            page.screenshot(path=os.path.join(sys.argv[1], "held_%s.png" % v))
+        page.click(".bk-watch button:has-text('Resume')")
+        L.until(lambda w: not w.get("paused"))
+    print("outlined after:", page.evaluate("document.querySelectorAll('[data-bk-held]').length"), "errors", page.errors)
+
+
 def main():
+    global L
+    import look_pad2338 as L
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b = p.chromium.launch(channel="msedge")

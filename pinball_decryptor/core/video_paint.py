@@ -50,13 +50,20 @@ def font(size, text=""):
     return best[1] if best else ImageFont.load_default(size)
 
 
-def write_mp4(out, size, fps, frames, wav="", crf=20, each=None, under=None):
+#: how wide write_mp4's small pictures are
+PREVIEW_WIDE = 480
+
+
+def write_mp4(out, size, fps, frames, wav="", crf=20, each=None, under=None,
+              preview=""):
     """Write *frames* (bytes-like rgb24 pictures of *size*) and the sound of *wav* to *out*.  *out* is only replaced by
     a finished video: a fault, or anything raised by *frames* or by *each* (called with the number of every picture
     before it goes in), leaves it as it was.  *frames* is closed at the end if it can be.
 
     *under* = (file, graph) puts the pictures onto another video, inside ffmpeg: *graph* makes [v] of [0:v], the
-    pictures, and [1:v], the video in *file*."""
+    pictures, and [1:v], the video in *file*. *preview* (with *under*): a folder that gets a small .jpg of every second of
+    the video as it is made, 000001.jpg on. Numbered and not one file written again and again: Windows refuses to replace
+    a file somebody is looking at, and that would end the video."""
     from .audio import _CREATE_FLAGS, find_ffmpeg
     fd, tmp = tempfile.mkstemp(prefix=".pad-video-", suffix=".mp4", dir=os.path.dirname(os.path.abspath(out)))
     os.close(fd)
@@ -67,8 +74,10 @@ def write_mp4(out, size, fps, frames, wav="", crf=20, each=None, under=None):
         cmd += ["-i", under[0]]
     if wav:
         cmd += ["-i", wav]
+    seen = bool(under and preview)
     if under:
-        cmd += ["-filter_complex", under[1], "-map", "[v]"]
+        cmd += ["-filter_complex", under[1] + (";[v]split[film][look];[look]fps=1,scale=%d:-2,format=yuvj420p[small]"
+                                               % PREVIEW_WIDE if seen else ""), "-map", "[film]" if seen else "[v]"]
     else:
         cmd += ["-map", "0:v", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"]
     if wav:
@@ -76,6 +85,8 @@ def write_mp4(out, size, fps, frames, wav="", crf=20, each=None, under=None):
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-profile:v", "high", "-pix_fmt", "yuv420p",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
             "-movflags", "+faststart", "-f", "mp4", tmp]
+    if seen:
+        cmd += ["-map", "[small]", "-q:v", "5", "-f", "image2", os.path.join(preview, "%06d.jpg")]
     try:
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                 creationflags=_CREATE_FLAGS)

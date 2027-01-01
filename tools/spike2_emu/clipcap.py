@@ -24,6 +24,9 @@ What it leaves in DIR, for core/game_clip.py, every time in seconds since the fi
     clip_lamps.bin    every tick: float32 time, then r g b alpha radius (u8, radius in 1/8) per lamp
     clip_lamps.json   {"base": [w, h], "lamps": [[x, y], ...], "names": [...], "art": file or null}
     clip.json         {"fps", "w", "h", "marks": [[time, game ms], ...], "from", "to", "ok", "why"}
+and while it works, for the app to show (PAD-2763), the newest picture of the game, EYE_FPS a second:
+    clip_live.png     on the way to the stretch, from padglhost (Spike 2 and Spike 3)
+    clip_live.jpg     in the stretch, and all the time from an X display
 """
 import glob
 import json
@@ -54,6 +57,9 @@ LOOK_S, LATE_BEFORE, LATE_INSIDE = 3.0, 0.25, 0.60
 #: were late: (pictures a second, over at least this many seconds). A scene being loaded is a lull of a few seconds only.
 SLOW_BEFORE, SLOW_INSIDE = (12.0, 6.0), (11.5, 20.0)
 BEHIND = 7
+#: the live picture the app shows while this works (PAD-2763): how many a second of real time, and how wide
+EYE_FPS, EYE_WIDE = 5, 480
+EYES = ("clip_live.png", "clip_live.jpg")
 #: sound further from its time than this is moved: a game that wrote nothing for a while, or a burst
 SOUND_SLIP_S = 0.12
 
@@ -93,6 +99,90 @@ class GameClock:
         return s["at"] + (mono - s["mono"]) * 1000.0 * speed
 
 
+def eye_output(out, per_second):
+    """ffmpeg's arguments for the live picture: one file, always a whole one, *per_second* of the input's own time.
+    Put before them: what turns the input the right way up."""
+    return ["-q:v", "5", "-f", "image2", "-update", "1", "-atomic_writing", "1", os.path.join(out, "clip_live.jpg")], \
+        "fps=%g,%%sscale=%d:-2:flags=area" % (per_second, EYE_WIDE)
+
+
+class RingEye:
+    """The live picture on the way to the stretch: the renderer's own small one, asked for again and again. In the
+    stretch RingScreen's encoder makes it. Nothing here may stop a video: no answer is no picture."""
+
+    def __init__(self, ring, out):
+        self.req, self.png = os.path.join(ring, "glthumb.req"), os.path.join(ring, "glthumb.png")
+        self.out, self.next = os.path.join(out, EYES[0]), 0.0
+        self.seen = self._stamp()           # one may be left of an earlier run
+
+    def _stamp(self):
+        try:
+            return os.stat(self.png).st_mtime_ns
+        except OSError:
+            return None
+
+    def tick(self):
+        now = time.monotonic()
+        if now < self.next:
+            return
+        self.next = now + 1.0 / EYE_FPS
+        try:
+            stamp = self._stamp()
+            if stamp not in (None, self.seen):
+                self.seen = stamp
+                shutil.copyfile(self.png, self.out + ".tmp")
+                os.replace(self.out + ".tmp", self.out)
+            if not os.path.exists(self.req):
+                with open(self.req, "w"):
+                    pass
+                os.chmod(self.req, 0o666)
+        except OSError:
+            pass
+
+    def recording(self):
+        """The stretch begins."""
+        try:
+            os.unlink(self.req)
+        except OSError:
+            pass
+
+    stop = recording
+
+
+class X11Eye:
+    """The live picture of an X display, by an encoder of its own from start to end: a second output on the one that
+    records would change what that says of its progress, which the picture's start is read from."""
+
+    def __init__(self, display, size, out, netns=None):
+        to, graph = eye_output(out, EYE_FPS)
+        cmd = ["ffmpeg", "-v", "quiet", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(EYE_FPS),
+               "-video_size", "%dx%d" % size, "-i", display, "-vf", graph % "", "-threads", "1"] + to
+        if netns:
+            cmd = ["nsenter", "-t", str(netns), "-n"] + cmd
+        self.cmd, self.enc, self.next = cmd, None, 0.0
+        self.tick()
+
+    def tick(self):
+        """Start it, and again every two seconds while the display is not there yet."""
+        now = time.monotonic()
+        if now < self.next or (self.enc is not None and self.enc.poll() is None):
+            return
+        self.next = now + 2.0
+        try:
+            self.enc = subprocess.Popen(self.cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+        except OSError:
+            self.enc = None
+
+    def recording(self):
+        """The stretch begins: nothing changes here."""
+
+    def stop(self):
+        if self.enc is not None and self.enc.poll() is None:
+            self.enc.kill()
+            self.enc.wait()
+
+
 class RingScreen:
     """The renderer's own picture, down a FIFO to the encoder."""
 
@@ -117,10 +207,12 @@ class RingScreen:
         if i is None:
             raise RuntimeError("the game's renderer did not start sending its picture")
         self.size = (i["w"], i["h"])
+        eye, graph = eye_output(os.path.dirname(self.out), EYE_FPS / self.speed)        # its time is the game's
         self.enc = subprocess.Popen(
             ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % self.size,
              "-r", str(CLIP_FPS), "-i", self.fifo, "-vf", "vflip,crop=trunc(iw/2)*2:trunc(ih/2)*2",
-             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", self.out],
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", self.out,
+             "-vf", graph % "vflip,"] + eye,
             stdin=subprocess.DEVNULL)
         i = self._info(10, lambda i: i["t0"] > 0)
         if i is None:
@@ -382,7 +474,7 @@ def main(argv):
     lo, hi = opt("--from", int), opt("--to", int)
     os.makedirs(out, exist_ok=True)
     clock = GameClock(opt("--state"))
-    for n in ("clip.json", "clip_screen.mkv", "clip_sound.wav", "clip_lamps.bin", "clip_lamps.json"):
+    for n in ("clip.json", "clip_screen.mkv", "clip_sound.wav", "clip_lamps.bin", "clip_lamps.json") + EYES:
         if os.path.exists(os.path.join(out, n)):
             os.unlink(os.path.join(out, n))
     speed, pace, ended = opt("--speed", float, 1.0), None, []
@@ -397,7 +489,14 @@ def main(argv):
 
     info = {"fps": CLIP_FPS, "from": lo, "to": hi, "ok": False, "why": ""}
 
+    if "--ring" in argv:
+        eye = RingEye(opt("--ring"), out)
+    else:
+        x11_size = tuple(int(n) for n in opt("--x11-size").split("x"))
+        eye = X11Eye(opt("--x11"), x11_size, out, opt("--netns"))
+
     def finish(why="", code=1):
+        eye.stop()
         info["why"], info["ok"], info["speed"] = why, not why, speed
         if pace:
             pace.film(False)
@@ -428,6 +527,7 @@ def main(argv):
     while True:
         if ended:
             return finish("stopped before the part to record")
+        eye.tick()
         s = clock.look()
         if s:
             if s.get("done") and clock.at(time.monotonic()) < lo - LEAD_MS and s.get("stopped"):
@@ -458,13 +558,13 @@ def main(argv):
         time.sleep(0.02)
 
     # -- the stretch
+    eye.recording()
     if hasattr(lamps, "relist"):            # a rig that only knows the lights its game has set so far (PAD-2376)
         layout = lamps.relist()
     if "--ring" in argv:
         screen = RingScreen(opt("--ring"), out, speed)
     else:
-        w, h = opt("--x11-size").split("x")
-        screen = X11Screen(opt("--x11"), (int(w), int(h)), out, opt("--netns"))
+        screen = X11Screen(opt("--x11"), x11_size, out, opt("--netns"))
     sound = PcmSound(opt("--pcm"), opt("--pcm-fmt", str, "48000 2")) if "--pcm" in argv else None
     if pace:
         pace.film(True)

@@ -4,10 +4,16 @@ The card's own replay runs once more, hidden, and keeps the picture, the sound a
 (tools/spike2_emu/clipcap.py); :mod:`..core.game_clip` then draws them into the video. Shared by the Stern, Jersey Jack
 and Spooky cards; each says how its replay is started (``_clip_begin``) and stopped (``_clip_halt``).
 
-State: ``mreplay.clip`` of the card's namespace, one dict.
+State: ``mreplay.clip`` of the card's namespace, one dict. What the card's picture and the line under it show (PAD-2763):
+``tl`` the game's balls and big scores (game_clip.film_line), ``part`` the chosen stretch, ``at_ms`` and ``speed`` where
+the replay or the drawing is in the game and how fast it goes, ``take`` a number that changes when it starts over,
+``rec`` whether it is inside the stretch, ``pic`` the newest picture, ``stopping``, ``ver`` the finished file's age.
+Times are ms into the game.
 """
+import collections
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -50,7 +56,12 @@ class ClipMixin:
         """How long the rig takes to start, s, and to film and draw one second of *g*, for the time estimate."""
         return self._CLIP_BOOT, 1.3
 
+    #: nothing being made: what the picture and the line show of a run
+    _CLIP_IDLE = dict(part=None, at_ms=None, speed=0.0, rec=False, pic="", stopping=False, again=False)
+
     def _clip_init(self):
+        self._clip_lag = collections.deque(maxlen=40)
+        self._clip_was = (0.0, 0.0)         # the last place shown, ms, and the rig's clock then
         self._clip_cut = self._clip_game = None
         self._clip_cancel = threading.Event()
         self._mr["clip"] = None
@@ -62,7 +73,15 @@ class ClipMixin:
                      secs=int(c.seconds)) for c in self._clip_cuts.values()]
         boot, pace = self._clip_pace(g)
         self._mr["clip"] = dict(cuts=rows, length=int((g.end_ms - g.start_ms) // 1000), lead=self._CLIP_LEAD,
-                                boot=boot, pace=pace, state="", line="", frac=None, path="", warn="")
+                                boot=boot, pace=pace, state="", line="", frac=None, path="", warn="",
+                                tl=GC.film_line(g), take=0, ver=0, **self._CLIP_IDLE)
+        logs = self._mr_logs
+
+        def scores():
+            # a machine's flight record says every change of the score: seconds to read, so the card does not wait
+            tl = GC.film_line(g, GC.recorded_board(logs.path, g))
+            self._post(lambda: self._clip_set(tl=tl) if self._mr_logs is logs and self._mr_game() == g else None)
+        threading.Thread(target=scores, daemon=True, name="pad-game-clip-scores").start()
 
     def _clip_set(self, **kw):
         if self._mr.get("clip") is not None:
@@ -94,7 +113,7 @@ class ClipMixin:
             if cut.seconds > GC.LONGEST:
                 raise GC.ClipError("A video can be up to an hour long. Pick a shorter part.")
         except GC.ClipError as e:
-            self._clip_set(state="failed", line=str(e), warn="", frac=None)
+            self._clip_set(state="failed", line=str(e), warn="", frac=None, **self._CLIP_IDLE)
             return False
         path = self.window.ask_save("game_clip", "Save the video", initialfile=file_name(self._clip_name(g), cut),
                                     filetypes=[("MP4 video", "*.mp4")], defaultextension=".mp4")
@@ -102,9 +121,14 @@ class ClipMixin:
             return False
         self._clip_cut, self._clip_game, self._clip_path = cut, g, os.path.normpath(path)
         self._clip_cancel.clear()
-        self._clip_set(state="replay", line="Starting the replay…", frac=None, warn="", path="")
+        self._clip_lag.clear()
+        self._clip_was = (0.0, 0.0)
+        self._clip_set(**dict(self._CLIP_IDLE, state="replay", line="Starting the replay…", frac=None, warn="", path="",
+                              part=[cut.start_ms - g.start_ms, cut.end_ms - g.start_ms],
+                              take=self._mr["clip"]["take"] + 1))
         if not self._clip_begin(cut):
-            self._clip_set(state="failed", line=self._mr["why"] or "The replay could not start.")
+            self._clip_set(state="failed", line=self._mr["why"] or "The replay could not start.",
+                           **self._CLIP_IDLE)
             self._clip_cut = None
             return False
         return True
@@ -114,49 +138,110 @@ class ClipMixin:
         c = self._clip_cut
         return "%d:%d" % (c.start_ms, c.end_ms) if c else ""
 
-    def _clip_at(self, at_s):
-        """The replay is *at_s* seconds into the game."""
+    def _clip_at(self, at_ms, st):
+        """The replay was *at_ms* into the game when its feeder wrote the state *st*."""
         cut, g = self._clip_cut, self._clip_game
-        if cut is None or (self._mr["clip"] or {}).get("state") != "replay":
+        if cut is None or (self._mr["clip"] or {}).get("state") != "replay" or self._clip_cancel.is_set():
             return
-        a = (cut.start_ms - g.start_ms) / 1000.0
-        if at_s < a:
-            self._clip_set(line="Playing up to %s, where the video starts…" % clock(a), frac=None)
+        mono, speed = st.get("mono") or 0.0, 0.0 if st.get("paused") else float(st.get("speed") or 1.0)
+        if mono and mono < self._clip_was[1]:
+            return                                  # the state file of the run given up, still there (_clip_again)
+        if mono:
+            # the rig's clock is not this one's, but the quickest look in a while had next to no wait in it: what a look
+            # took beyond that is how old it is. A feeder that is done writes no more, and the game goes on.
+            old = time.monotonic() - mono
+            self._clip_lag.append(old)
+            age = old - min(self._clip_lag)
+            at_ms += (age if st.get("done") else min(2.0, age)) * 1000 * speed
+        a, b = cut.start_ms - g.start_ms, cut.end_ms - g.start_ms
+        at_ms = int(max(0, min(b, at_ms)))
+        self._clip_was = (at_ms, mono)
+        kw = dict(at_ms=at_ms, speed=speed, rec=at_ms >= a, pic=self._clip_pic(self._mr_paths["out"]))
+        if at_ms < a:
+            self._clip_set(line="Playing up to %s, where the video starts…" % clock(a / 1000.0), frac=None, **kw)
         else:
-            self._clip_set(line="Recording: %s of %s" % (clock(min(cut.seconds, at_s - a)), clock(cut.seconds)),
-                           frac=min(1.0, (at_s - a) / max(1.0, cut.seconds)))
+            self._clip_set(line="Recording: %s of %s" % (clock((at_ms - a) / 1000.0), clock(cut.seconds)),
+                           frac=min(1.0, (at_ms - a) / 1000.0 / max(1.0, cut.seconds)), **kw)
+
+    @staticmethod
+    def _clip_pic(folder):
+        """The newest picture the recorder left in *folder* (clipcap.py EYES), or ""."""
+        best = (0, "")
+        for n in ("clip_live.png", "clip_live.jpg"):
+            p = os.path.join(folder, n)
+            try:
+                best = max(best, (os.stat(p).st_mtime_ns, p))
+            except OSError:
+                pass
+        return best[1]
+
+    def _clip_again(self):
+        """The rig fell behind and plays the whole game once more, at normal speed (PAD-2709)."""
+        clip = self._mr.get("clip") or {}
+        if self._clip_cut is None or clip.get("state") != "replay" or self._clip_cancel.is_set():
+            return
+        self._clip_lag.clear()
+        self._clip_was = (0.0, self._clip_was[1] + 0.001)
+        for n in ("clip_live.png", "clip_live.jpg"):            # the first try's
+            try:
+                os.unlink(os.path.join(self._mr_paths["out"], n))
+            except OSError:
+                pass
+        self._clip_set(at_ms=None, speed=0.0, rec=False, pic="", again=True, frac=None, take=clip["take"] + 1,
+                       line="Starting the replay…")
 
     def _clip_replayed(self, ok, folder, why=""):
         """The replay is over: draw the video from what it kept in *folder*."""
         cut, g, path = self._clip_cut, self._clip_game, self._clip_path
         self._clip_cut = None
         if self._clip_cancel.is_set():
-            self._clip_set(state="", line="Stopped. No video was saved.", frac=None)
+            self._clip_set(state="", line="Stopped. No video was saved.", frac=None, **self._CLIP_IDLE)
             return
         if not ok:
-            self._clip_set(state="failed", line=why, frac=None)
+            self._clip_set(state="failed", line=why, frac=None, **self._CLIP_IDLE)
             return
-        self._clip_set(state="draw", line="Making the video…", frac=0.0)
-        said = [0.0]
+        clip, a = self._mr["clip"], cut.start_ms - g.start_ms
+        self._clip_set(state="draw", line="Making the video…", frac=0.0, at_ms=a, speed=0.0, rec=False, again=False,
+                       take=clip["take"] + 1, pic=self._clip_pic(folder) or clip["pic"])
+        looks = os.path.join(folder, "drawn")
+        said = [0.0, 0.0]
 
         def progress(frac):
             now = time.monotonic()
             if now - said[0] >= 0.4:
-                said[0] = now
-                self._post(lambda: self._clip_set(frac=frac))
+                speed = (frac - said[1]) * cut.seconds / (now - said[0]) if said[0] else 0.0
+                said[:] = now, frac
+                kw = dict(frac=frac, at_ms=int(a + frac * cut.seconds * 1000), speed=round(max(0.0, speed), 2))
+                pic = self._clip_drawn(looks)
+                self._post(lambda: None if self._clip_cancel.is_set() else
+                           self._clip_set(**dict(kw, pic=pic or self._mr["clip"]["pic"])))
 
         def work():
             try:
-                made = GC.compose(folder, g, path, self._clip_name(g), cancel=self._clip_cancel.is_set, progress=progress)
+                os.makedirs(looks, exist_ok=True)
+                made = GC.compose(folder, g, path, self._clip_name(g), cancel=self._clip_cancel.is_set,
+                                  progress=progress, preview=looks)
                 warn = self._clip_warn(GC.parted(folder, g, cut), made)
                 done = dict(state="done", line="Saved %s (%s)." % (os.path.basename(path), clock(made["seconds"])),
-                            path=path, warn=warn)
+                            path=path, warn=warn, ver=os.stat(path).st_mtime_ns // 1000000)
             except GC.Cancelled:
                 done = dict(state="", line="Stopped. No video was saved.")
             except (GC.ClipError, OSError, ValueError) as e:
                 done = dict(state="failed", line="The video could not be made: %s" % e)
-            self._post(lambda: self._clip_set(frac=None, **done))
+            shutil.rmtree(looks, ignore_errors=True)
+            self._post(lambda: self._clip_set(**dict(self._CLIP_IDLE, frac=None, **done)))
         threading.Thread(target=work, daemon=True, name="pad-game-clip").start()
+
+    @staticmethod
+    def _clip_drawn(folder):
+        """The newest whole picture of the video being drawn: the last one may still be on its way. Older ones go."""
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".jpg"))
+        for n in names[:-6]:
+            try:
+                os.unlink(os.path.join(folder, n))
+            except OSError:                         # the page is still reading it
+                pass
+        return os.path.join(folder, names[-2]) if len(names) > 1 else ""
 
     @staticmethod
     def _clip_warn(parted, made):
@@ -173,8 +258,8 @@ class ClipMixin:
         if not self._clip_busy():
             return False
         self._clip_cancel.set()
+        self._clip_set(line="Stopping…", frac=None, stopping=True, rec=False, speed=0.0)
         if self._mr["clip"]["state"] == "replay":
-            self._clip_set(line="Stopping…", frac=None)
             self._clip_halt()
         return True
 

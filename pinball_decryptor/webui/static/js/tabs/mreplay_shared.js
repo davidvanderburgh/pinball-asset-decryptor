@@ -1,7 +1,8 @@
 // Pieces the Replay a machine game cards share: the Stern Emulate tab's
 // (PAD-1786, emulate.js) and the Jersey Jack one's (PAD-1805, emulate_jjp.js).
 
-import { html, useEffect, useRef, useState, cx, call, Button, Field, Note, Progress, Select } from "../core/ui.js";
+import { html, useEffect, useRef, useState, cx, call, Button, Field, Note, Select } from "../core/ui.js";
+import { Film, FilmSteps, FilmTrack } from "./mreplay_film.js";
 
 export function clock(sec) {
   const s = Math.max(0, Math.round(sec || 0));
@@ -66,7 +67,10 @@ export function ClipPart({ c, ns, ready, busy }) {
           onClick=${() => call(`${ns}.mreplay_clip`, key, from, to)}>Save a video…<//>`}
       ${good && !working ? html`<span class="small muted">Takes about ${mins} minute${mins === 1 ? "" : "s"}.</span>` : null}
     </div>
-    ${working ? html`<${Progress} busy=${c.frac == null} pct=${(c.frac || 0) * 100} />` : null}
+    <${Film} c=${c} />
+    <${FilmTrack} c=${c} part=${good ? [a * 1000, b * 1000] : null} />
+    ${working ? html`<${FilmSteps} c=${c} />` : null}
+    ${working && c.again ? html`<${Note}>This computer could not keep up, so the game is being filmed again at normal speed.<//>` : null}
     ${c.line ? html`<${Note} kind=${c.state === "failed" ? "warn" : c.state === "done" ? "ok" : ""}>${c.line}<//>` : null}
     ${c.state === "done" && c.warn ? html`<${Note} kind="warn">${c.warn}<//>` : null}
     ${c.state === "done" ? html`<div class="row">

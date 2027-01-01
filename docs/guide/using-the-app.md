@@ -670,6 +670,8 @@ The **Convert** column says it before you build:
   plays either.
 - **A re-encode** is made at the bitrate of the clip it replaces, and the
   log says which property forced it.
+- **A long VP9, VP8 or Theora clip** is converted in pieces on every core of
+  the processor, so it is ready sooner.
 - **Best quality** gives each re-encoded clip the bits its
   picture needs instead. Build for a bigger SD card if they don't fit.
 - **Use graphics card** converts replacement clips on an NVIDIA graphics card,

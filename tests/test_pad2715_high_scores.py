@@ -11,7 +11,7 @@ import zlib
 
 import pytest
 
-from pinball_decryptor.core import machine_backups, machine_care, machine_scores as H
+from pinball_decryptor.core import machine_backups, machine_care, machine_scores as H, machine_screen
 from pinball_decryptor.plugins.stern import machine_scores as M, machine_settings, score_store as S
 
 LADDER = ["GRAND CHAMPION", "HIGH SCORE #1", "HIGH SCORE #2", "HIGH SCORE #3"]
@@ -213,7 +213,7 @@ class Machine:
 @pytest.fixture
 def machine(monkeypatch):
     m = Machine()
-    monkeypatch.setattr(M, "_raw", lambda machine, command, timeout, **kw: machine.tar())
+    monkeypatch.setattr(machine_screen, "_bytes_of", lambda machine, command, timeout, **kw: machine.tar())
     monkeypatch.setattr(M, "board", lambda machine, title, say=None: said())
     monkeypatch.setattr(machine_care, "kind", lambda machine: "stern")
     monkeypatch.setattr(machine_care, "game_on", lambda machine: "godzilla_le")

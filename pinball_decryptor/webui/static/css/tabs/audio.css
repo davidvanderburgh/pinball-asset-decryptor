@@ -140,8 +140,47 @@ html.bp-760 .aud-kv { grid-template-columns: minmax(0, 1fr); }
 /* Simon (2026-11-21): the Origin column - Custom in the accent colour, as the Images tab's */
 .aud-org-custom { color: var(--accent); }
 /* PAD-1916: the Auto loudness balancing window */
+.modal.aud-bal { --top: max(0px, 50vh - 449px); align-self: flex-start; margin-top: var(--top); max-height: calc(100vh - 48px - var(--top)); }   /* it grows at its foot: the bars stay where they are */
 .aud-bal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; }
 .aud-bal-ideal { min-height: 32px; gap: 8px; padding: 0 10px; align-items: center; }
+/* PAD-2759: its files as bars (core/loudbars.js). --h: how high a bar stands; --wait: its turn when they level */
+.lb { display: flex; flex-direction: column; gap: 6px; }
+.lb-box { display: flex; gap: 6px; padding: 14px 8px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.lb-scale { position: relative; flex: none; width: 24px; height: 160px; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lb-scale span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; }
+.lb-name { width: 66px; }
+.lb-name span { right: auto; left: 0; color: var(--ink); transition: bottom var(--dur-slow) var(--ease-out); }
+.lb-view { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; border-radius: 4px; }
+.lb-plot { position: relative; height: 160px; }
+.lb-grid { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
+.lb-row { position: absolute; inset: 0; display: flex; justify-content: center; border-bottom: 1px solid var(--line-2); }
+.lb-col { position: relative; flex: 1 1 0; min-width: 0; max-width: 48px; border-radius: 3px 3px 0 0; }
+.lb-col.at { background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.lb-col b { position: absolute; bottom: 0; left: 50%; translate: -50% 0; width: min(24px, 100% - var(--gap)); height: var(--h); min-height: 3px;
+  box-sizing: border-box; border-radius: 4px 4px 0 0; background: var(--ink-3);
+  transition: height var(--dur-slow) var(--ease-out), background-color var(--dur-slow); animation: lb-rise var(--dur-slow) var(--ease-out); }
+@keyframes lb-rise { from { height: 0; } }
+.lb-plot.leveling .lb-col b { transition: height 900ms var(--ease-out) var(--wait), background-color var(--dur-slow) var(--wait); }
+.lb-col.at b { filter: brightness(1.2); }
+.lb-col.none b { opacity: .5; }
+.lb-col.kept b, .lb-key.kept { background: color-mix(in srgb, var(--ink-3) 30%, transparent); box-shadow: inset 0 0 0 1px var(--ink-3); }
+.lb-col.short b, .lb-key.short { background: var(--err); }
+.lb-col.ideal b, .lb-key.ideal { background: var(--info); }
+/* from a bar that stopped short to the line it was going to */
+.lb-gap { position: absolute; left: 50%; translate: -50% 0; border-left: 2px dashed var(--err); animation: lb-show var(--dur-slow) var(--ease-out) 1000ms backwards; }
+.lb-gap.over { border-color: var(--panel); }
+@keyframes lb-show { from { opacity: 0; } }
+.lb-mark { position: absolute; left: 50%; bottom: calc(var(--h) + 6px); width: 9px; height: 9px; translate: -50% 0; rotate: 45deg; border-radius: 2px;
+  background: var(--info); animation: lb-show var(--dur-slow) var(--ease-out); }
+.lb-line { position: absolute; left: 0; right: 0; height: 2px; margin-bottom: -1px; background: var(--info); box-shadow: 0 0 0 1px var(--panel); pointer-events: none;
+  transform-origin: 0 50%; transition: bottom var(--dur-slow) var(--ease-out); animation: lb-draw var(--dur-slow) var(--ease-out); }
+@keyframes lb-draw { from { transform: scaleX(0); } }
+.lb-read { min-height: 38px; line-height: 19px; }
+.lb-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; min-height: 18px; }
+.lb-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lb-key { width: 10px; height: 10px; border-radius: 2px; background: var(--ink-3); }
+.lb-key.ideal { rotate: 45deg; width: 9px; height: 9px; }
+.lb-key.none { height: 3px; opacity: .5; }
 /* PAD-2286: the Split vocals and music window */
 .aud-split-p { margin: 0; line-height: 1.5; }
 .aud-split-pct { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }

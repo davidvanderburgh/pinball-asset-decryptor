@@ -296,6 +296,8 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_undo" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_captions" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_score_feed" \
+    --hidden-import "pinball_decryptor.plugins.stern.whitestar_feed_patch" \
+    --hidden-import "pinball_decryptor.plugins.stern.whitestar_score_feed" \
     --hidden-import "pinball_decryptor.plugins.stern.spike1_early" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_card_size" \
     --hidden-import "pinball_decryptor.plugins.stern.sidx" \

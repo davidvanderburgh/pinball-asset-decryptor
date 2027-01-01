@@ -4354,9 +4354,11 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                         "missing": not os.path.isfile(f)})
         return out
 
-    def _bal_measure(self, jobs, what):
+    def _bal_measure(self, jobs, what, run=None):
         """Measure *jobs* (a worker: four ffmpeg runs at a time, the page told how far it is)
-        and give each its stock and file measurements and its in-game estimate."""
+        and give each its stock and file measurements and its in-game estimate. With *run* (the
+        page's own number for this go) each file's bar is published as soon as it is known
+        (``balance_bars``: the files, then ``balance_bar``), ahead of what the run ends with."""
         from concurrent.futures import ThreadPoolExecutor
         from ...core import audio_balance as AB
         how, project = self._bal_how()
@@ -4368,25 +4370,59 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                 work[(j["chain"], j["file"])] = None
         keys = list(work)
         done = [0]
-
-        def _one(k):
-            got = AB.measure(k[1], k[0])
-            done[0] += 1
-            if done[0] % 4 == 0 or done[0] == len(keys):
-                msg = "%s: measured %d of %d files..." % (what, done[0], len(keys))
-                self._post(lambda: self.set(bal_busy=msg))
-            return got
-        with ThreadPoolExecutor(max_workers=4) as ex:
-            for k, got in zip(keys, ex.map(_one, keys)):
-                work[k] = got
+        waits, of = {}, {k: [] for k in keys}           # a job's measurements still to come; a measurement's jobs
         for j in jobs:
+            need = ({("", j["stock_path"])} if j["stock_path"] else set()) | (
+                set() if j["missing"] else {(j["chain"], j["file"])})
+            waits[j["key"]] = len(need)
+            for k in need:
+                of[k].append(j)
+        lock = threading.Lock()
+        ready, sent = [], [0.0]
+
+        def _ready(j):
             j["stock"] = work.get(("", j["stock_path"])) if j["stock_path"] else None
             j["rep"] = None if j["missing"] else work.get((j["chain"], j["file"]))
             j["est"] = AB.estimate(j["stock"], j["rep"], j["clip"], project, how)
+            ready.append(j)
+
+        def _send(last=False):
+            """The bars known since the last time, at most ten times a second."""
+            if run is None or not ready or not (last or time.monotonic() - sent[0] >= 0.1):
+                return
+            got = AB.bars(ready)
+            ready.clear()
+            sent[0] = time.monotonic()
+            self._post(lambda: self._publish("balance_bar", run=run, bars=got))
+
+        if run is not None:
+            files = [{"key": j["key"], "label": j["label"]} for j in jobs]
+            self._post(lambda: self._publish("balance_bars", run=run, files=files))
+
+        def _one(k):
+            got = AB.measure(k[1], k[0])
+            with lock:
+                work[k] = got
+                done[0] += 1
+                if done[0] % 4 == 0 or done[0] == len(keys):
+                    msg = "%s: measured %d of %d files..." % (what, done[0], len(keys))
+                    self._post(lambda: self.set(bal_busy=msg))
+                for j in of[k]:
+                    waits[j["key"]] -= 1
+                    if not waits[j["key"]]:
+                        _ready(j)
+                _send()
+        for j in jobs:
+            if not waits[j["key"]]:                     # nothing of it can be measured
+                _ready(j)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            list(ex.map(_one, keys))
+        _send(last=True)
         return jobs, project
 
-    def _bal_start(self, what, jobs, then):
-        """Run :meth:`_bal_measure` on *jobs* in a worker, then *then(jobs, project)* on the page's loop."""
+    def _bal_start(self, what, jobs, then, run=None, bars=False):
+        """Run :meth:`_bal_measure` on *jobs* in a worker, then *then(jobs, project)* on the page's loop.
+        *run*: the page's number for this go, in every event of it; *bars*: publish the files' bars too."""
         if getattr(self, "_bal_running", False):
             return False
         from ...core.audio import find_ffmpeg
@@ -4399,7 +4435,7 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
 
         def _work():
             try:
-                res = self._bal_measure(jobs, what)
+                res = self._bal_measure(jobs, what, run if bars else None)
             except Exception as e:                      # noqa: BLE001 - said on the page
                 res = e
 
@@ -4408,7 +4444,7 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                 self.set(bal_busy="")
                 if isinstance(res, Exception):
                     self.log("Audio balancing: %s" % res, "error")
-                    self._publish("balance_error", error=str(res))
+                    self._publish("balance_error", error=str(res), run=run)
                     return
                 then(*res)
             self._post(_done)
@@ -4448,7 +4484,15 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                 for rel, m, mode, f in self._bal_files(self._visible_rels, modes) if os.path.isfile(f)]
 
     @rpc
-    def balance_ideal(self, modes):
+    def balance_measure(self, modes, run=0):
+        """Manual: measure the ticked *modes*' listed files, so their bars are there to pick by."""
+        jobs = self._bal_jobs(self._visible_rels, self._bal_modes(modes))
+        if not jobs:
+            return False
+        return self._bal_start("Measuring the files", jobs, lambda jobs, project: None, run, True)
+
+    @rpc
+    def balance_ideal(self, modes, run=0):
         """Automatic: measure the ticked *modes*' listed files and pick the one to balance the
         rest to (published as ``balance_ideal``)."""
         from ...core import audio_balance as AB
@@ -4463,18 +4507,18 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
             best, why = AB.pick_ideal(jobs, project)
             if best is None:
                 self._publish("balance_error", error="None of these files can be measured cleanly, "
-                              "so PAD cannot pick one. Pick one by hand.")
+                              "so PAD cannot pick one. Pick one by hand.", run=run)
                 return
             self.log("Audio balancing: %s. %s" % (best["label"], why), "info")
             self._publish("balance_ideal", key=best["key"], label=best["label"], why=why,
-                          est=round(best["est"]["est"], 1))
-        return self._bal_start("Finding the ideal balancing point", jobs, _then)
+                          est=round(best["est"]["est"], 1), run=run)
+        return self._bal_start("Finding the ideal balancing point", jobs, _then, run, True)
 
     @rpc
-    def balance_apply(self, modes, key):
+    def balance_apply(self, modes, key, run=0):
         """Auto balance loudness: every file the ticked *modes* cover among the listed sounds gets
         the offset that makes it play as loud as the file *key* (published as ``balance_applied``,
-        with what Undo puts back)."""
+        with every file's bar before and after)."""
         from ...core import audio_balance as AB
         modes = self._bal_modes(modes)
         jobs = self._bal_jobs(self._visible_rels, modes)
@@ -4488,9 +4532,10 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
             ref = next(j for j in jobs if j["key"] == key)
             if (ref.get("est") or {}).get("est") is None:
                 self._publish("balance_error", error="PAD cannot measure %s, so it cannot balance to "
-                              "it." % ref["label"])
+                              "it." % ref["label"], run=run)
                 return
             changes, short = AB.plan(jobs, ref, project)
+            was, now = AB.bars(jobs), AB.bars(jobs, changes, short, project, how)
             by = {j["key"]: j for j in jobs}
             before = {}
             up = down = 0
@@ -4502,7 +4547,9 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                 self._bal_put(j["rel"], j["m"], db)
                 self.log("  %s: %s -> %s" % (j["label"], self._db_words(j["clip"]), self._db_words(db)),
                          "info")
-            skipped = [j for j in jobs if j is not ref and (j.get("est") or {}).get("est") is None]
+            skipped = [j for j in jobs if j is not ref and now[j["key"]]["state"] == "none"]
+            kept = [j for j in jobs if j is not ref and now[j["key"]]["state"] == "kept"]
+            moved = len(jobs) - 1 - len(skipped) - len(kept)
             if changes:
                 self._refresh_list()
                 self._level_sync()
@@ -4516,15 +4563,18 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                     self._u_publish()
             self._bal_undo = before
             text = "Balanced %d file(s) to %s: %d turned up, %d turned down, %d already there." % (
-                len(jobs) - 1 - len(skipped), ref["label"], up, down,
-                len(jobs) - 1 - len(skipped) - len(changes))
+                moved, ref["label"], up, down, moved - len(set(changes) | set(short)))
             if short:
                 text += " %d could not get all the way (the +/-12 dB limit)." % len(short)
+            if kept:
+                text += " %d kept their loudness, as their stock sounds are too quiet to match to." % len(kept)
             if skipped:
                 text += " %d could not be measured and kept their loudness." % len(skipped)
             self.log("Audio balancing: " + text, "success")
-            self._publish("balance_applied", text=text, changed=len(changes), undo=bool(before))
-        return self._bal_start("Balancing", jobs, _then)
+            self._publish("balance_applied", text=text, changed=len(changes), undo=bool(before), run=run,
+                          was=was, bars=now)
+        how, _project = self._bal_how()
+        return self._bal_start("Balancing", jobs, _then, run)
 
     @rpc
     def balance_undo(self):

@@ -224,6 +224,14 @@ def test_the_pin_is_the_one_on_the_machines_card():
     assert H.check_pin(Machine(), "0042", "Jaws") == H.NO_PIN % "Jaws"
 
 
+def test_what_a_spike_3_is_asked_needs_no_stat():
+    """Its system has none (AC/DC 0.87's card): PAD could never tell there that a game was over."""
+    from pinball_decryptor.core import machine_care, machine_scores
+    asked = machine_care.GAME_SEEN % "/dump/trace"
+    assert "stat " not in asked + machine_scores._ID
+    assert "date -r /dump/trace +%s " in asked and "$(date +%s)" in asked
+
+
 # ------------------------------------------------------------------------------------------------ in the app
 def _rules(w):
     return w.window.service("shellx").rules

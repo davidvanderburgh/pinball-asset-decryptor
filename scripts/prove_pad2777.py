@@ -65,7 +65,7 @@ def main(which, out, pw):
     webui_shot.REPO = REPO
     os.makedirs(out, exist_ok=True)
     for f in os.listdir(out):
-        if re.search(r"\.(inplay|go|png|pcm|fmt|job)$", f):
+        if re.search(r"\.(inplay|go|png|pcm|fmt|volume|job)$", f):
             os.remove(os.path.join(out, f))
     scratch = tempfile.mkdtemp(prefix="pad2777_")
     cfg = os.path.join(scratch, "cfg")
@@ -161,6 +161,9 @@ def main(which, out, pw):
             before = look()
             say("the game, in play", json.dumps(before))
             check(ident, before, now)
+            loud = os.path.join(out, ident + ".volume")
+            if os.path.exists(loud):
+                say("the sound chip:", open(loud, encoding="utf-8", errors="replace").read().strip())
             tap(other, "A game is being played on Basement machine")
             assert look()["values"] == before["values"], "changed in a game"
             trace("over")

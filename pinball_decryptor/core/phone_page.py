@@ -41,7 +41,7 @@ points a name at this computer is refused). A machine that asks for them (core/p
 names in the answer to its post. The key is in the link's ``#`` part, which a browser never sends, and
 comes back in a header, so it is in no address, log or history of a router.
 
-What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``watch()``,
+What it shows comes from a *hub* (webui/phone_host.py): ``key()``, ``state()``, ``press(name)``, ``power(id, on, sure)``, ``rules(id, set, sure, pin)``, ``watch()``,
 ``unwatch()``, ``frame(after, timeout)``, ``page_text()``, ``ticked()``, ``phone_on()``, ``alerts_on()``, ``league_on()``,
 ``league_state()``, ``league_text()``, ``live_on()``, ``live_state(machines)``, ``live_text()``,
 ``topper_state(machine)``, ``topper_clip(id)``, ``score_posted(address, doc)``, ``type_names(names)``,

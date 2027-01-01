@@ -1032,7 +1032,12 @@ ripped, cannot be read.
 
 On an 8-core desktop processor (Ryzen 7 9800X3D) with the movie on a hard disk, a 6 GB
 MP4 took 1 minute and a 75 GB 4K MKV 3 minutes 35 seconds. A slower computer takes
-longer. A few 4K movies have to be played through whole: one of 42 GB took 22 minutes.
+longer.
+
+A few 4K movies have to be played through whole, and the graphics card does that when it
+is faster than the processor. One of 42 GB took between 4 and 6 minutes from a hard disk and
+4 minutes 30 seconds from an SSD with an RTX 5090, and 19 minutes without the card. The log
+says which of the two played the movie.
 
 It all happens on your computer, and nothing is uploaded. It
 uses the same picture model as **Search by content**, which downloads once, and

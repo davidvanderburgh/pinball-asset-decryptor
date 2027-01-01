@@ -757,7 +757,9 @@ class JjpModesMixin(share("jjp", lambda: CM), own("jjp", lambda: CM), MyBlocksMi
                "game": SL.game_screen(folder, title, self.__dict__.get("_jjp_screen_label", "")),
                "menu": SL.game_menu(title, types, folder, defaults=defaults)}
         if self._jjp_file:
-            out["mode"] = SL.mode_screen(form, title, folder, scope="mode", defaults=defaults)
+            # parity: dispatch, the Wizard of Oz has no Mode timer: the runtime's own clock ends at 0
+            zero = (CM.load_port(label) or {}).get("engine") != "proc"
+            out["mode"] = SL.mode_screen(form, title, folder, scope="mode", defaults=defaults, zero=zero)
             if (form.get("progress") or "").strip():
                 out["progress"] = SL.progress_board(form, folder)
         return out

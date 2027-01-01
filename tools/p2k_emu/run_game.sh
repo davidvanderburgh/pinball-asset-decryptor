@@ -108,6 +108,19 @@ for _ in $(seq 1 50); do
     [ -n "$p" ] && { echo "$p" > "$P2K_RIG/game.pid"; break; }
     sleep 0.1
 done
+
+# ---- the Sound and video log (PAD-2754), for the app: what the game tells its sound board, read beside it
+. "$P2K_TOOLS/../ap_emu/playlog.sh"
+playlog_begin "$P2K_RIG"
+if [ -n "$PLAYLOG_ENV" ]; then
+    if [ -f "$BUILD/$GAME/28f800.rom" ]; then
+        # as root: nobody else may read another program's memory
+        P2K_MARK=$P2K_RIG setsid -f python3 "$P2K_TOOLS/playlog.py" "$P2K_RIG" "$BUILD/$GAME/28f800.rom" \
+            < /dev/null > "$P2K_RIG/playlog.log" 2>&1
+    else
+        playlog_off "$P2K_RIG" "This game plays without sound: its zip has no copy of the sound board's 28F800 chip."
+    fi
+fi
 fail() { echo "run_game.sh: $1:" >&2; tail -n 20 "$P2K_RIG/game.out" "$P2K_RIG/minder.log" >&2 2>/dev/null; exit 1; }
 p2k_game_alive || fail "the emulator did not start"
 

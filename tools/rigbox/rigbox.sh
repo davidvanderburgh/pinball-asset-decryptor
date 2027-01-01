@@ -136,7 +136,7 @@ box_up() { docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$NAME"; }
 BOX_CTL_DIR=/tmp/pad_ctl
 BOX_CTL=$BOX_CTL_DIR/audio_ctl.json
 for v in PAD_SLOT PAD_LABEL PAD_VISIBLE PAD_HIDDEN PAD_AUDIO PAD_AUDIO_ASKED \
-         PAD_TITLE PAD_GAMEKEYS PADMODES_PORT \
+         PAD_TITLE PAD_GAMEKEYS PADMODES_PORT PAD_PLAYLOG \
          BOF_KEYS BOF_PASS BOF_TITLE BOF_PADMODES_PORT \
          CGC_FRESH CGC_NO_MENU CGCPF_FRESH CGCPF_BOOT_S \
          PB_FRESH PBIO_FRESH PED_FRESH P2K_FRESH; do
@@ -150,7 +150,7 @@ box_exec() { exec docker exec -i -u 0 ${ENVS[@]+"${ENVS[@]}"} "$NAME" bash "$RIG
 # ---- the questions with no box to ask ---------------------------------------
 # Asked every two seconds by the tab, so answered before anything is built.
 case $SCRIPT in
-    roomwatch.sh)               # PAD-2616: with no box there is no game to follow
+    roomwatch.sh|playtail.sh|../ap_emu/playtail.sh)     # PAD-2616, PAD-2754: with no box there is no game to follow
         box_up || exit 0
         box_exec "$@" ;;
     status.sh)
@@ -223,7 +223,7 @@ stage() {
         cp -R "$t/$r" "$STAGE/tools"/ || return 1
     done
     cp "$t/rigboard.sh" "$t/blkwatch_core.py" "$t/modebot_core.py" "$t/battlebot_core.py" "$STAGE/tools"/ || return 1
-    for r in pfweb.py rig_room.sh room_follow.py pfpage gpupick.py copylock.sh codeselect ensurebuild.sh playfield.py; do
+    for r in pfweb.py rig_room.sh room_follow.py pfpage gpupick.py copylock.sh codeselect ensurebuild.sh playfield.py prebuilt.sh; do
         cp -R "$t/spike2_emu/$r" "$STAGE/tools/spike2_emu"/ || return 1
     done
     cp "$t/spike2_emu/docker/boxctl.py" "$t/spike2_emu/docker/binfmt.sh" \

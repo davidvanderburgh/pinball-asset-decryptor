@@ -382,7 +382,7 @@ def test_what_a_pinheck_game_plays_reaches_the_list(tmp_path):
 def test_the_launchers_stay_stock_without_the_log():
     """Every launcher empties the rig's list and hooks the game only through playlog.sh, which does nothing unasked."""
     for rig in ("ap_emu", "spooky_emu", "spooky_emu/proc", "bof_emu", "pb_emu", "pbio_emu", "dp_emu", "cgc_emu",
-                "cgcpf_emu", "pedretti_emu"):
+                "cgcpf_emu", "pedretti_emu", "p2k_emu"):
         text = _text("tools", *(rig.split("/") + ["run_game.sh"]))
         assert "playlog.sh" in text and "playlog_begin" in text and "PLAYLOG_ENV" in text, rig
     sh = _text("tools", "ap_emu", "playlog.sh")
@@ -735,3 +735,138 @@ def test_a_sam_game_that_cannot_be_listened_to_still_plays(tmp_path):
     was, said = open(at, "rb").read(), []
     assert sam_play._listen(at, said.append) is None
     assert said[0]["log"] == "off" and "can't be listed" in said[0]["why"] and open(at, "rb").read() == was
+
+
+# ---- Pinball 2000 -------------------------------------------------------------------------------------------------
+@pytest.fixture
+def p2k(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "p2k_emu"))
+    sys.modules.pop("playlog", None)
+    import playlog
+    yield playlog
+    sys.modules.pop("playlog", None)
+
+
+def _flash(*programs):
+    """A sound flash with these track programs, numbered from 0."""
+    b = bytearray(b"\xff" * 0x20000)
+    table = 0x10048
+    b[0x10040:0x10043] = table.to_bytes(3, "big")
+    b[0x10046:0x10048] = len(programs).to_bytes(2, "big")
+    at = table + 3 * len(programs)
+    for i, prog in enumerate(programs):
+        b[table + 3 * i:table + 3 * i + 3] = at.to_bytes(3, "big")
+        b[at:at + len(prog)] = prog
+        at += len(prog)
+    return bytes(b)
+
+
+def _step(wait, step, *args):
+    return wait.to_bytes(2, "big") + bytes((step,) + args)
+
+
+def _play(wait, address, times=1):
+    return _step(wait, 1, 0, *address.to_bytes(3, "big"), times)
+
+
+END = _step(0, 0)
+
+
+def _board(p2k, flash):
+    out = []
+    return p2k.Board(p2k.Tracks(flash), out.append), out
+
+
+def test_a_pinball_2000_track_says_each_recording_as_its_turn_comes(p2k):
+    board, out = _board(p2k, _flash(b"\x01\x01" + _play(0, 0x41BB0C) + _play(10, 0x800040) + END))
+    for w in (0x3A, 0, 0xAA, 0xACE1, 0x55AA, 0x609F, 0, 0xFF7F, 0x8100):      # the first words are the board's own
+        board.word(w, 1000)
+    board.tick(1000)
+    assert out == [{"k": "sound", "f": "u109_01bb0c", "ch": 2}]
+    board.tick(1000 + 10 * p2k.FRAME - 1)
+    assert len(out) == 1
+    board.tick(1000 + 10 * p2k.FRAME)
+    assert out[1]["f"] == "u110_000040"
+
+
+def test_pinball_2000_music_is_listed_once_and_stops_when_told(p2k):
+    song = b"\x01\x01" + _step(0, 14, 0) + _play(0, 0x400010) + _play(5, 0x400020) + _step(5, 15) + END
+    one = b"\x01\x01" + _step(0, 14, 0) + _play(0, 0x30000) + _step(5, 15) + END
+    board, out = _board(p2k, _flash(song, one))
+    board.word(0xACE1, 0)
+    for w in (0, 0xFF7F, 0x8000):
+        board.word(w, 0)
+    board.tick(50 * p2k.FRAME)
+    for w in (0, 0xFF7F, 0x8000):                       # asked for again while it plays
+        board.word(w, 50 * p2k.FRAME)
+    board.tick(99 * p2k.FRAME)
+    assert [(e["k"], e["f"], e.get("loop")) for e in out] == [("music", "u109_000010", None), ("music", "u109_000020", None)]
+    for w in (1, 0xFF7F, 0x8000):
+        board.word(w, 100 * p2k.FRAME)
+    board.tick(100 * p2k.FRAME)
+    assert out[-1] == {"k": "music", "f": "flash_030000", "ch": 0, "loop": 1}
+    for w in (0, 0xFF7F, 0x8000, 0x55AE, 0x0100):       # started, and stopped before its first turn
+        board.word(w, 200 * p2k.FRAME)
+    board.tick(300 * p2k.FRAME)
+    assert len(out) == 3
+
+
+def test_a_pinball_2000_track_can_wait_for_another(p2k):
+    ready = b"\x02\x01\x00\x01"
+    board, out = _board(p2k, _flash(ready, b"\x01\x01" + _play(0, 0x400030) + END, b"\x01\x00" + _step(0, 5, 1) + END))
+    for w in (0xACE1, 0, 0xFF7F, 0x8080):
+        board.word(w, 0)
+    board.tick(9999)
+    assert out == []
+    for w in (2, 0xFF7F, 0x8000):
+        board.word(w, 9999)
+    board.tick(9999)
+    board.tick(9999)
+    assert [(e["f"], e["ch"]) for e in out] == [("u109_000030", 1)]
+
+
+def test_the_pinball_2000_ring_is_followed_round_and_over_a_reset(p2k):
+    mem = bytearray(4 + 2 * p2k.RING + p2k.STATE.size + 64)
+
+    def put(words, end, came, played=0):
+        for i, w in enumerate(words):
+            at = 4 + 2 * ((end - len(words) + i) % p2k.RING)
+            mem[at:at + 2] = w.to_bytes(2, "little")
+        p2k.STATE.pack_into(mem, 4 + 2 * p2k.RING, end, 0, p2k.RATE, played, came)
+    ring = p2k.Ring.__new__(p2k.Ring)
+    ring.pid, ring.at, ring.came, ring.end = "1", None, 0, 0
+    ring.read = lambda at, size: bytes(mem[at:at + size])
+    ring.places = lambda: [(0, len(mem))]
+    assert not ring.find()
+    put([0x0E, 0xACE1, 5], 3, 3, 77)
+    assert ring.find() and ring.at == 4
+    assert ring.words() == ([0x0E, 0xACE1, 5], 77, False)
+    assert ring.words() == ([], 77, False)
+    put([6, 7], 5, 5)
+    assert ring.words()[0] == [6, 7]
+    put([0xACE1, 9], 2, 7)                              # the board was reset: the ring starts over
+    assert ring.words() == ([0xACE1, 9], 0, True)
+    ring.came, ring.end = 65535, 65535
+    put([1, 2, 3], 2, 65538)                            # round the end
+    assert ring.words()[0] == [1, 2, 3] and not ring.words()[2]
+
+
+def test_the_pinball_2000_listener_is_for_the_emulator_the_rig_fetches():
+    """Where its counters are is this release's: a newer one is checked, then named here."""
+    assert "0.20261111.64" in _text("tools", "p2k_emu", "encore.py")
+    assert "0.20261111.64" in _text("tools", "p2k_emu", "playlog.py")
+    assert "playlog_off" in _text("tools", "p2k_emu", "run_game.sh")
+    assert r"p2k_emu/playlog\.py" in _text("tools", "p2k_emu", "p2kpath.sh")
+
+
+def test_every_maker_with_an_emulator_has_the_log():
+    from pinball_decryptor.webui import tabs
+    import importlib
+    import pkgutil
+    for m in pkgutil.iter_modules(tabs.__path__):
+        if m.name.startswith("emulate_"):
+            mod = importlib.import_module("pinball_decryptor.webui.tabs." + m.name)
+            for c in vars(mod).values():
+                if isinstance(c, type) and c.__module__ == mod.__name__ and hasattr(c, "PLAYLOG"):
+                    if c.__name__.endswith("Tab"):
+                        assert c.PLAYLOG, c.__name__

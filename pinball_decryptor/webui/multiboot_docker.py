@@ -239,6 +239,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/partition_image.py",  # these two
                   "pinball_decryptor/core/fat_fs.py",  # partition_image imports it
                   "pinball_decryptor/core/ext4_used.py",
+                  "pinball_decryptor/core/fast_deflate.py",    # PAD-2767: Spooky's formats.py packs with it
                   "pinball_decryptor/core/longpath.py",
                   "pinball_decryptor/core/pad_temp.py",
                   "pinball_decryptor/core/kept_bundle.py",     # PAD-2705: the one below keeps its pieces through it

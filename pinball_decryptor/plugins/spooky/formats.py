@@ -1,15 +1,15 @@
 """File-format detection + archive helpers for Spooky game files."""
 
+import functools
 import io
-import time
 import os
-import shutil
 import time
 import struct
 import tarfile
 import zipfile
 
 from ...core.checksums import NON_ASSET_DIRS
+from ...core import fast_deflate
 from ...core.extract_feed import NO_FEED
 from ...core.fat_fs import FatError, is_system_file
 from ...core.longpath import ext as _lp
@@ -400,40 +400,21 @@ def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None,
 
     total = len(all_files)
     names = {n.upper() for n in getattr(pad_modes[1], "names", ())} if pad_modes else set()
-    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
+    with fast_deflate.ZipWriter(out_path) as zf:           # on every core (PAD-2767)
         if pad_modes and pad_modes[2]:                     # a pinHeck card has no pad/ folder
             _add_pad_modes_zip(zf, pad_modes)
         for arc, src, fmode in extras or ():
             zi = zipfile.ZipInfo(arc, time.localtime()[:6])
-            zi.external_attr, zi.compress_type = (0o100000 | fmode) << 16, zipfile.ZIP_DEFLATED
-            if isinstance(src, bytes):
-                zf.writestr(zi, src)
-            else:
-                with open(src, "rb") as fh, zf.open(zi, "w") as out:
-                    shutil.copyfileobj(fh, out, 1 << 20)
+            zi.external_attr = (0o100000 | fmode) << 16
+            zf.add(zi, src)
         for i, (full, rel) in enumerate(all_files):
             arc = rel.replace("\\", "/")
-            if arc in replace:
-                zi = zipfile.ZipInfo.from_file(full, arc)
-                zi.compress_type = zipfile.ZIP_DEFLATED
-                zf.writestr(zi, replace[arc])
-                if progress_cb:
-                    progress_cb(i + 1, total, rel)
-                continue
-            if names and os.path.basename(rel).upper() in names:
+            src = replace.get(arc)
+            if src is None and names and os.path.basename(rel).upper() in names:
                 with open(full, "rb") as fh:
-                    data = fh.read()
-                new = pad_modes[1](arc, data)
-                if new != data:
-                    zi = zipfile.ZipInfo.from_file(full, arc)
-                    zi.compress_type = zipfile.ZIP_DEFLATED
-                    zf.writestr(zi, new)
-                    if progress_cb:
-                        progress_cb(i + 1, total, rel)
-                    continue
-            zf.write(full, rel)
-            if progress_cb:
-                progress_cb(i + 1, total, rel)
+                    src = bytes(pad_modes[1](arc, fh.read()))
+            zf.add(zipfile.ZipInfo.from_file(full, arc), full if src is None else src,
+                   functools.partial(progress_cb, i + 1, total, rel) if progress_cb else None)
 
 
 def _pinheck_card_files(all_files, pad_modes):
@@ -452,18 +433,13 @@ def _add_pad_modes_zip(zf, pad_modes):
     for d in (folder, folder + "/modes"):
         zi = zipfile.ZipInfo(d + "/", now)
         zi.external_attr = (0o40755 << 16) | 0x10
-        zf.writestr(zi, b"")
+        zf.add_folder(zi)
     entries = [(folder + "/" + rel, src, fmode) for rel, src, fmode in files]
     entries += list(pad_modes[3] if len(pad_modes) > 3 else ())
     for arc, src, fmode in entries:
-        if isinstance(src, bytes):
-            data = src
-        else:
-            with open(src, "rb") as fh:
-                data = fh.read()
         zi = zipfile.ZipInfo(arc, now)
-        zi.external_attr, zi.compress_type = (0o100000 | fmode) << 16, zipfile.ZIP_DEFLATED
-        zf.writestr(zi, data)
+        zi.external_attr = (0o100000 | fmode) << 16
+        zf.add(zi, src)
 
 
 def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None,
@@ -482,8 +458,9 @@ def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None,
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
     all_files = _without_extras(_swap(all_files, swaps), extras)
     total = len(all_files) + len(all_dirs)
-    _create_tar_impl(out_path, "w:gz", all_files, all_dirs, total, progress_cb, pad_modes,
-                     _less_extras(replace, extras), extras)
+    with fast_deflate.GzipWriter(out_path) as gz:          # on every core (PAD-2767)
+        _create_tar_impl(gz, all_files, all_dirs, total, progress_cb, pad_modes,
+                         _less_extras(replace, extras), extras)
 
 
 def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None, replace=None,
@@ -493,8 +470,9 @@ def create_tar(source_dir, out_path, progress_cb=None, pad_modes=None, replace=N
     all_files, all_dirs = _scan_for_modes(source_dir, pad_modes)
     all_files = _without_extras(_swap(all_files, swaps), extras)
     total = len(all_files) + len(all_dirs)
-    _create_tar_impl(out_path, "w:", all_files, all_dirs, total, progress_cb, pad_modes,
-                     _less_extras(replace, extras), extras)
+    with open(out_path, "wb") as out:
+        _create_tar_impl(out, all_files, all_dirs, total, progress_cb, pad_modes,
+                         _less_extras(replace, extras), extras)
 
 
 def _swap(all_files, swaps):
@@ -582,11 +560,11 @@ def _less_extras(replace, extras):
     return replace
 
 
-def _create_tar_impl(out_path, mode, all_files, all_dirs, total, progress_cb, pad_modes=None,
+def _create_tar_impl(out, all_files, all_dirs, total, progress_cb, pad_modes=None,
                      replace=None, extras=None):
     count = 0
     replace = replace or {}
-    with tarfile.open(out_path, mode) as tf:
+    with tarfile.open(fileobj=out, mode="w:", copybufsize=1 << 20) as tf:
         if pad_modes:
             _add_pad_modes(tf, pad_modes)
         if extras:

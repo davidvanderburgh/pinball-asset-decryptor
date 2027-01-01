@@ -15,9 +15,10 @@ from . import score_feed as _SF
 from . import spike1_score_feed as _S1
 
 own, save, live_on, save_live = _SF.own, _SF.save, _SF.live_on, _SF.save_live
+initials_on, save_initials = _S1.initials_on, _S1.save_initials
 url_problem, wanted = _S1.url_problem, _S1.wanted
 LIVE_LABEL, OVERLAY_TIP, PLACEHOLDER = _S1.LIVE_LABEL, _S1.OVERLAY_TIP, _S1.PLACEHOLDER
-URL_TIP, RELAY_TIP = _S1.URL_TIP, _S1.RELAY_TIP
+INITIALS_LABEL, URL_TIP, RELAY_TIP = _S1.INITIALS_LABEL, _S1.URL_TIP, _S1.RELAY_TIP
 
 #: the Network tab shows the relay's button
 SERIAL = True
@@ -26,6 +27,9 @@ BAUD = 57600
 LIVE_TIP = ("Also sends a game's start and end, and the scores every 2 seconds as they change. The TV page and the "
             "topper screen then follow the game live. Off by default.")
 LIVE_NOTE = "Write puts it in the CPU chip's file."
+INITIALS_TIP = ("After each game the display asks every player for their initials, on the game's own high score page. "
+                "They are sent with the scores. A player who just entered them for a high score is not asked again. "
+                "The page closes by itself after about 45 seconds when nobody types.")
 TIP = ("After every game the machine sends the players' final scores to a server of your own on your network (a "
        "high-score board on a TV, a spreadsheet, a home automation hub...). This machine has no networking, so the "
        "scores leave by an unused pin of its driver board, J3 pin 11. A small board like an ESP32, or a computer, sits "
@@ -37,12 +41,9 @@ INSTALL_HELP = ("Writes a zip of the game's ROMs with your changes in it. The lo
                 "Burn those and swap them, each in the socket it came from.")
 NO_ROOM = "The score feed does not fit in this version of the game: its CPU chip has no free space left for it."
 PIN_USED = "The score feed cannot go in this game: it uses the pin the scores would leave by, J3 pin 11, for itself."
+NO_INITIALS = ("The score feed fits in this version of the game, but asking for initials does not. Untick \"" + INITIALS_LABEL +
+               "\" on the Network tab and write again.")
 NOT_KNOWN = "The score feed does not know this version of the game, so it cannot be put in."
-
-
-def initials_on(project):
-    """Whitestar sends no initials, whatever a project copied from another machine says."""
-    return False
 
 
 def _chip(path):
@@ -68,16 +69,24 @@ def names(name, chip, data):
     return " ".join((name[:40 - len(version)], version)).strip(), port[:16]
 
 
-def feed_chip(path, name, live):
+def feed_chip(path, name, live, initials=False):
     """``(the CPU chip's name in the zip, its new bytes)`` for the ROM zip *path* of the game *name*; ValueError with the
     sentence for the user when it cannot be done."""
     from . import whitestar_feed_patch as P
     got = _chip(path)
     if got is None:
         raise ValueError(NOT_KNOWN)
+    called = names(name, *got)
     try:
-        return got[0], P.put_in(got[1], *names(name, *got), live=live)[0]
-    except P.NoRoom:
+        return got[0], P.put_in(got[1], *called, live=live, initials=initials)[0]
+    except (P.NoInitials, P.NoRoom):
+        if initials:
+            try:
+                P.put_in(got[1], *called, live=live)
+            except P.NotFound:
+                pass
+            else:
+                raise ValueError(NO_INITIALS) from None
         raise ValueError(NO_ROOM) from None
     except P.PinUsed:
         raise ValueError(PIN_USED) from None
@@ -125,7 +134,7 @@ def for_write(project):
     """What Write gives the sound pipeline: ``(zip, game) -> (chip, bytes)``, or None with the feed off."""
     if not project or not wanted(project):
         return None
-    return lambda path, name: feed_chip(path, name, live_on(project))
+    return lambda path, name: feed_chip(path, name, live_on(project), initials_on(project))
 
 
 # ---- what the Network tab shows ---------------------------------------------------------------------------------------
@@ -138,9 +147,15 @@ _SAID = {"port": ("string", "the CPU chip's file name"),
 FIELDS = tuple((name,) + _SAID.get(name, (kind, says)) for name, kind, says in _S1.FIELDS)
 
 
+_LETTERS = "A player who typed nothing has the letter the page opens on, like \"A\""
+NAMES_FIELD = ("names", "array of strings", "each player's initials, player 1 first. " + _LETTERS)
+PLAYER_FIELDS = tuple(("initials", "string", "the letters the player entered. " + _LETTERS) if f[0] == "initials" else f
+                      for f in _S1.PLAYER_FIELDS)
+
+
 def contract(url="", initials=False):
     """The Network tab's API contract (:func:`.spike1_score_feed.contract`)."""
-    return _S1.contract(url, False, SAMPLE, FIELDS)
+    return _S1.contract(url, initials, SAMPLE, FIELDS, NAMES_FIELD, PLAYER_FIELDS)
 
 
 def save_relay(dest, url=""):

@@ -4,7 +4,7 @@
 ;
 ; build.py assembles it and writes feed.json; the app needs no assembler. Set from outside, per game:
 ;   ORG      where it goes          SCORES  player 1's score: 5 bytes of BCD, the other players' behind it
-;   RAM      40 bytes of its own    CUR     the player up (0: no game), the ball, the number of players
+;   RAM      41 bytes of its own    CUR     the player up (0: no game), the ball, the number of players
 ;   SHADOW   the game's own copy of what it last wrote to $200b
 ; The caller (a few bytes the app makes) has saved D, X, Y and U; interrupts are off all through it.
 PORT    equ     $200b
@@ -25,11 +25,19 @@ GAMES   equ     16      ; BCD
 N       equ     14
 UP      equ     15
 SC      equ     RAM+18      ; the scores as last sent, 20 bytes
+; with INITIALS 1 (whitestar_initials.asm asks the players for theirs, in a piece of its own):
+HOLD    equ     38      ; that piece is sending: start no line here
+SAID    equ     39      ; it has sent the final line
+ASKED   equ     40
 
         org     ORG
 body    ldu     #RAM
         ldx     TX,u
         lbne    sending
+        ifne    INITIALS
+        tst     HOLD,u
+        bne     out
+        endc
         ldx     TMR,u
         beq     a1
         leax    -1,x
@@ -51,9 +59,18 @@ a2      cmpb    ON,u
         clr     ON,u
         bsr     snap
         ldx     #s_over
+        ifne    INITIALS
+        tst     SAID,u
+        beq     begin
+        ldx     #s_end
+        endc
         bra     begin
 start   lda     #1
         sta     ON,u
+        ifne    INITIALS
+        clr     SAID,u
+        clr     ASKED,u
+        endc
         lda     >CUR+1
         sta     BALL,u
         lda     GAMES+1,u
@@ -292,7 +309,8 @@ s_over  fcb     $85,$86
         fcc     '],"insider":['
         fcb     $88
         fcc     ']}'
-        fcb     10,LIVE
+        fcb     10
+s_end   fcb     LIVE
         fcc     '"event":"game_end",'
         fcb     $86,$87,0
 nulls   fcc     'null,null,null,null'

@@ -61,8 +61,35 @@ Switch the machine off first.
 | other end of the 2 kOhm resistor | GND |
 | GND loop on the CPU/Sound board | GND of the ESP32, the ESP8266 or the Raspberry Pi (pin 6) |
 
-Before you connect the board, switch the machine on and measure between the GPIO end of the 1 kOhm resistor and GND. It
-must show about 3.3 V while no game is played.
+### The two resistors, step by step: ESP8266 example
+
+The pin gives 5 V and the ESP8266 takes 3.3 V. The two resistors in a row share the 5 V between them. The ESP8266 is
+connected at the joint between them, where 5 V x 2 / (1 + 2) = 3.3 V is left.
+
+    J3 pin 11 ----[ 1 kOhm ]----+---- D7 (GPIO 13) of the ESP8266
+                                |
+                            [ 2 kOhm ]
+                                |
+    GND loop -------------------+---- G (GND) of the ESP8266
+
+On a breadboard it takes three rows:
+
+1. **Row 1:** the wire from J3 pin 11, and one leg of the 1 kOhm resistor.
+2. **Row 2, the joint:** the other leg of the 1 kOhm resistor, one leg of the 2 kOhm resistor, and the wire to D7.
+3. **Row 3:** the other leg of the 2 kOhm resistor, the wire from the GND loop, and the wire to G of the ESP8266.
+
+- **Which resistor is which:** 1 kOhm is brown, black, red. 2 kOhm is red, black, red. With five bands, 1 kOhm is brown,
+  black, black, brown and 2 kOhm is red, black, black, brown. The last band is the tolerance. 1/4 W is enough.
+- **No 2 kOhm resistor?** Use two of 1 kOhm, one after the other.
+- **The direction does not matter.** A resistor works either way round.
+- **Do not swap the two.** D7 then gets only 1.7 V and no scores arrive.
+- **Do not leave out the 2 kOhm resistor or its GND wire.** D7 then gets the full 5 V, which can damage the ESP8266.
+
+An ESP32 is wired the same way, with GPIO 16 in place of D7. A Raspberry Pi uses GPIO 15 (pin 10).
+
+**Measure before you connect D7.** Leave the wire to D7 off, switch the machine on and measure between the joint and GND.
+It must show about 3.3 V while no game is played. At 5 V, the 2 kOhm resistor or its GND wire is missing. Switch the
+machine off, then connect D7.
 
 On a PC, J3 pin 11 goes to RX of the adapter and the GND loop to its GND. No resistors are needed.
 
@@ -140,8 +167,7 @@ and tries every 10 seconds until your server takes them. A game ended by holding
 With **Ask players for their initials** ticked in the app, a game sends one POST per player, then the one for the whole
 game. A player's has `"event": "player_score"`, `player`, `score` and `initials`. The whole game's has no `event`, and
 its `names` lists everyone's initials. On Spike 1, nothing is sent when the players
-pick No. On SAM, a player who typed nothing has the letter the page opens on, like "A". Whitestar machines do not ask for
-initials.
+pick No. On SAM and Whitestar, a player who typed nothing has the letter the page opens on, like "A".
 
 With **Also during the game** ticked in the app, the machine also sends a line when a game starts and ends, when one of
 your own modes starts and ends, and every 2 seconds while the scores change. Each has an `event`: `game_start`,

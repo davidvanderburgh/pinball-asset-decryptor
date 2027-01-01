@@ -2270,11 +2270,14 @@ HELP_CONTENT = {
             "in U210. Keep the original chip.\n"
             "- **Pin:** **J3 pin 11** on the I/O power driver board. GND is the test loop near CN7 on the CPU/Sound board.\n"
             "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a 1 kOhm and a 2 kOhm resistor, or a PC with a 5 V USB "
-            "serial adapter.\n"
+            "serial adapter. The README shows how the two resistors are connected, with an ESP8266 as the example.\n"
+            "- **Initials:** tick **Ask players for their initials** and the game's own high score page asks every player "
+            "after each game. A player who just entered them for a high score is not asked again. The page closes by "
+            "itself after about 45 seconds when nobody types.\n"
             "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
             "default.\n\n"
             "It does not fit in Ripley's Believe It or Not! 3.20, whose chip is full, or in Monopoly, "
-            "which uses that pin itself. Players are not asked for initials.",
+            "which uses that pin itself.",
             {"note": "If anything is plugged into J3, do not use the score feed on that machine: some UK machines drive a "
                      "coil from this pin. Never wire it straight to an ESP32, an ESP8266 or a Raspberry Pi: it gives 5 V, "
                      "which can damage a 3.3 V pin.", "kind": "warn"},

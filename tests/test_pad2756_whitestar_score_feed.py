@@ -21,8 +21,13 @@ ROMS = os.environ.get("PAD_WHITESTAR_ROMS", "")
 SCORES, CUR, SHADOW, HANDLER = 0x165B, 0x036A, 0x0245, 0xA7C2
 
 
-def chip(room=True, window=False, pins=0xFE):
-    """A CPU chip with just the places the feed looks for."""
+#: the made-up game's high score page
+PPTR, RPTR, TYPING, TIMER, COUNT, BUF, CHAMPION = 0x0700, 0x0702, 0x0704, 0x0706, 0x0708, 0x0710, 0x0721
+PAGES = {"far": 0x18400, "walk": 0x18440, "rank": 0x18480, "limit": 0x184C0, "pause": 0x18500, "champ": 0x18540, "end": 0x18580}
+
+
+def chip(room=True, window=False, pins=0xFE, pages=False, more=True):
+    """A CPU chip with just the places the feed looks for, *pages* those of the initials and *more* room for them."""
     d = bytearray(b"\x12" * P.SIZE)
 
     def at(i, *parts):
@@ -34,6 +39,19 @@ def chip(room=True, window=False, pins=0xFE):
     at(0x18000 + HANDLER - 0x8000, b"\x34\x36")
     at(0x18200, b"\xb6", 0x0243, b"\x84\x3f\x8a\x38\xb7\x32\x00")
     at(0x18240, b"\xb6", 0x0244, b"\x84\x80\xba", 0x0243, b"\xb7\x32\x00\x39")
+    if pages:
+        at(PAGES["far"], b"\x34\x01\xfd", 0x0730, b"\xbf", 0x0732, b"\x10\xbf", 0x0734, b"\x35\x02\xb7", 0x0736,
+           b"\xae\xe4\x10\xae\x81\xa6\x80\xaf\xe4\xb1")
+        at(PAGES["walk"], b"\x8e", 0x0740, b"\xbf", PPTR, b"\x8e", 0x0744, b"\xbf", RPTR, b"\xa6\x84\x27\x20\xb6", TYPING,
+           b"\x8a\x10\xb7", TYPING, b"\xbd", 0x8600)
+        at(PAGES["rank"], b"\xbe", RPTR, b"\xa6\x84\x4a\xc6\x0a\x3d\x8e", 0x0750, b"\x3a\x12\x23\xf0\x39")
+        at(PAGES["limit"], b"\x8e\x99\x64\x12\x12\x12\x12\x12\xbf", TIMER, b"\x7f", COUNT, b"\x8e", BUF, b"\x86\x41\xb7")
+        at(PAGES["pause"], b"\xbd", 0x8700, b"\x01\xb6", COUNT, b"\xb1", 0x0760, b"\x24")
+        at(PAGES["champ"] - 16, b"\xb6", CHAMPION - 1, b"\x27\x20")
+        at(PAGES["champ"], b"\xfc", BUF, b"\xfd", CHAMPION, b"\xb6", BUF + 2, b"\xb7")
+        at(PAGES["end"], b"\xb6", TYPING, b"\x84\xef\xb7", TYPING)
+        if more:
+            d[0xD000:0xD400] = b"\xff" * 0x400              # bank 3
     if room:
         d[0x1F800:0x1FC00] = b"\xff" * 0x400
     if window:
@@ -106,6 +124,40 @@ def test_live_off_leaves_only_the_final_line():
     assert sum(x != y for x, y in zip(a, b)) >= 3
 
 
+def test_the_initials_are_asked_from_four_places_in_the_game():
+    d = chip(pages=True)
+    out, s = P.put_in(d, "x", "y", initials=True)
+    n = s.pages.names
+    assert (n["PPTR"], n["RPTR"], n["TYPING"], n["TIMER"], n["COUNT"], n["BUF"], n["CHAMP"], n["WHO"]) == (
+        PPTR, RPTR, TYPING, TIMER, COUNT, BUF, CHAMPION, CHAMPION - 1)
+    assert (n["FAR"], n["PAGE"], n["SLEEP"], n["TAIL"], n["WHOSE"]) == (0x8400, 0x8600, 0x8700, 0x8490, 0x8490)
+    far = b"\xbd\x84\x00"                                   # every one a far call into the piece, in bank 3
+    for i, (place, pad) in enumerate((("end", 2), ("rank", 0), ("champ", 0))):
+        at = PAGES[place]
+        assert out[at:at + 6 + pad] == far + (0x5001 + 3 * i).to_bytes(2, "big") + b"\x3b" + b"\x12" * pad
+    assert out[PAGES["limit"] + 8:PAGES["limit"] + 14] == far + b"\x50\x0a\x3b"
+    assert P.checksum_ok(out) and len(out) == P.SIZE
+
+
+def test_without_the_initials_the_page_is_left_alone():
+    a, s = P.put_in(chip(pages=True), "x", "y")
+    d = chip(pages=True)
+    assert s.pages is None and a[0x18400:0x18600] == d[0x18400:0x18600]
+
+
+def test_a_game_the_initials_do_not_fit_says_so(tmp_path):
+    for d in (chip(), chip(pages=True, more=False)):         # no such page; no room left for it
+        with pytest.raises(P.NoInitials):
+            P.put_in(d, "x", "y", initials=True)
+        rom = tmp_path / "lotr.zip"
+        with zipfile.ZipFile(rom, "w") as z:
+            z.writestr("lotrcpua.a00", d)
+        assert F.feed_chip(str(rom), "Lord of the Rings", True)[0] == "lotrcpua.a00"
+        with pytest.raises(ValueError) as e:
+            F.feed_chip(str(rom), "Lord of the Rings", True, True)
+        assert str(e.value) == F.NO_INITIALS and F.INITIALS_LABEL in F.NO_INITIALS
+
+
 def test_names():
     d = b".. 10.00 .."
     assert F.names("Lord of the Rings", "roms/LOTRCPUA.a00", d) == ("Lord of the Rings 10.00", "lotrcpua.a00")
@@ -117,7 +169,7 @@ def project(tmp_path):
     rom = tmp_path / "lotr.zip"
     with zipfile.ZipFile(rom, "w") as z:
         z.writestr("bios.u8", b"\x00" * P.SIZE)
-        z.writestr("lotrcpua.a00", chip())
+        z.writestr("lotrcpua.a00", chip(pages=True))
         z.writestr("lotr-u7.101", b"\x01" * 0x10000)
     out = tmp_path / "LOTR"
     out.mkdir()
@@ -137,8 +189,14 @@ def test_the_tick_the_list_and_the_page(project):
     assert name == "lotrcpua.a00" and P.checksum_ok(data) and b"Lord of the Rings 10.00" in data
     F.save_live(out, True)
     assert "during the game" in write_settings._feed_whitestar(out)
-    assert F.initials_on(out) is False
-    assert '"names"' not in json.dumps(F.contract("http://x/"), default=str)
+    assert not F.initials_on(out) and "names" not in json.dumps(F.contract("http://x/"), default=str)
+    without = F.for_write(out)(rom, "Lord of the Rings")[1]
+    F.save_initials(out, True)
+    assert F.initials_on(out) and write_settings._feed_whitestar(out).endswith(", players asked for their initials")
+    assert P.checksum_ok(F.for_write(out)(rom, "Lord of the Rings")[1]) and F.for_write(out)(rom, "Lord of the Rings")[1] != without
+    said = json.dumps(F.contract("http://x/", True), default=str)
+    assert "names" in said and "player_score" in said and "the letter the page opens on" in said
+    assert "Send scores?" not in F.INITIALS_TIP
 
 
 def test_write_changes_the_cpu_chip_alone(project, tmp_path, monkeypatch):
@@ -176,8 +234,15 @@ def test_every_real_game():
                 (path, str(e))
             continue
         assert P.checksum_ok(data)
+        assert P.checksum_ok(F.feed_chip(path, name, True, True)[1]), path      # and with the initials
         fits += 1
     assert fits
+
+
+def test_the_relay_guide_shows_the_two_resistors():
+    with open(os.path.join(os.path.dirname(P._FILE), "..", "score_relay", "README.md"), encoding="utf-8") as f:
+        text = f.read()
+    assert "J3 pin 11 ----[ 1 kOhm ]----+---- D7 (GPIO 13) of the ESP8266" in text and "do not ask for" not in text
 
 
 def test_the_relay_drops_noise_in_front_of_a_report():

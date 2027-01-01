@@ -18812,5 +18812,13 @@
 "The opening leaves no room for a title or a logo.": "La abertura no deja sitio para un título ni un logotipo.",
 "The screen shows here": "Aquí se ve la pantalla",
 "Type four numbers. The opening is at least {} wide and high.": "Escribe cuatro números. La abertura mide al menos {} de ancho y de alto.",
-"The opening goes past the edge of the glass. Type smaller numbers.": "La abertura se sale del borde del cristal. Escribe números más pequeños."
+"The opening goes past the edge of the glass. Type smaller numbers.": "La abertura se sale del borde del cristal. Escribe números más pequeños.",
+"Stops it and brings the boxes back.": "Lo detiene y vuelve a mostrar los recuadros.",
+"Runs the board as the machine does: one more mode played each second, then the full board.": "Reproduce el tablero como lo hace la máquina: un modo jugado más cada segundo y, al final, el tablero completo.",
+"Runs the menu as the machine does: the flippers go through every line, then its seconds run out.": "Reproduce el menú como lo hace la máquina: los flippers recorren todas las líneas y luego se agota el tiempo.",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds.": "Reproduce la pantalla como lo hace la máquina, con un tiro puntuable simulado cada 2 segundos.",
+"Runs the screen as the machine does.": "Reproduce la pantalla como lo hace la máquina.",
+"What to see under the layout: nothing, or a picture or video (its first frame until you press Play)": "Lo que se ve debajo del diseño: nada, o una imagen o un vídeo (su primer fotograma hasta que pulses Reproducir)",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds. What the mode's own code draws is not shown here.": "Reproduce la pantalla como lo hace la máquina, con un tiro puntuable simulado cada 2 segundos. Lo que dibuja el código propio del modo no se ve aquí.",
+"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Reproduce la pantalla como lo hace la máquina. Lo que dibuja el código propio del modo no se ve aquí."
 }

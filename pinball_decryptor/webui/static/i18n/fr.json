@@ -18812,5 +18812,13 @@
 "The opening leaves no room for a title or a logo.": "L'ouverture ne laisse pas de place pour un titre ou un logo.",
 "The screen shows here": "L'écran se voit ici",
 "Type four numbers. The opening is at least {} wide and high.": "Saisissez quatre nombres. L'ouverture mesure au moins {} de large et de haut.",
-"The opening goes past the edge of the glass. Type smaller numbers.": "L'ouverture dépasse le bord de la vitre. Saisissez des nombres plus petits."
+"The opening goes past the edge of the glass. Type smaller numbers.": "L'ouverture dépasse le bord de la vitre. Saisissez des nombres plus petits.",
+"Stops it and brings the boxes back.": "L'arrête et fait réapparaître les cadres.",
+"Runs the board as the machine does: one more mode played each second, then the full board.": "Joue le tableau comme la machine : un mode joué de plus chaque seconde, puis le tableau complet.",
+"Runs the menu as the machine does: the flippers go through every line, then its seconds run out.": "Joue le menu comme la machine : les flippers parcourent chaque ligne, puis le temps s'écoule.",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds.": "Joue l'écran comme la machine, avec un tir marquant simulé toutes les 2 secondes.",
+"Runs the screen as the machine does.": "Joue l'écran comme la machine.",
+"What to see under the layout: nothing, or a picture or video (its first frame until you press Play)": "Ce qui se voit sous la mise en page : rien, ou une image ou une vidéo (sa première image jusqu'à ce que vous appuyiez sur Lire)",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds. What the mode's own code draws is not shown here.": "Joue l'écran comme la machine, avec un tir marquant simulé toutes les 2 secondes. Ce que dessine le code propre au mode n'est pas montré ici.",
+"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Joue l'écran comme la machine. Ce que dessine le code propre au mode n'est pas montré ici."
 }

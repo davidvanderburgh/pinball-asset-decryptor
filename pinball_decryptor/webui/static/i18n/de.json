@@ -18812,5 +18812,13 @@
 "The opening leaves no room for a title or a logo.": "Die Öffnung lässt keinen Platz für einen Titel oder ein Logo.",
 "The screen shows here": "Hier ist der Bildschirm zu sehen",
 "Type four numbers. The opening is at least {} wide and high.": "Gib vier Zahlen ein. Die Öffnung ist mindestens {} breit und hoch.",
-"The opening goes past the edge of the glass. Type smaller numbers.": "Die Öffnung ragt über den Rand des Glases hinaus. Gib kleinere Zahlen ein."
+"The opening goes past the edge of the glass. Type smaller numbers.": "Die Öffnung ragt über den Rand des Glases hinaus. Gib kleinere Zahlen ein.",
+"Stops it and brings the boxes back.": "Hält es an und zeigt die Rahmen wieder.",
+"Runs the board as the machine does: one more mode played each second, then the full board.": "Spielt die Tafel ab wie der Automat: jede Sekunde ein gespielter Modus mehr, dann die volle Tafel.",
+"Runs the menu as the machine does: the flippers go through every line, then its seconds run out.": "Spielt das Menü ab wie der Automat: Die Flipper gehen durch jede Zeile, dann läuft die Zeit ab.",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds.": "Spielt den Bildschirm ab wie der Automat, mit einem gedachten punktenden Schuss alle 2 Sekunden.",
+"Runs the screen as the machine does.": "Spielt den Bildschirm ab wie der Automat.",
+"What to see under the layout: nothing, or a picture or video (its first frame until you press Play)": "Was unter dem Layout zu sehen ist: nichts, oder ein Bild oder Video (das erste Bild, bis du Abspielen drückst)",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds. What the mode's own code draws is not shown here.": "Spielt den Bildschirm ab wie der Automat, mit einem gedachten punktenden Schuss alle 2 Sekunden. Was der eigene Code des Modus zeichnet, ist hier nicht zu sehen.",
+"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Spielt den Bildschirm ab wie der Automat. Was der eigene Code des Modus zeichnet, ist hier nicht zu sehen."
 }

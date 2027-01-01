@@ -49,8 +49,6 @@ LINE_LATE_S = 15
 KEEP_DEEDS = 200
 #: the page says again that the user is busy at least this often (agentmark.js says it every 5 s)
 BUSY_S = 12
-#: how long after an agent's last call the page goes on telling whether the user is busy
-WATCH_S = 60
 
 #: what the agent is told when its folders changed while it worked (Codex has to start again for them)
 GO_ON = "The folders you can work in without asking are now: %s. Go on with what you were doing."
@@ -152,7 +150,6 @@ class AgentPanel(TabService):
         self._deeds, self._deed_n, self._mark_n = {}, 0, 0      # PAD-2671: what agents changed, by number
         self._loose = []                    # those whose line in the chat is still to come: (when, deed)
         self._busy_at = 0.0
-        self._watch_timer = None
         self.ctx.registry.watch = agent_watch.Watch(
             self.ctx.store, lambda deed: self.ctx.loop.post(self._deed, deed), self._tabs,
             lambda s, fn: self.ctx.loop.after(int(s * 1000), fn), self._refused)
@@ -164,7 +161,7 @@ class AgentPanel(TabService):
         self.set(enabled=on, open=on and bool(self._pref("agent_panel_open", bool)), agent=agent,
                  command=self._pref("agent_panel_command", str) or "", agents=[],
                  names={k: a["label"] for k, a in agent_setup.PANEL_AGENTS.items() if k != "other"}, items=[], queue=[], status="idle",
-                 error="", signin=None, since=0, kept="", hint="", watching=False, outside={"n": 0, "open": ""},
+                 error="", signin=None, since=0, kept="", hint="", outside={"n": 0, "open": ""},
                  mark={"seq": 0, "ns": "", "keys": []}, allow_all=bool(self._pref("agent_panel_allow_all", bool)),
                  folders=[p for p in self._pref("agent_panel_work_folders", list) or [] if isinstance(p, str)], folders_off=False)
         kept = self._pref("agent_panel_folders", dict) or {}
@@ -564,8 +561,7 @@ class AgentPanel(TabService):
         return {t.get("ns") for t in self.ctx.store.get("shell", "tabs") or [] if t.get("visible")}
 
     def _refused(self, method, args):
-        """Why an agent may not make this call now, or "". Also: an agent is at work, so the page says when the user is busy."""
-        self.ctx.loop.post(self._watching)
+        """Why an agent may not make this call now, or ""."""
         if time.monotonic() - self._busy_at > BUSY_S:
             return ""
         ns, _dot, name = method.partition(".")
@@ -574,12 +570,6 @@ class AgentPanel(TabService):
             return ""
         return ("The user is working in another tab, so PAD did not switch tabs. Your changes don't need the tab open. If this "
                 "does, go on with something else and try again in a little while.")
-
-    def _watching(self):
-        self.ctx.loop.after_cancel(self._watch_timer)
-        self._watch_timer = self.ctx.loop.after(WATCH_S * 1000, lambda: self.set(watching=False))
-        if not self.get("watching"):
-            self.set(watching=True)
 
     @rpc
     def busy(self, on):

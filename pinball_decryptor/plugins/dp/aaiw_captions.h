@@ -96,6 +96,7 @@ __attribute__((visibility("default"))) void *Mix_LoadWAV(const char *path)
     void *chunk;
     if (!next) *(void **)&next = dlsym(RTLD_NEXT, "Mix_LoadWAV");
     chunk = next ? next(path) : 0;
+    if (chunk && path) af_loaded(chunk, path);               /* PAD-2755 */
     if (ac_n && chunk && path) {
         pthread_mutex_lock(&ac_lock);
         ac_wav(chunk, path);
@@ -111,6 +112,7 @@ __attribute__((visibility("default"))) int Mix_PlayChannel(int channel, void *ch
     int ch, line = -1;
     if (!next) *(void **)&next = dlsym(RTLD_NEXT, "Mix_PlayChannel");
     ch = next ? next(channel, chunk, loops) : -1;
+    if (ch >= 0) af_played(chunk);
     if (!ac_n || ch < 0 || !chunk) return ch;
     pthread_mutex_lock(&ac_lock);
     if (ac_room) {

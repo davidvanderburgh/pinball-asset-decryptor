@@ -31,7 +31,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"vchg", "vdone", "vres", "vplay", "onadd", "flip",     # PAD-2369
 	"drop",                                         # PAD-2691
 	"saver", "saveoff", "saved", "saveon",         # PAD-2743
-	"dhit"]                                         # PAD-2789
+	"dhit",                                         # PAD-2789
+	"dst"]                                          # PAD-2748
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -209,6 +210,16 @@ static func _cond(rd: Dictionary):
 		return [w]
 	if w == "pl":
 		return ["pl", _int(rd)]
+	if w == "dst":                      # PAD-2748: up (0), partly down (1) or down (2)?, how many switches, then each: switch, made = down?
+		var want := _int(rd)
+		var many := _int(rd)
+		var of := []
+		for _i in range(many):
+			if rd["err"] != "":
+				return null
+			var s := _int(rd)
+			of.append([s, _int(rd)])
+		return [w, want, of]
 	rd["err"] = "not a condition: '%s'" % w
 	return null
 
@@ -740,6 +751,8 @@ func cond(m: Dictionary, c) -> bool:
 		return host.b_video_playing()
 	if w == "saveon":                   # PAD-2743
 		return save_lit()
+	if w == "dst":                      # PAD-2748
+		return drop_state(m, c[2]) == int(c[1])
 	if w == "lit":
 		return b["lit"] != null
 	if w == "stock":
@@ -1768,6 +1781,7 @@ func game_start() -> void:
 # PAD-2691: drop targets stood up, or knocked down.  One entry a coil, fired a third of a second apart so two never pull
 # at once; a coil at most once a second.  One already where it was asked to be is left alone, and one that did not get
 # there is tried again, three times in all.  Only with a ball in play and no tilt.
+var drop_said := false      # PAD-2748: a switch not known yet was logged
 var drops := []             # [{m, up, coil, down_is, sw, tries, due}]
 var drop_last := {}         # coil -> when it last fired
 var drop_gap := 0.0
@@ -1792,6 +1806,22 @@ func drop_knocking(name: String) -> bool:
 		if not d["up"] and d["tries"] > 0 and name in d["sw"]:
 			return true
 	return false
+
+
+# PAD-2748: 0 every one of these targets is up, 2 every one is down, 1 some are; -1 not known (said once)
+func drop_state(m: Dictionary, of: Array) -> int:
+	var down := 0
+	for t in of:
+		var n = name_of(m["blocks"], "bsw", t[0])
+		var on: int = host.b_switch_on(str(n)) if n != null else -1
+		if on < 0:
+			if not drop_said:
+				drop_said = true
+				host.b_log("%s: a drop target's switch is not known yet: it is neither up nor down" % m["name"])
+			return -1
+		if (on == 1) == (int(t[1]) == 1):
+			down += 1
+	return -1 if of.is_empty() else 2 if down == of.size() else 1 if down > 0 else 0
 
 
 # 1 its targets are where they were asked to be, 0 not, -1 nothing can tell
@@ -1909,6 +1939,8 @@ func tick() -> void:
 	for m in modes:
 		game_shows_tick(m, now)
 		var_changes(m, up)
+	if not watched.is_empty():
+		live_look()
 	for m in watched:
 		watch_tick(m)
 
@@ -1926,13 +1958,85 @@ func _watch_ready() -> void:
 		if w == null:
 			continue
 		w["path"] = folder.path_join("blk_" + w["key"])
-		var f := FileAccess.open(w["path"], FileAccess.WRITE)      # made anew: another run's is of no use
-		if f == null:
+		if not _watch_new(m, 0):      # made anew: another run's is of no use
 			host.b_log("%s: its blocks cannot be watched: %s cannot be written" % [m["name"], w["path"]])
 			continue
-		f.store_buffer(_watch_data(m))
-		f.close()
 		watched.append(m)
+
+
+func _watch_new(m: Dictionary, frozen: int) -> bool:
+	var f := FileAccess.open(m["blocks"]["watch"]["path"], FileAccess.WRITE)
+	if f == null:
+		return false
+	var d := _watch_data(m)
+	d.encode_u32(56, frozen)
+	f.store_buffer(d)
+	f.close()
+	return true
+
+
+# ------------------------------------------------------------ PAD-2746: a changed mode, while the game runs
+# In a run Try it watches, blkwatch_core.py puts a mode's changed program in the watch files' folder as
+# live_<key>.swap: a number on the first line, then the .blk's lines. It is taken when the mode is not running, and
+# live_<key>.done says what became of it: "<number> ok", "<number> wait" (after its run) or "<number> no <why>".
+var live_at := 0
+var live_had := {}          # key -> the last number answered for good
+var live_said := {}         # key -> what .done says
+
+
+func live_look() -> void:
+	var t := Time.get_ticks_msec()
+	if t - live_at < 400:
+		return
+	live_at = t
+	for m in watched:
+		var w: Dictionary = m["blocks"]["watch"]
+		var at: String = w["path"].get_base_dir().path_join("live_" + w["key"])
+		var f := FileAccess.open(at + ".swap", FileAccess.READ)
+		if f == null:
+			continue
+		var n := f.get_line().strip_edges()
+		if n == "" or live_had.get(w["key"], "") == n:
+			continue
+		var said := n + " wait"
+		if not m["running"]:
+			var why := live_take(m, f.get_buffer(f.get_length() - f.get_position()).get_string_from_utf8())
+			said = n + (" ok" if why == "" else " no " + why)
+			live_had[w["key"]] = n
+			host.b_log("%s: %s" % [m["name"], "its changed rules are in" if why == "" else "its changed rules not taken: " + why])
+		if live_said.get(w["key"], "") == said:
+			continue
+		live_said[w["key"]] = said
+		var out := FileAccess.open(at + ".done", FileAccess.WRITE)
+		if out != null:
+			out.store_string(said + "\n")
+			out.close()
+
+
+# The mode's program for *text*'s -> "", or why it keeps the one it has. Its variables start again; saved ones stay.
+func live_take(m: Dictionary, text: String) -> String:
+	var b: Dictionary = parse(text, m["name"])
+	if b["err"] != "":
+		return "its blocks cannot be read: " + b["err"]
+	var old: Dictionary = m["blocks"]
+	if b.get("watch") == null or b["watch"]["key"] != old["watch"]["key"]:
+		return "it is another mode's"
+	if not b["skey"].is_empty() and store == null:
+		return "it saves a variable between games now"
+	if not claims() and b["scripts"].any(func(sc): return sc[0][0] == "place"):
+		return "it takes the place of one of the game's own modes now"
+	saved(_up())
+	game_shows_off(m)
+	let_go(m)
+	for k in old["painted"].keys():
+		host.b_paint(name_of(old, "blamp", k), -1)
+	var frozen := maxi(0, _watch_word(m, 56))
+	b["watch"]["path"] = old["watch"]["path"]
+	m["blocks"] = b
+	_watch_new(m, frozen)
+	saved(_up())
+	host.b_redraw()
+	return ""
 
 
 # The time the game stood still while it was paused, in ms: the helper keeps it in the file

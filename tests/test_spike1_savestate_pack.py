@@ -63,7 +63,7 @@ def test_restore_reads_packed_and_raw_slots():
     assert '-D "$IDIR"' in restore
     # unpacking happens BEFORE the live guest is replaced
     assert restore.index("slot.tar.zst") < restore.index("live guest $OLD replaced")
-    assert "trap 'rm -rf \"$LOADDIR\"' EXIT" in restore
+    assert "trap 'rm -rf \"$LOADDIR\"; rm -f \"$S1_WORK/s1rewind.hold\"' EXIT" in restore
 
 
 def test_restore_reinstalls_from_slot_or_shared_store_with_a_sha_check():

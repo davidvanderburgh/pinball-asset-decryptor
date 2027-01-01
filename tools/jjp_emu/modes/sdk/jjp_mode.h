@@ -37,7 +37,7 @@
 #include <stdio.h>     /* snprintf - plain C library calls a mode may make (build_code.sh lists them) */
 #include <string.h>
 
-#define JM_API 22       /* 22 (PAD-2789): jm_drop_moving; 21 (PAD-2743): jm_ball_saver, jm_ball_saver_stop, jm_ball_saver_left, jm_ball_save_on, jm_ball_saves; 20 (PAD-2691): jm_drop; 19 (PAD-2369): jm_show, jm_game_show, jm_gauge, jm_progress; 18 (PAD-2240): jm_start_mode, jm_end_mode; 17 (PAD-2133): jm_saved_get, jm_saved_put, jm_saved_stamp; 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
+#define JM_API 23       /* 23 (PAD-2748): jm_drop_state; 22 (PAD-2789): jm_drop_moving; 21 (PAD-2743): jm_ball_saver, jm_ball_saver_stop, jm_ball_saver_left, jm_ball_save_on, jm_ball_saves; 20 (PAD-2691): jm_drop; 19 (PAD-2369): jm_show, jm_game_show, jm_gauge, jm_progress; 18 (PAD-2240): jm_start_mode, jm_end_mode; 17 (PAD-2133): jm_saved_get, jm_saved_put, jm_saved_stamp; 16 (PAD-2137): jm_online_add, jm_online_count, jm_online; 15 (PAD-2042): place_of, place, jm_place_pass; 14 (PAD-2040): always, ball, button, jm_can_start, jm_flippers, jm_buttons, jm_music, jm_now; 13 (PAD-2029): 16 text lines (0-15), was 8; 12 (PAD-2019): settings, jm_setting; 11 (PAD-2012): jm_weapon_mult, jm_score_weapon; 10 (PAD-2010): jm_balls; 9 (PAD-1987): jm_hud; 8 (PAD-1982): jm_music_duck; 7 (PAD-1973): jm_lamp_fade, jm_lamp_fitted, jm_tick_rate, jm_strip...; 6 (PAD-1971): jm_game_sounds, jm_hold_ball; 5 (PAD-1948): the stage (jm_layer..., jm_text..., jm_panel, jm_linger); 4 (PAD-1948): jm_video, jm_picture; 3 (PAD-1674): jm_video_*; 2 (PAD-1512): game_mode, jm_player, jm_played, jm_all_played; a library built for an older one still loads */
 #define JM_GO_ON 0      /* shot(): the form's own handling goes on (points, sounds, completion) */
 #define JM_TAKEN 1      /* shot(): this hit is the code's alone - the form scores nothing for it */
 
@@ -109,6 +109,12 @@ int jm_coil(const char *name, int ms);  /* pulse a coil the form may fire (0 ms 
 int jm_drop(int up, const char *coil, const char *switches);
 /* API 22 (PAD-2789): 1 while a jm_drop(0, ...) is knocking the target of this switch down: a hit on it is not a ball's */
 int jm_drop_moving(const char *sw);
+/* API 23 (PAD-2748): are the drop targets on these switches (spaces between) up, partly down or down right now, whoever moved
+ * them.  -1: this game has no switch of one of the names, so it is none of the three. */
+#define JM_DROP_UP 0
+#define JM_DROP_SOME 1
+#define JM_DROP_DOWN 2
+int jm_drop_state(const char *switches);
 int jm_multiball(int balls, int ball_save_seconds);
 int jm_ball_save(int seconds);
 /* A ball save with all its parts (API 20, PAD-2743).  It goes on after the mode ends, unless it is stopped, and ends

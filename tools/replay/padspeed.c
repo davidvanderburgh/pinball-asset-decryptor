@@ -1,8 +1,10 @@
 /* padspeed.c - GAME SPEED and a TRUE PAUSE for a game on a rig (PAD-2151, PAD-2376).
  *
- * One source, two builds: aarch64 as s3speed.so for the Spike 3 rig (s3build.sh), x86-64 as
+ * One source, three builds: aarch64 as s3speed.so for the Spike 3 rig (s3build.sh), x86-64 as
  * padspeed_x86_64.so (build.sh here) for the replays on the PC's own processor: Jersey Jack, Spooky,
- * Barrels of Fun, Pinball Brothers, American Pinball and Dutch Pinball. Written for Spike 3 first:
+ * Barrels of Fun, Pinball Brothers, American Pinball and Dutch Pinball. A third, 32-bit ARM as
+ * padspeed_arm.so (build_arm.sh), for Chicago Gaming's machines, whose Rewind takes the clock back
+ * with it (PAD-2735). Written for Spike 3 first:
  *
  * Spike 2's hwshim.c runs the game's clock k times the wall's (PAD-484) and
  * stops it while the game is frozen (PAD-204); a machine's game replayed on
@@ -102,8 +104,16 @@ extern void *dlvsym(void *, const char *, const char *);
 #define NR_CLOCK_NANOSLEEP 115
 #define NR_GETTIMEOFDAY    169
 #define NEXT_V(name, ver)  dlsym(RTLD_NEXT, name)
+#elif defined(__arm__)
+/* 32-bit ARM (Chicago Gaming's machines, PAD-2735): `long` is 32 bits, and so is the time in these games' structs */
+#define NR_FUTEX           240
+#define NR_NANOSLEEP       162
+#define NR_CLOCK_GETTIME   263
+#define NR_CLOCK_NANOSLEEP 265
+#define NR_GETTIMEOFDAY    78
+#define NEXT_V(name, ver)  dlsym(RTLD_NEXT, name)
 #else
-#error "padspeed.c: x86-64 or aarch64"
+#error "padspeed.c: x86-64, aarch64 or 32-bit ARM"
 #endif
 
 /* ---- PAD_S3_SPEED_LOG=1: what the game times with, on its stderr ------- */

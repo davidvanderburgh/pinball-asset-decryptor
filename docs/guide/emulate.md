@@ -185,8 +185,12 @@ every insert lit live and every switch clickable.
   video and sound too. The next press carries on from that frame.
 - **Rewind** (F8, in either window) takes the game back about 10 seconds, with
   the ball, score and lit shots as they were. Press again to go back further,
-  up to a minute; saved high scores and settings stay saved.
-  On by default on Spike 2 games on Windows and Linux; untick **Rewind** to save memory.
+  up to a minute. Saved high scores and settings stay saved.
+- **Rewind tick:** on by default, and unticking it saves memory. It works on
+  Windows and Linux, not on a Mac.
+- **Rewind and save states:** American Pinball, Barrels of Fun, Dutch Pinball,
+  Pinball Brothers and Spooky's games without a dot-matrix display need
+  **Allow save states** ticked at start. The other makers always have it.
 - **Stop emulator** (bottom left, outlined red) stops the run as the tab's Stop does. Closing the playfield window stops it too.
 
 ### Play with a game controller

@@ -10,10 +10,13 @@
  * The game runs each of its own rules as a thread that sleeps between steps, and its parts (lamps, coils, sounds) take a
  * lock of their own.  The rules run the same way: one thread of ours.  Only these calls are taken from the game:
  * SDL_RenderPresent, to draw the mode's panel on the game's own drawing thread; Mix_VolumeChunk, to play a mode's sounds
- * as loud as the game plays its own; Mix_LoadWAV and Mix_PlayChannel, for the captions (aaiw_captions.h); Mix_OpenAudio,
+ * as loud as the game plays its own; Mix_LoadWAV and Mix_PlayChannel, for the captions (aaiw_captions.h) and the room
+ * lights' jackpots; Mix_OpenAudio,
  * for quiet hours; std::random_device and rand, so a recorded game can be played again with the same luck (aaiw_trace.h,
  * PAD-2543); and ftdi_write_data (the board), for quiet hours and for the coils the recorder notes.  With lamp colors or
  * a color blind choice, also the three calls that give the board's sender a lamp's red, green and blue (PAD-2635).
+ * The score feed, mode boards and room lights (aaiw_feed.h, PAD-2755) only look at the game, and post from threads of
+ * their own.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -366,6 +369,8 @@ static int prh_coop(void);
 static int prh_idle(void);
 static int prh_cvd(void);
 static int prh_quiet(void);
+static void af_ended(int mode, int player, int won, uint32_t points);
+#define PR_ENDED(i, player, won, points) af_ended(i, player, won, points)        /* PAD-2755: aaiw_feed.h */
 
 #include "padrules.h"
 #include "padquiet_sdl.h"
@@ -546,6 +551,7 @@ struct aw_tail { uint64_t stock, lib_at, lib_len, data_at, data_len; char mark[8
 
 struct aw_blob { char mark[4]; uint32_t size_data, size_mode, size_page, page, relocs, at, len; uint32_t reloc[]; };
 static const struct pr_data *aw_data;
+static struct pr_page aw_page = {.start = {0, 0, 0, 0, 2}};  /* title.cfg's handicaps and difficulty (2 is Medium) */
 
 static int aw_load_data(void)
 {
@@ -577,6 +583,7 @@ static int aw_load_data(void)
     d = ok ? malloc(b.len) : 0;
     if (d) {
         memcpy(d, m + b.at, b.len);
+        if (b.size_page == sizeof aw_page && b.page <= b.len - sizeof aw_page) memcpy(&aw_page, d + b.page, sizeof aw_page);
         for (i = 0; ok && i < b.relocs; i++) {               /* "so far into the data": now addresses */
             uint32_t at;
             memcpy(&at, m + sizeof b + 4 * i, 4);
@@ -593,6 +600,8 @@ static int aw_load_data(void)
     free(m);
     return aw_data != 0;
 }
+
+#include "aaiw_feed.h"
 
 /* ------------------------------------------------------------------ the panel -- */
 
@@ -640,6 +649,10 @@ static void aw_screen(void)
     } else if (!aw_in_game && cd_next()) {
         snprintf(p.title, sizeof p.title, "%s", aw_q[aw_qi - 1].title);
         snprintf(p.line, sizeof p.line, "%s    %s", aw_q[aw_qi - 1].who, aw_q[aw_qi - 1].count);
+        p.where = PR_PANEL_BOTTOM;
+        until = 0;
+        card = (aw_now + AW_MS) | 1;
+    } else if (!aw_in_game && af_card(p.title, sizeof p.title, p.line, sizeof p.line)) {
         p.where = PR_PANEL_BOTTOM;
         until = 0;
         card = (aw_now + AW_MS) | 1;
@@ -922,6 +935,7 @@ static void aw_tick(void)
         for (n = 0; n < AW_NLAMP; n++) aw_lamp[n].own = aw_lamp[n].was = -1;
         aw_seed();
         pr_init(aw_data);
+        af_arm();
         cd_ready(aw_data->coop);
         PR_SAY("%d custom modes ready in the game program (Dutch Pinball)", aw_data->count);
 #ifdef AW_TRACE
@@ -952,6 +966,7 @@ static void aw_tick(void)
         aw_ball_over();
         aw_in_game = 0;
         pr_game_end();
+        af_over();
         if (aw_shared) cd_game_end(aw_most, aw_scores);
     }
     if (aw_in_game) {
@@ -964,6 +979,7 @@ static void aw_tick(void)
             aw_saved = 0; aw_ball_at = aw_now;
             pr_ball_start();
         }
+        af_tick(st, in_play, st == AW_ST_PLUNGE);
     }
     for (n = 0; n < aw_nsw(); n++) {
         int c = aw_closed(n);
@@ -1060,6 +1076,7 @@ __attribute__((constructor)) static void aw_init(void)
         aw_log("AAIW: this program is not the version the modes were built for: they stay off");
         return;
     }
+    af_load();                                               /* before the game loads its sounds */
     if (!aw_load_data()) { aw_log("AAIW: the modes in this library could not be read: they stay off"); return; }
     *(void **)&aw_add = AW_AT(AAIW_ADD);
     *(void **)&aw_score = AW_AT(AAIW_SCORE);

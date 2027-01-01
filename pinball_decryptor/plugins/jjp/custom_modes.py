@@ -28,6 +28,7 @@ import shutil
 import sys
 
 from ...core import block_reasons
+from ...core import live_blocks
 from ...core import mode_groups as MG   # PAD-2264
 from ...core import mode_notes as MN
 from .. import game_modes_form as GF   # PAD-2487
@@ -602,6 +603,46 @@ def watch_dir(label):
     return os.path.join(modes_root(), ".watch", os.path.basename(title_dir(label, seed=False)))
 
 
+def _watched_cpp(label, fn, program, watched):
+    """A Blocks mode's C++ that says which block runs -> ``(its name in *watched*, the text)``."""
+    key = watched.add(fn, BM.watch_names(program))
+    return key, BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code_of(label, fn), watch=key,
+                          port=load_port(label))
+
+
+def stage_change(label, watched):
+    """PAD-2746: what Try it's game is given of this title as it is now, a :class:`core.live_blocks.Staged`: the Blocks
+    modes' watched C++, and everything else by what is in it (a clip, a sound or a picture by its size and date)."""
+    out, folder = live_blocks.Staged(), title_dir(label)
+    for fn in sorted(os.listdir(folder)):
+        path, low = os.path.join(folder, fn), fn.lower()
+        if fn.endswith(".mode") and mode_kind(label, fn) == "blocks":
+            key, text = _watched_cpp(label, fn, read_blocks(label, fn), watched)
+            out.blocks[key] = text.encode("utf-8")
+        if fn.endswith((".mode", ".cfg")):
+            with open(path, "rb") as f:
+                out.rest[fn] = f.read()
+        elif low.endswith(live_blocks.CLIPS + live_blocks.SOUNDS + live_blocks.PICTURES):
+            st = os.stat(path)
+            out.rest[fn] = (st.st_size, st.st_mtime_ns)
+    for fn in mode_files(label):
+        if mode_kind(label, fn) == "code":
+            out.rest[code_of(label, fn) + ".cpp"] = read_code(label, fn)
+    return out
+
+
+def change_source(label, fn, text):
+    """PAD-2746: one changed mode's watched C++ in a folder of its own, for its build -> ``(that folder, the library
+    the build makes there)``."""
+    d, code = os.path.join(modes_root(), ".watch", ".change"), code_of(label, fn)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d, exist_ok=True)
+    for name, body in ((code + ".cpp", text), (fn, b"code = %s\n" % code.encode("ascii"))):
+        with open(os.path.join(d, name), "wb") as f:
+            f.write(body)
+    return d, os.path.join(d, code + ".so")
+
+
 def stage_watch(label, watched, trial=None):
     """PAD-2392: every Blocks mode's watched C++ into :func:`watch_dir`, *watched* (core.block_watch.Watched) told of
     each -> whether any must be built (:func:`watch_args`). The project's own files are not touched.
@@ -623,8 +664,7 @@ def stage_watch(label, watched, trial=None):
             program = (trial or {}).get(fn) or read_blocks(label, fn)
         except (OSError, ValueError):
             continue                                    # its own build plays; the check says what is wrong with it
-        key = watched.add(fn, BM.watch_names(program))
-        text = BM.to_cpp(program, read_mode(label, fn).get("name") or fn[:-5], code, watch=key, port=load_port(label))
+        _key, text = _watched_cpp(label, fn, program, watched)
         src, so = os.path.join(d, code + ".cpp"), os.path.join(d, code + ".so")
         try:
             with open(src, encoding="utf-8") as f:
@@ -656,9 +696,9 @@ def watch_built(label, watched):
     return out
 
 
-def watch_args(label, to_linux):
-    """The mkjjpmodes.py code argv of the watched builds, as :func:`code_args`."""
-    return ["tools/jjp_emu/mkjjpmodes.py", "code", "--modes", to_linux(watch_dir(label))]
+def watch_args(label, to_linux, folder=None):
+    """The mkjjpmodes.py code argv of the watched builds, as :func:`code_args`. *folder*: :func:`change_source`'s."""
+    return ["tools/jjp_emu/mkjjpmodes.py", "code", "--modes", to_linux(folder or watch_dir(label))]
 
 
 def blocks_to_cpp(label, fn):

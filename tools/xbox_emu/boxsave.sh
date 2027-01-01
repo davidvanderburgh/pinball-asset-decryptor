@@ -50,11 +50,14 @@ thaw() {                    # go on, except what was paused when we came
         case " $PAUSED " in *" $p "*) ;; *) kill -CONT "$p" 2>/dev/null ;; esac
     done
 }
+REWIND=$(box_rewind_pid)
+box_rewind_off              # (its last minute is kept in the game itself)
+rewind_again() { [ -z "$REWIND" ] || box_rewind_on; }
 PAUSED=
 for p in $(box_procs); do
     [ "$(awk '/^State/ {print $2}' "/proc/$p/status" 2>/dev/null)" = T ] && PAUSED="$PAUSED $p"
 done
-trap 'thaw; rm -rf "$STAGE"; rm -f "${PIC:-}"' EXIT
+trap 'thaw; rewind_again; rm -rf "$STAGE"; rm -f "${PIC:-}"' EXIT
 # A window's open line into the game reaches out of the box: cut it.  The
 # windows open another at their next request.
 drop() {
@@ -111,6 +114,7 @@ tar -C / --xattrs --xattrs-include="trusted.overlay.*" --anchored --no-wildcards
 thaw
 # runuser stops itself when it finds its program stopped: once more for those
 ( sleep 0.5; thaw ) &
+rewind_again
 # criu's names for files the game holds open but has deleted: in the save now
 for d in "${HAVE[@]}"; do find "$d" -name 'link_remap.*' -delete 2>/dev/null; done
 rm -f "$STAGE/img/dump.log" "$STAGE/tar.err" "$STAGE/skip"

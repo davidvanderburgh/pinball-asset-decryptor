@@ -108,7 +108,8 @@ def _score_feed(mfr):
     in its plugin (Stern's goes through the mode runtime)."""
     if mfr.key == "stern":
         return bool(mfr.capabilities.modes or mfr.capabilities.spike1_modes      # PAD-2575: Spike 1's, over USB serial
-                    or mfr.capabilities.sam_feed)                                # PAD-2756: SAM's, over its serial plug
+                    or mfr.capabilities.sam_feed                                 # PAD-2756: SAM's, over its serial plug
+                    or mfr.capabilities.whitestar_feed)                          # PAD-2756: Whitestar's, over a spare pin
     from pinball_decryptor.plugins import proc_modes
     if mfr.key in proc_modes.MAKERS:            # American Pinball and Dutch Pinball share one
         return True
@@ -483,7 +484,7 @@ CORE_ROWS = [
     ("Phone page", _core("phone_page")),
     ("Phone alerts", _core("phone_page")),        # PAD-2552 every maker with the phone page
     ("Player names", _core("phone_page")),        # PAD-2467 every maker with the phone page
-    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern, PAD-2690 every maker with player names
+    ("Players list with handicaps", _core("players")),      # PAD-2655 Stern, PAD-2690 every maker with player names, PAD-2736 Spike 1 and Pedretti
     ("Champion photos", _core("champion_photos")),        # PAD-2466 every maker with the phone page but CGC
     ("League night", _core("phone_page")),        # PAD-2340 every maker with Score feed
     ("TV and stream pages", _core("live_pages")),        # PAD-2608 every maker with Score feed, its moments too (PAD-2686)
@@ -530,7 +531,7 @@ CORE_ROWS = [
     ("See it in the game", _see_in_game),       # PAD-2289 every maker with an Emulate tab and a mode runtime
     ("Watch a Blocks mode run", _core("block_watch")),   # PAD-2338 Spike 2, PAD-2392 most others, PAD-2427 AP, DP
     ("My blocks", _core("my_blocks")),                   # PAD-2711 every maker whose modes are made of blocks
-    ("Change a Blocks mode while the game runs", lambda m: _on(m, "spike2")),      # PAD-2704: Spike 2 first
+    ("Change a Blocks mode while the game runs", _core("block_watch")),      # PAD-2704 Spike 2, PAD-2746 the others
     ("Let a bot play a mode", _core("mode_bot")),        # PAD-2554: Spike 2 first
     ("The bot balances a mode", _core("mode_balance")),  # PAD-2665: every maker the bot plays on
     ("The bot plays several games at once", _core("mode_bot_fleet")),     # PAD-2664: a rig that runs copies side by side
@@ -633,7 +634,7 @@ CORE_ROWS = [
     ("The game's light shows in a mode", _mode_part("shows")),
     ("Shaker in a mode", _mode_part("shaker")),
     ("Held coils in a mode", _mode_part("coils", "coil_hold")),
-    ("Drop targets in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True, bof=True, ap=True)),     # PAD-2691
+    ("Drop targets in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True, bof=True, ap=True)),     # PAD-2691, their state PAD-2748
     ("Ball save with its light, grace and limit in a mode", lambda m: _on(m, "spike2", "spike3", jjp=True, pb=True, spooky=True,
                                                                           bof=True, ap=True, dp=True)),      # PAD-2743
     ("Light by light patterns in a light show", lambda m: _on(m, "spike2", "spike3", jjp=True, spooky=True, bof=True,
@@ -642,7 +643,8 @@ CORE_ROWS = [
     ("Emulate on a Mac", _mac_emulator),
     ("Emulator save states", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
                                          dp=True, pedretti=True, cgc=True)),
-    ("Rewind in the emulator", lambda m: _on(m, "spike2")),                     # PAD-2547
+    ("Rewind in the emulator", lambda m: _on(m, "spike1", "spike2", "spike3", bof=True, spooky=True, ap=True, pb=True,
+                                         dp=True, pedretti=True, cgc=True)),    # PAD-2547, PAD-2735
     ("Replay a machine's game", _plugin("webui.emulate_replay")),
     ("Replay speed and jump", _plugin("webui.emulate_replay", "speeds_offered")),
     ("Video of a recorded game", _plugin("webui.emulate_replay")),              # PAD-2469: every replay card has it
@@ -746,15 +748,6 @@ CANT = [
     ("Direct card access", {"Spooky"},
      "Flash makes the whole small card again from the game's update in seconds, and the other Spooky games update "
      "from a USB stick (PAD-2504)"),
-    ("TV and stream pages", {"Pedretti"},
-     "their games have no Score feed, and that is where the pages get the scores (PAD-2633)"),
-    ("Topper screen", {"Pedretti"},
-     "their games have no Score feed, and that is what says when a game or a mode starts (PAD-2669)"),
-    ("Twitch chat votes", {"Pedretti"},
-     "their games have no Score feed, and that is what asks PAD for the vote (PAD-2580)"),
-    ("Twitch chat votes", {"Spike 1"},
-     "the machine has no network: its scores leave once, when the game ends, over a USB serial line that only sends, so "
-     "no vote can reach the game (PAD-2580)"),
     ("Machine health", {"Pedretti"},
      "PAD has no remote access to these machines, so nothing can follow a game on one"),
     ("Machine health", {"Spike 1"},

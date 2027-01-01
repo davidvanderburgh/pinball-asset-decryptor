@@ -1026,7 +1026,8 @@ pad_can_pivot() {
 # compile line and missing from the copy list, an edit was silently never
 # built, and the build still said "built ok".
 # padgst.c: the video bridge alone, for the boot menu (padgst.so - see build.sh)
-PAD_SHIM_SRCS="hwshim.c alsastub.c gststub.c gstvid.c padvid.h padsw.h padgst.c"
+# padtimer.c: the game's 60 Hz timer without a new thread a tick (padtimer.so)
+PAD_SHIM_SRCS="hwshim.c alsastub.c gststub.c gstvid.c padvid.h padsw.h padgst.c padtimer.c"
 export PAD_SHIM_SRCS
 
 #: Where build.sh records what it compiled.

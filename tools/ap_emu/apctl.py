@@ -26,6 +26,7 @@ shooter lane) plus what this pipe holds; `lights` is aprun.py's
 lights.json, `coils` its coils.json.  "up" is false once the game has
 stopped reading its input, and the window closes itself on that.
 """
+import errno
 import json
 import os
 import signal
@@ -38,6 +39,20 @@ import time
 MIN_HOLD_S = 0.1
 
 ROOT = os.environ.get("AP_ROOT", "/var/tmp/pad_ap")
+
+
+def open_input(path, tries=7):
+    """The game's FIFO, to write to. A game that is standing still for a moment
+    (Rewind takes its picture, PAD-2735) may have it closed just then: the open
+    is tried for a third of a second before "nobody reads it" is believed."""
+    while True:
+        try:
+            return os.open(path, os.O_WRONLY | getattr(os, "O_APPEND", 0) | getattr(os, "O_NONBLOCK", 0))
+        except OSError as e:
+            tries -= 1
+            if e.errno != errno.ENXIO or tries <= 0:
+                raise
+            time.sleep(0.05)
 
 
 class Ctl:
@@ -62,7 +77,7 @@ class Ctl:
         """Write one line to the game's FIFO.  False if no game reads it
         (non-blocking: a plain open() would wait for a reader forever)."""
         try:
-            fd = os.open(os.path.join(self.rig, "input"), os.O_WRONLY | os.O_APPEND | getattr(os, "O_NONBLOCK", 0))
+            fd = open_input(os.path.join(self.rig, "input"))
         except OSError:
             return False
         try:

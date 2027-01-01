@@ -56,7 +56,19 @@ class ModeFolderFeed:
     def __init__(self, cm, version):
         self._cm = cm
         self._version = version
+        self.seeds = lambda label: True                 # PAD-2755: whether a folder made here gets the starter modes
         self.sees_tilt = lambda port: True              # PAD-2529: whether the runtime can tell this title's tilt
+
+    def _folder(self, label):
+        """*label*'s mode folder, made when there is none yet. PAD-2755: where Write puts the starter modes on the machine too,
+        a folder made for a setting of the Network tab starts without them: nobody asked for a mode."""
+        CM = self._cm()
+        fresh = not os.path.isdir(os.path.join(CM.modes_root(), label))
+        folder = CM.title_dir(label)
+        if fresh and not self.seeds(label):
+            for fn in os.listdir(folder):
+                if fn.endswith(".mode"):
+                    os.remove(os.path.join(folder, fn))
 
     def knows_weeks(self, label):
         """PAD-2629: whether *label*'s machine can have a challenge of the week. A title with no port yet is taken to."""
@@ -64,8 +76,7 @@ class ModeFolderFeed:
             port = self._cm().load_port(label) or {}
         except Exception:                                   # noqa: BLE001 - no port to read
             return True
-        # parity: pinHeck's board has no network, and Alice's rules engine sends nothing over it
-        return port.get("engine") not in ("pinheck", "padrules")
+        return port.get("engine") != "pinheck"              # parity: its board has no network connection
 
     def cfg_path(self, label):
         """Where *label*'s ``scorefeed.cfg`` is kept (its mode folder; not made by asking)."""
@@ -190,7 +201,7 @@ class ModeFolderFeed:
         import json
         from .stern import online_coop as OC
         new = OC.settle(self.online_load(label), **changes)
-        self._cm().title_dir(label)
+        self._folder(label)
         with open(self.online_path(label), "w", encoding="utf-8", newline="\n") as f:
             json.dump(new, f, indent=2)
         r = self.read(label)
@@ -222,7 +233,7 @@ class ModeFolderFeed:
         import json
         new, path = _MB.normal(settings), self.boards_path(label)
         if new["boards"]:
-            self._cm().title_dir(label)
+            self._folder(label)
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(new, f, indent=2)
         elif os.path.isfile(path):
@@ -256,7 +267,7 @@ class ModeFolderFeed:
         import json
         rec, path = _RL.clean(rec), self.lights_path(label)
         if rec != _RL.default():
-            self._cm().title_dir(label)
+            self._folder(label)
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(rec, f, indent=2)
         elif os.path.isfile(path):
@@ -331,7 +342,7 @@ class ModeFolderFeed:
             if os.path.isfile(path):
                 os.remove(path)
             return
-        self._cm().title_dir(label)                    # the folder, seeded as the Modes tab seeds it
+        self._folder(label)                            # seeded as the Modes tab seeds it
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(self.cfg_text(label, on, url, live, initials))
 

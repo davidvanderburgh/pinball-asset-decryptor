@@ -310,6 +310,7 @@ static void pm_saved_hook(void);                                  /* PAD-2366 */
 static int pb_cfg(pm_mode_t *m, const char *k, const char *v);
 static void pl_load(void);                                       /* PAD-2130 */
 static void pb_loaded(pm_mode_t *m);
+static uintptr_t pb_bias;                                         /* PAD-2746: the game's, once it is loaded */
 
 static volatile uint16_t pm_q[512];
 static int pm_firing_sw = -1;          /* the switch a start rule fired on, as it fires (-1 none) */
@@ -514,13 +515,17 @@ static void pm_edge(int sw, int on)
     pm_qh = h + 1;
 }
 
-/* a FAST Neuron's line "-L:<hex>" (made) or "/L:<hex>" (open, PAD-2130) */
+/* a FAST Neuron's lines "-L:<hex>" (made) or "/L:<hex>" (open, PAD-2130): one read can hold several, as when a bank's
+ * targets stand up together (PAD-2748) */
 static void pm_fast_line(const char *s)
 {
-    if (!PM.on || !s || (s[0] != '-' && s[0] != '/') || s[1] != 'L' || s[2] != ':') return;
-    char *e;
-    long v = strtol(s + 3, &e, 16);
-    if (e != s + 3) pm_edge((int)v, s[0] == '-');
+    if (!PM.on || !s) return;
+    for (; *s; s += strcspn(s, "\r\n"), s += strspn(s, "\r\n")) {
+        if ((s[0] != '-' && s[0] != '/') || s[1] != 'L' || s[2] != ':') continue;
+        char *e;
+        long v = strtol(s + 3, &e, 16);
+        if (e != s + 3) pm_edge((int)v, s[0] == '-');
+    }
 }
 
 static int pm_list(const char *s, int *out, int cap)
@@ -1012,6 +1017,7 @@ static void pm_init(void)
     for (int g = 0; g < PM.ngm; g++) PM.gm[g].ops += bias;
     for (int c = 0; c < PM.ncalls; c++) PM.calls[c] += bias;
     pm_shared_map();
+    pb_bias = bias;                                                /* PAD-2746 */
     for (int i = 0; i < PM.n; i++) pb_loaded(&PM.m[i]);
     PM.on = 1;
     if (role == 1) pbt_init(PM.dir, PM.fast ? "fast" : "io");      /* PAD-2376: the input trace */
@@ -1048,6 +1054,7 @@ static void pbc_tick(int g, int up, int bu), pbc_draw(SDL_Renderer *r, int W, in
 static void pm_pay(long pts)
 {
     if (pts <= 0 || !*PM.in_game) return;
+    pts = pb_tens(pts);
     uint8_t bcd[8] = {0};
     long v = pts;
     for (int i = PM.bps - 1; i >= 0 && v; i--) { bcd[i] = (uint8_t)((v % 10) | ((v / 10 % 10) << 4)); v /= 100; }
@@ -2047,6 +2054,7 @@ static void pl_load(void)
     if (role == 1 && (saved || PL.sv_on)) {
         char sp[700];
         pm_path(sp, sizeof sp, "pad_saved.progress");
+        PB.keeps = 1;                                              /* PAD-2746 */
         ps_init(sp);
         pl_saved_check("boot");
     }

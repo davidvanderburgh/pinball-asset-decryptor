@@ -144,7 +144,7 @@ def test_write_makes_the_machines_update(home, program, project, tmp_path):
     with zipfile.ZipFile(out) as z:
         assert set(z.namelist()) == {
             "update/pinball/assets/alice/pictures/logo.png", "update/pinball/assets/alice/videos/b.mp4",
-            "update/pinball/pad_rules.so", "update/pinball/run.sh"}
+            "update/pinball/pad_rules.so", "update/pinball/pad_feed/scorefeed.cfg", "update/pinball/run.sh"}
         assert z.read("update/pinball/assets/alice/pictures/logo.png") == b"my logo"
         assert z.read("update/pinball/run.sh") == MK.run_sh(START)
         lib = z.read("update/pinball/pad_rules.so")

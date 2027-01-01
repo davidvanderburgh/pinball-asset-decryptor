@@ -1,4 +1,4 @@
-# Score relay for Stern Spike 1 and Stern SAM
+# Score relay for Stern Spike 1, Stern SAM and Stern Whitestar
 
 These machines have no networking, so they cannot reach your server by themselves. After each game the machine sends the
 scores out of a serial port as one line of text. A small board or a computer listens to that line and posts it to your
@@ -7,8 +7,10 @@ server.
     Spike 1: machine USB port -> FT232R adapter -> ESP32, ESP8266, Raspberry Pi or PC -> your network -> your server
     SAM:     CPU board J4 -> level converter -> ESP32, ESP8266 or Raspberry Pi -> your network -> your server
              CPU board J4 -> USB to RS-232 adapter -> PC -> your network -> your server
+    Whitestar: driver board J3 pin 11 -> two resistors -> ESP32, ESP8266 or Raspberry Pi -> your network -> your server
+               driver board J3 pin 11 -> 5 V USB serial adapter -> PC -> your network -> your server
 
-The parts and the wiring are different for the two. The rest is the same.
+The parts and the wiring are different for the three. The rest is the same.
 
 ## Parts and wiring: Stern SAM
 
@@ -33,6 +35,40 @@ On a PC, J4 pin 3 goes to pin 2 of the adapter's plug, and pin 5 to pin 5.
 Power the ESP32, the ESP8266 or the Pi from its own USB supply, not from the machine. Go on with the steps for your
 board below.
 
+## Parts and wiring: Stern Whitestar
+
+These are Stern's games from 1999 to 2006, like The Lord of the Rings and Terminator 3. They have no serial plug. The
+score feed turns an unused pin of the I/O power driver board into one.
+
+- **The chip:** Write makes a new file for the CPU chip, U210. Burn it to a 1 Mbit EPROM (27C010 or 27C1001) and fit it
+  in U210 on the CPU/Sound board. Keep the original chip.
+- **The pin is J3 pin 11** on the I/O power driver board in the backbox. J3 is the 12-pin AUXILIARY IN connector. It is
+  empty on most machines.
+- **If anything is plugged into J3, do not use the score feed on that machine.** Some UK machines drive a coil from this
+  pin, and the ToPS tournament kit uses it too.
+- **GND** is the test loop marked GND near connector CN7 on the CPU/Sound board.
+- **For an ESP32, an ESP8266 or a Raspberry Pi:** a 1 kOhm and a 2 kOhm resistor. The pin gives 5 V, and the two resistors
+  bring it down to 3.3 V. **Never wire J3 straight to the board: it can damage it.**
+- **For a PC:** a USB serial adapter for 5 V (TTL), like an FT232R set to 5 V. Not an RS-232 adapter.
+
+Switch the machine off first.
+
+| From | To |
+|---|---|
+| J3 pin 11 | one end of the 1 kOhm resistor |
+| other end of the 1 kOhm resistor | ESP32 GPIO 16, ESP8266 GPIO 13 (marked D7) or Raspberry Pi GPIO 15 (pin 10) |
+| the same GPIO pin | one end of the 2 kOhm resistor |
+| other end of the 2 kOhm resistor | GND |
+| GND loop on the CPU/Sound board | GND of the ESP32, the ESP8266 or the Raspberry Pi (pin 6) |
+
+Before you connect the board, switch the machine on and measure between the GPIO end of the 1 kOhm resistor and GND. It
+must show about 3.3 V while no game is played.
+
+On a PC, J3 pin 11 goes to RX of the adapter and the GND loop to its GND. No resistors are needed.
+
+Connect nothing else to J3. Power the ESP32, the ESP8266 or the Pi from its own USB supply, not from the machine. Go on
+with the steps for your board below.
+
 ## Parts: Stern Spike 1
 
 - **A USB serial adapter with an FT232R chip**, set to 3.3 V. The machine only knows this chip and the FT2232.
@@ -51,15 +87,29 @@ Switch the machine off first. Set the adapter to 3.3 V before you connect it: 5 
 | TX | GPIO 16 | GPIO 13 (marked D7) | GPIO 15 (pin 10) | RX |
 | GND | GND | GND | GND (pin 6) | GND |
 
-Connect nothing else. Power the ESP32, the ESP8266 or the Pi from its own USB supply. Plug the adapter into one of the machine's
+That is all the scores need. Power the ESP32, the ESP8266 or the Pi from its own USB supply. Plug the adapter into one of the machine's
 USB ports.
+
+### One more wire, for names and handicaps
+
+With this wire the machine also hears who is playing. It shows the names you picked on the app's phone page, and your
+own modes get easier or harder for each player. Skip it if you only want the scores.
+
+| FT232R adapter | ESP32 | ESP8266 | Raspberry Pi | Second adapter on a PC |
+|---|---|---|---|---|
+| RX | GPIO 17 | GPIO 15 (marked D8) | GPIO 14 (pin 8) | TX |
+
+- Set a second adapter to 3.3 V too.
+- Tick **Also during the game** under Score feed in the app, and write the card again. Names travel only during a game.
+- `URL` must be the app's own address. **Send scores here** on the app's Phone page fills it in. Keep the app open.
+- For handicaps, tick **Handicap** on the app's Play options tab before you write the card.
 
 ## ESP32
 
 1. Put MicroPython on the board (micropython.org has the download and the steps for each board).
 2. Open `score_relay.py` and fill in `WIFI_NAME` and `WIFI_PASSWORD`. Use a 2.4 GHz network. Check that `URL` is your
    server's address.
-3. If your board has no GPIO 16 free, pick another pin and set `RX_PIN` to it.
+3. If your board has no GPIO 16 free, pick another pin and set `RX_PIN` to it. `TX_PIN` is the same for GPIO 17.
 4. Save the file on the board as `main.py`, for example with Thonny. It starts whenever the board gets power.
 
 The Wi-Fi password is only in this file and on the board.
@@ -90,7 +140,8 @@ and tries every 10 seconds until your server takes them. A game ended by holding
 With **Ask players for their initials** ticked in the app, a game sends one POST per player, then the one for the whole
 game. A player's has `"event": "player_score"`, `player`, `score` and `initials`. The whole game's has no `event`, and
 its `names` lists everyone's initials. On Spike 1, nothing is sent when the players
-pick No. On SAM, a player who typed nothing has the letter the page opens on, like "A".
+pick No. On SAM, a player who typed nothing has the letter the page opens on, like "A". Whitestar machines do not ask for
+initials.
 
 With **Also during the game** ticked in the app, the machine also sends a line when a game starts and ends, when one of
 your own modes starts and ends, and every 2 seconds while the scores change. Each has an `event`: `game_start`,
@@ -102,6 +153,9 @@ The relay prints what it does. On an ESP32, Thonny shows it. An ESP8266 shows it
 
 - **Nothing after a game:** check that the machine's data wire goes to the listening side's RX, and that both GNDs are
   connected. On Spike 1, check the adapter's chip. On SAM, check that the wire is on J4 pin 3.
+  On Whitestar, check that the new chip is in U210 and the wire is on J3 pin 11.
 - **"ignored a line that is not a whole report":** a loose wire, or a different speed. `BAUD` in
-  `score_relay.py` must be 115200 for Spike 1 and 57600 for SAM. The app fills it in when it saves the program.
+  `score_relay.py` must be 115200 for Spike 1 and 57600 for SAM and Whitestar. The app fills it in when it saves the program.
+- **Scores arrive but no names show:** check the extra wire, that **Also during the game** is ticked, and that the names
+  were picked before the game. A line from the machine has `"hears": "names"` or `"hears": "levels"` once the wire works.
 - **"not sent":** the server is off, or `URL` is wrong.

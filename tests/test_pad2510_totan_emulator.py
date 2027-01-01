@@ -37,10 +37,11 @@ def _add_video(project, *slugs):
 
 # ---------------------------------------------------------------------------- the rig's files
 def test_the_rigs_built_files_are_from_these_sources():
-    """A change to totan_shim.c needs tools/pedretti_emu/build_rig.py run again."""
+    """A change to totan_shim.c, or to the game's clock padspeed.c, needs tools/pedretti_emu/build_rig.py run again."""
     with open(os.path.join(RIG, "prebuilt", "sources.json"), encoding="utf-8") as f:
         want = json.load(f)
     assert _sum(os.path.join(RIG, "totan_shim.c"), text=True) == want.pop("totan_shim.c")
+    assert _sum(os.path.join(ROOT, "tools", "replay", "padspeed.c"), text=True) == want.pop("padspeed.c")
     for name, digest in want.items():
         assert _sum(os.path.join(RIG, "prebuilt", *name.split("/"))) == digest, name
 

@@ -81,6 +81,7 @@ class PedrettiManufacturer(Manufacturer):
         # PAD-2510: Write puts the project's video mode into TOTAN Remake's game program (video_modes.py).
         # parity: Funhouse 2.0 is left out, its own program draws with SDL and the player needs a z5 game's dots
         video_modes=True,
+        ped_feed=True,              # PAD-2736
         pedretti_modes=True)  # TOTAN Remake and Funhouse 2.0 (PAD-2516), each its own rules host
     input_spec = InputSpec(
         label="Pedretti Gaming update files",

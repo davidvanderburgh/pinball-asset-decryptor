@@ -60,18 +60,20 @@ log = logging.getLogger(__name__)
 
 def offered(mfr):
     """Whether *mfr*'s machines can take a vote (PAD-2580: every maker whose runtime sends the Score feed over the
-    network). It asks where the scores go, so it needs a way back: the makers with remote access are those."""
-    # parity: Spike 1's kernel has no networking. Its scores leave once, when the game ends, over a serial line opened
-    # write-only (s1_scorefeed.h), so no vote can reach the game. Pedretti's games have no Score feed to ask through.
-    return ssh_card.offered(mfr)
+    network). It asks where the scores go, so it needs a way back: the makers with remote access are those, and
+    Pedretti (PAD-2736)."""
+    # parity: a SAM machine's serial plug is wired to send only. Spike 1's return line carries names and handicaps, and
+    # no vote yet
+    return ssh_card.offered(mfr) or bool(getattr(getattr(mfr, "capabilities", None), "ped_feed", False))
 
 
 #: what no game of a maker's can do (each runtime offers the rest by what its game has), left out of the page until a
 #: game was played and the machine has said it itself
 # parity: only a game's own runtime can cross the buttons (Stern, and some of Spooky's, AP's and DP's), and a Chicago
-# Gaming remake's ROM has no call that serves a ball or gives an extra ball
+# Gaming or Pedretti remake's ROM has no call that serves a ball or gives an extra ball
 LEFT_OUT = {"jjp": ("handicap flippers",), "pb": ("handicap flippers",), "bof": ("handicap flippers",),
-            "cgc": ("award ball", "award extra", "handicap flippers")}
+            "cgc": ("award ball", "award extra", "handicap flippers"),
+            "pedretti": ("award ball", "award extra", "handicap flippers")}
 
 
 def effects(mfr):

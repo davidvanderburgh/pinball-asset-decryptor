@@ -411,11 +411,11 @@ def _host(tmp_path, compiles=True):
         def _rig_cmd(self, *a):
             return list(a)
 
-        def compile_cmd(self, out, sources, live=False):
+        def compile_cmd(self, out, sources, arch="arm", live=False):
             self.live = live
             return [out] + list(sources)
 
-        def _live_blocks_built(self, base_object, modes):
+        def _live_blocks_built(self, base_object, modes, arch="arm"):
             self.base_object = base_object
 
         def _run(self, cmd, cancel=None):

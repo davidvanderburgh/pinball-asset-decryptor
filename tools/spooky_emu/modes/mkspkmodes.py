@@ -61,6 +61,7 @@ import collections
 import gzip
 import importlib.util
 import io
+import hashlib
 import json
 import os
 import re
@@ -1735,15 +1736,17 @@ def _sounds_cfg(mode_dir):
         return f.read()
 
 
-def build_prg_of(prg, modes, port, mode_dir=None, watch=None):
+def build_prg_of(prg, modes, port, mode_dir=None, watch=None, no_rules=False):
     """The modes PRG of *prg* (a stock or modes PRG); *mode_dir*: the folder's sounds.cfg and title.cfg's
-    musicmode go in too (PAD-2134)."""
+    musicmode go in too (PAD-2134). *no_rules*: with every mode's blocks left empty, to compare the rest by (PAD-2746)."""
     for m in modes:                                     # PAD-2039: its program as padblocks.c reads it
         if m.get("_blocks"):
             key = _watched(watch, m, port)
             m["_blk"] = spk().blk_text(m["_blocks"], port, spk().mode_slug(m.get("file")), key)
             if key:
                 watch.slots[modes.index(m)] = key
+            if no_rules:
+                m["_blk"] = "\n"
         elif m.get("code"):                             # PAD-2495: its code goes into the program with it
             try:
                 with open(CM.built_path(mode_dir or "", m["code"], CM.lang("pinheck")), "rb") as f:
@@ -1778,6 +1781,27 @@ def pinheck_card_files(mode_dir, port):
             raise Refused("%s: the sound board plays only .wav files, and %s is not one in %s"
                           % (port.get("title", "this game"), os.path.basename(src), SOUNDS_DIR))
     return out
+
+
+def prg_change(stock, mode_dir, port, watch):
+    """PAD-2746: the modes as they are now, for a pinHeck game that runs -> ``(the PRG, {watched mode: its blocks},
+    {part: digest} of everything else)``."""
+    def checked():
+        modes, problems = check_modes(mode_dir, port)
+        if problems:
+            raise Refused("the modes have problems:\n  " + "\n  ".join(problems))
+        return modes
+    first, modes = stock_prg(stock, port), checked()
+    prg = build_prg_of(first, modes, port, mode_dir, watch)
+    rest = {"PRG": hashlib.sha256(build_prg_of(first, checked(), port, mode_dir, no_rules=True)).hexdigest()}
+    blocks = {}
+    for i, m in enumerate(modes):
+        rest["%s" % m["file"]] = ""
+        if i in watch.slots:
+            blocks[watch.slots[i]] = m["_blk"].encode("utf-8")
+        elif m.get("_blk"):
+            rest["%s.blk" % m["file"]] = hashlib.sha256(m["_blk"].encode("utf-8")).hexdigest()
+    return prg, blocks, rest
 
 
 def _ph_watch(out, port, watch):

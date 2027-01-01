@@ -209,3 +209,12 @@ A run the game's end stops has none in the feed. The flight recorder has every r
 with the game's type. `core/trophies.py` reads both ways and counts a run it hears of twice once.
 Proof: `tests/test_pad2718_trophies.py`, `tests/test_pad1575_live_feed.py`, and `scripts/proof_pad2718_rig.py` plays
 a two-player game on the emulator (Godzilla LE 1.17).
+
+## PAD-2822: "Send scores?" on Stern SAM
+
+The initials tick puts in a second program, `tools/sam_feed/sam_ask.c`, in a gap of its own (Family Guy has no gap for both).
+The question is drawn on the game's initials page: the page's entry in the game's page table is replaced, and the program
+jumps on to the game's own page when no question is up. The music is the event the game posts for its high scores. In some
+games the "type your initials" event is only a spoken line, and the tune starts two events before it: the program reads the
+listener at the time to tell. Wheel of Fortune has neither, so `sam_ask_tune.bin` plays one of its tunes by number.
+No, or 20 seconds without an answer, sends no `player_score` and no report. Live events are not held back.

@@ -1406,6 +1406,7 @@ card image with every change since the extract, from every session.
   Then turn on **Score feed** on the Network tab, write the update and install it. Funhouse 2.0 can't send its scores.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
 - **Score feed on Stern SAM:** the scores leave by the serial plug on the machine's CPU board (J4), and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
+  - Tick **Ask players for their initials** and the display asks "Send scores?" after each game. On Yes, each player types initials on the game's own high score page. On No, the final scores are not sent.
 - **Score feed on Stern Whitestar** (1999 to 2006, like The Lord of the Rings and Terminator 3): Write makes a new file for the CPU chip, U210, which you burn and fit.
   - The scores then leave by an unused pin of the driver board, J3 pin 11, and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
   - Tick **Ask players for their initials** to have the display ask "Send scores?" after each game, with the high score page's music. On Yes, the game's own high score page asks every player. On No, or after 20 seconds without a press, no final scores are sent.

@@ -2264,9 +2264,12 @@ HELP_CONTENT = {
             "Click **Save the relay program...** and follow the README in the folder.\n"
             "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
             "default.\n"
-            "- **Initials:** tick **Ask players for their initials** and the game's own high score page asks every player "
-            "for three initials after each game. A player who just entered them for a high score is not asked again. The "
-            "page closes by itself after about 45 seconds when nobody types.",
+            "- **Initials:** tick **Ask players for their initials** and the display asks \"Send scores?\" after each game. "
+            "The left flipper button picks No, the right one Yes, and Start answers. On Yes, each player types three "
+            "initials on the game's own high score page. On No, or with no answer for 20 seconds, the final scores are "
+            "not sent. A player who just entered initials for a high score is not asked for them again. The initials page "
+            "closes by itself after about 45 seconds when nobody types. With **Also during the game** ticked, the scores "
+            "sent while the game is played are sent either way.",
             {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
                      "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
         ]),

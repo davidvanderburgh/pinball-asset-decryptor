@@ -726,8 +726,9 @@ needed, so a PC with WSL but no distro can emulate.
   plug on its CPU board (J4), and an ESP32, an ESP8266, a Raspberry Pi or a
   PC beside it posts them.
 - **Score feed relay.** PAD saves the program for that board, with the
-  wiring. The feed can also send the scores during a game, and ask every player
-  for initials on the game's own high score page.
+  wiring. The feed can also send the scores during a game. With initials ticked
+  the display asks "Send scores?" after each game, then every player types
+  initials on the game's own high score page.
 - **All four sound-engine generations** work (24 titles, World Poker Tour
   to The Walking Dead); each was proven playing in PinMAME.
 - **No animation frames** on the 2006-2008 titles (World Poker Tour,

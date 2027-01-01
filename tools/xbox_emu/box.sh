@@ -163,6 +163,7 @@ if [ -n "${WATCH:-}" ]; then
 fi
 NAME=$(box_name); NAME=${PAD_TITLE:-${NAME:-$(box_state title)}}
 rm -f "$BOX/starting"
+box_rewind_on
 [ "$VISIBLE" = 1 ] && box_view "$NAME"
 RIGBOARD_ROOT=$(head -1 <<< "$R_RIGS") rigboard_post "$R_RIG" "$BOX_SLOT" "$(box_pid)" "$(box_state build)" "$NAME" "$VISIBLE" "$AUDIO"
 echo "This run can be saved."

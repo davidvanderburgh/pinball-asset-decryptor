@@ -83,7 +83,7 @@ struct th {
     struct tinfo i;
 };
 struct map { ul a, b; char pr[5]; ul off; ul ino; unsigned maj, min; char name[256]; };
-struct fdrec { int fd; long long pos; char link[256]; };
+struct fdrec { int fd; unsigned flags; long long pos; char link[256]; };
 
 /* A picture of one process. */
 struct psnap {
@@ -543,7 +543,7 @@ static void read_positions(struct proc *g, struct psnap *s, int links)
         if (e->d_name[0] == '.') continue;
         f->fd = atoi(e->d_name);
         snprintf(p, sizeof p, "fdinfo/%d", f->fd);
-        if (!proc_text(g->pid, p, b, sizeof b) || sscanf(b, "pos: %lld", &f->pos) != 1)
+        if (!proc_text(g->pid, p, b, sizeof b) || sscanf(b, "pos: %lld flags: %o", &f->pos, &f->flags) < 1)
             f->pos = 0;
         if (links) fd_link(g->pid, f->fd, f->link, sizeof f->link);
         s->nf++;
@@ -758,6 +758,25 @@ out:
 }
 
 /* The snapshot's fd table: positions back, closed files back, new ones shut. */
+/* A line the game has let go of since, and that has a name of its own (a serial
+ * line, a FIFO): the same one, opened again. */
+static int can_reopen(struct proc *g, const char *w)
+{
+    char p[400]; struct stat st;
+    if (w[0] != '/') return 0;
+    snprintf(p, sizeof p, "/proc/%d/root%s", g->pid, w);
+    return !stat(p, &st) && (S_ISFIFO(st.st_mode) || (S_ISCHR(st.st_mode) && !strncmp(w, "/dev/pts/", 9)));
+}
+static long open_again(struct proc *g, struct fdrec *f)
+{
+    long t;
+    if (!can_reopen(g, f->link) || !game_writes(g, g->scratch, f->link, strlen(f->link) + 1)) return -1;
+    t = inject(g, g->pid, SYS_openat, AT_FDCWD, (long)g->scratch,
+               (f->flags & O_ACCMODE) | O_NOCTTY | O_NONBLOCK | (f->flags & O_CLOEXEC), 0, 0, 0, 0);
+    if (t >= 0) inject(g, g->pid, SYS_fcntl, t, F_SETFL, f->flags & (O_NONBLOCK | O_APPEND), 0, 0, 0, 0);
+    return t;
+}
+
 static int files_back(struct proc *g, struct psnap *s, int quiet)
 {
     char p[64], l[256]; DIR *d; struct dirent *e; int i, bad = 0, nch = 0, pid = g->pid;
@@ -779,6 +798,7 @@ static int files_back(struct proc *g, struct psnap *s, int quiet)
                 }
             }
             t = pf < 0 ? -1 : inject(g, pid, SYS_pidfd_getfd, pf, f->fd, 0, 0, 0, 0, 0);
+            if (t < 0) t = open_again(g, f);
             if (t < 0) { bad++; say("file %d (%s) did not come back", f->fd, f->link); continue; }
             if (t != f->fd) {
                 if (inject(g, pid, SYS_dup3, t, f->fd, 0, 0, 0, 0, 0) < 0) bad++;

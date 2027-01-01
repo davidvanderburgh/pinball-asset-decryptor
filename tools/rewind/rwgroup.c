@@ -156,6 +156,27 @@ static int member_alive(int k)
     return mem[k].used && born_at(mem[k].g.pid, &st) == mem[k].g.born && st != 'Z';
 }
 
+/* Started in the run, or a tool that stepped in from outside (nsenter: a window's
+ * open line to the game)?  The one's family goes up to the run's first process,
+ * the other's leaves the run. Taken back, such a tool would lose its place in
+ * the talk with whoever holds its other end. */
+static int from_inside(int p)
+{
+    int i;
+    for (i = 0; i < 64 && p > 1; i++) {
+        char f[64], b[512], *q; int fd, n;
+        if (p == ns_pid) return 1;
+        snprintf(f, sizeof f, "/proc/%d/stat", p);
+        if ((fd = open(f, O_RDONLY | O_CLOEXEC)) < 0) return 0;
+        n = (int)read(fd, b, sizeof b - 1);
+        close(fd);
+        if (n <= 0) return 0;
+        b[n] = 0;
+        if (!(q = strrchr(b, ')')) || sscanf(q + 1, " %*c %d", &p) != 1) return 0;
+    }
+    return 0;
+}
+
 static void member_add(int p)
 {
     char st; u64 b = born_at(p, &st); int k, room = -1; char c[17]; int n;
@@ -173,7 +194,7 @@ static void member_add(int p)
     /* A tool that only looks in (a picture taken, a switch pressed) is gone
      * again in a moment: leave it be. */
     if (ns_pid && up_ticks() - (double)b < 4.0 * (double)sysconf(_SC_CLK_TCK)) return;
-    if (room < 0) return;
+    if (room < 0 || (ns_pid && !from_inside(p))) return;
     if (proc_open(&mem[room].g, p)) return;
     mem[room].g.again = 1;
     mem[room].pidfd = (int)syscall(SYS_pidfd_open, p, 0);
@@ -783,6 +804,12 @@ next:
 static int can_go(struct gsnap *s, char *why, size_t n)
 {
     int k, i;
+    /* Everybody goes back or nobody: a picture from before a program joined would
+     * leave it ahead of the others. */
+    for (i = 0; i < MAXM; i++) if (mem[i].used) {
+        for (k = 0; k < s->nm && s->m[k] != i; k++) ;
+        if (k == s->nm) { snprintf(why, n, "%s was not in it yet", mem[i].g.comm); return 0; }
+    }
     for (k = 0; k < s->nm; k++) {
         struct proc *g = &mem[s->m[k]].g; struct psnap *p = &s->p[k]; char l[256], c[256];
         if (!mem[s->m[k]].used) { snprintf(why, n, "a program has ended"); return 0; }
@@ -795,7 +822,7 @@ static int can_go(struct gsnap *s, char *why, size_t n)
             fd_link(g->pid, p->f[i].fd, l, sizeof l);
             if (!strcmp(l, w)) continue;
             fd_link(p->child, p->f[i].fd, c, sizeof c);
-            if (strcmp(c, w)) { snprintf(why, n, "%s closed %s", g->comm, w); return 0; }
+            if (strcmp(c, w) && !can_reopen(g, w)) { snprintf(why, n, "%s closed %s", g->comm, w); return 0; }
         }
     }
     return 1;
@@ -921,6 +948,11 @@ static void *map_block(const char *p, size_t n, int make)
     return m == MAP_FAILED ? 0 : m;
 }
 
+#ifdef RW_SRC
+/* what it was built from (build.sh; tests/test_pad2735_rewind_group.py compares) */
+static const char src_tag[] __attribute__((used)) = RW_SRC;
+#endif
+
 int main(int argc, char **argv)
 {
     struct sigaction sa; int i, low = 0; unsigned seen; double next, last, wait_ms = 0;
@@ -998,6 +1030,12 @@ int main(int argc, char **argv)
             if (r < 0) {
                 if (++fails >= 5) { say("pictures keep failing - Rewind is off for this run"); drop_all(); off = 1; }
             } else fails = 0;
+            /* A big run stands still longer for its picture: then less often,
+             * about one part in a hundred at most. */
+            if (!r) {
+                double k = ctl->freeze_us / 10.0;
+                next = now() + (k > 2 * step_ms ? 2 * step_ms : k > step_ms ? k : step_ms);
+            }
         }
     }
     /* Leave the run as a save state needs to find it: no copies, none waiting to

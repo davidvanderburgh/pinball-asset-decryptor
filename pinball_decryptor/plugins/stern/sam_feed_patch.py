@@ -20,6 +20,8 @@ MAGIC, ASK_MAGIC = 0x44454546, 0x4B534146
 #: the processor's first serial port: the CPU board's SERIAL A plug (J4)
 PORT_A = 0xFFFD0000
 NOP = 0xE1A00000
+#: the tune for "Send scores?" in the games that have no high score music: the number the game plays it by
+TUNES = {"wof_500": 29}
 #: the scheduler's ticks a second
 TICK_HZ = 60
 JUMP = 0xE51FF004                       # ldr pc, [pc, #-4]
@@ -225,7 +227,8 @@ def _question(p, s):
         raise NotFound(what)
     # the flippers are read twice alike: push {r4, lr}; mov r4, r0; bl; strb r0, [r4, #1]; strb r0, [r4]
     init = code(called(calls[2]))
-    if not 0 <= init < PROGRAM - 20 or [p.w[init // 4 + i] for i in (0, 1, 3, 4)] != [0xE92D4010, 0xE1A04000, 0xE5C40001, 0xE5C40000]:
+    reads = [0xE92D4010, 0xE1A04000, 0xE5C40001, 0xE5C40000]
+    if not 0 <= init < PROGRAM - 20 or [p.w[init // 4 + i] for i in (0, 1, 3, 4)] != reads:
         raise NotFound(what)
     s.flippers = (p.call(init + 8) + called(calls[2]) - init) & 0xFFFFFFFF
     # Start's count is set to 0, and every picture starts black
@@ -421,13 +424,14 @@ def patch(image, game, port, initials=False, live=False, tick_hz=TICK_HZ):
         jumps.append(hook(blob, at, entry[3], s.hsbuf))
         struct.pack_into("<I", blob, entry[3] + 16, NOP | s.hsbuf_reg)       # mov r0, the page
         jumps.append(hook(blob, at, entry[4], s.hsdone))
-        ask, (page, letters) = _program("sam_ask.bin", ASK_MAGIC, 2)
+        tune = TUNES.get(port[:7])                       # its French, German and Italian files too
+        ask, (page, letters) = _program("sam_ask_tune.bin" if tune else "sam_ask.bin", ASK_MAGIC, 2)
         there = _room(image, len(ask), (at, at + len(blob)))
         _go_on(ask, page, s.drawn)
         jumps.append((s.table, struct.pack("<I", FLASH + there + page)))
         struct.pack_into(ASK_HEAD, ask, 0, ASK_MAGIC, len(ask), page, letters, s.tick, s.open, s.is_open,
                          s.sleep, s.page, *s.fields, *s.alphabets, s.flippers, s.clear, s.flip, s.surface, s.start,
-                         s.play, *s.clicks, s.post, s.listeners, *s.events, FLASH + at + entry[5])
+                         s.play, *s.clicks, s.post, s.listeners, tune or s.events[0], s.events[1], FLASH + at + entry[5])
         letters += FLASH + there
     options = (LIVE if live else 0) | (INITIALS if initials else 0)
     struct.pack_into(HEAD, blob, 0, MAGIC, len(blob), *entry, s.players, s.up, s.score, s.kind, s.printf, s.flags,

@@ -17,5 +17,6 @@ one() {
 one sam_feed.bin "" sam_feed.c
 one sam_feed_port.bin -DPORT sam_feed.c
 one sam_ask.bin "" sam_ask.c
-# what the three were built from: tests/test_pad2756_sam_score_feed.py fails when this is stale
+one sam_ask_tune.bin -DTUNE sam_ask.c
+# what they were built from: tests/test_pad2756_sam_score_feed.py fails when this is stale
 cat sam_feed.h sam_feed.c sam_ask.c sam_feed.ld | tr -d '\r' | sha256sum | cut -d' ' -f1 > "$out/source.sha256"

@@ -2268,7 +2268,8 @@ HELP_CONTENT = {
             "The left flipper button picks No, the right one Yes, and Start answers. On Yes, each player types three "
             "initials on the game's own high score page. On No, or with no answer for 20 seconds, the final scores are "
             "not sent. A player who just entered initials for a high score is not asked for them again. The initials page "
-            "closes by itself after about 45 seconds when nobody types.",
+            "closes by itself after about 45 seconds when nobody types. With **Also during the game** ticked, the scores "
+            "sent while the game is played are sent either way.",
             {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
                      "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
         ]),

@@ -157,20 +157,23 @@ static void post(u32 event)
 /* What plays while letters are typed. Some games start that music when they say letters are about to be typed; the
  * others start it two events before, when they name the high scorer, and only say a line now. A line is all the
  * function listening then does: mov r0, #sound; push {lr}; bl play */
-static u32 music(void)
+static u32 music(void)                                      /* 1: the cue for the letters is given too */
 {
-    const u32 *heard = head.listeners[head.typing], *does;
-    if (!heard) return head.typing - 2;
-    does = (const u32 *)heard[0];
-    return does && does[1] == 0xe92d4000 && does[2] >> 24 == 0xeb ? head.typing - 2 : head.typing;
+#ifdef TUNE
+    game(head.typing, 0, 0, head.play);                     /* Wheel of Fortune has neither: one of its tunes, by number */
+    return 1;
+#else
+    const u32 *heard = head.listeners[head.typing], *does = heard ? (const u32 *)heard[0] : 0;
+    u32 early = !heard || (does && does[1] == 0xe92d4000 && does[2] >> 24 == 0xeb);
+    post(early ? head.typing - 2 : head.typing);
+    return !early;
+#endif
 }
 
 /* from the match's hook in sam_feed.c: 1 to send the scores */
 __attribute__((used)) static u32 letters(void)
 {
-    u32 i, yes, tune = music(), said = tune == head.typing;
-    post(tune);
-    yes = agreed();
+    u32 i, said = music(), yes = agreed();
     for (i = 0; yes && i < S->n; i++) {
         if (S->asked[i]) continue;
         if (!said) { post(head.typing); said = 1; }

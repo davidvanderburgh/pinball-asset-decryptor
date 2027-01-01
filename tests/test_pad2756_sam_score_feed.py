@@ -108,7 +108,7 @@ def test_only_what_the_ticks_need_is_put_in(found, initials, live, hooked):
     at = 0x100000 + 16
     size = os.path.getsize(FP.blob_path())
     asking = os.path.getsize(FP.blob_path("sam_ask.bin"))
-    page, = struct.unpack_from("<I", image, TABLE)          # PAD-2822: "Send scores?" has its own program, only with initials
+    page, = struct.unpack_from("<I", image, TABLE)          # PAD-2822: "Send scores?" is a program of its own
     there = image.find(struct.pack("<I", FP.ASK_MAGIC))
     if initials:
         assert at + size <= there < page - 0x04000000 < there + asking
@@ -137,13 +137,25 @@ def test_the_question_fits_family_guys_second_gap():
         assert os.path.getsize(FP.blob_path(name)) <= room - 16, name
 
 
+@pytest.mark.parametrize("port,name,plays", [("wof_500", "sam_ask_tune.bin", 29), ("wof_500f", "sam_ask_tune.bin", 29),
+                                             ("wof_300", "sam_ask.bin", 53), ("mtl_170", "sam_ask.bin", 53)])
+def test_wheel_of_fortune_plays_a_tune_by_number(found, port, name, plays):
+    """It has no high score music. The others play theirs for an event, here 53."""
+    found.events = (53, 54)
+    image = _image()
+    FP.patch(image, "x", port, initials=True)
+    there = image.find(struct.pack("<I", FP.ASK_MAGIC))
+    head = struct.unpack_from(FP.ASK_HEAD, image, there)
+    assert head[1] == os.path.getsize(FP.blob_path(name)) and head[-3:-1] == (plays, 54)
+
+
 def test_the_question_goes_where_there_is_room_for_it(found):
     image = _image()
     image[0x100000:0x110000] = b"\x11" * 0x10000
     image[0x90000:0x90000 + 3300], image[0xA0000:0xA0000 + 2336] = b"\xff" * 3300, b"\xff" * 2336
     alone = bytearray(image)
     FP.patch(image, "Family Guy 12.0", "fg_1200al", initials=True, live=True)
-    assert image.find(struct.pack("<I", FP.MAGIC)) >> 12 == 0x90 and image.find(struct.pack("<I", FP.ASK_MAGIC)) >> 12 == 0xA0
+    assert [image.find(struct.pack("<I", m)) >> 12 for m in (FP.MAGIC, FP.ASK_MAGIC)] == [0x90, 0xA0]
     alone[0xA0000:0xA0000 + 2336] = b"\x11" * 2336
     before = bytes(alone)
     with pytest.raises(FP.NotFound, match="no room"):

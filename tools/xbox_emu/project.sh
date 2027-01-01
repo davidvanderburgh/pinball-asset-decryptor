@@ -11,8 +11,18 @@ project_build() {
     local real
     real=$(realpath "$BUILD") || return 16
     echo "== Project =="
+    case "$PAD_PROJECT" in kept:*)      # nothing changed since it was made (project_kept.sh)
+        BUILD=$real~project${1:-}
+        [ "$(cat "$BUILD/.pad_project" 2>/dev/null)" = "${PAD_PROJECT#kept:}" ] || {
+            echo "project.sh: the game with your changes is gone; start again" >&2; return 16; }
+        local f
+        for f in "$real" "$BUILD"; do for f in "$f/used" "$f/.used" "$f/.complete"; do [ -f "$f" ] && touch "$f"; done; done
+        echo "project: nothing changed since the last start"
+        unset PAD_PROJECT
+        return 0 ;;
+    esac
     echo "project: laying your changes over the game"
     python3 "$(dirname "${BASH_SOURCE[0]}")/lay_over.py" "$real" "$PAD_PROJECT" "${1:-}" || return 16
-    BUILD=$real+project${1:-}
+    BUILD=$real~project${1:-}
     unset PAD_PROJECT
 }

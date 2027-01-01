@@ -13,6 +13,7 @@ starts, and on its worker puts ``_project_env(job)`` in the start's environment 
 
 import os
 import shutil
+import subprocess
 import time
 
 from . import compat
@@ -57,6 +58,12 @@ def same_file(a, b):
 
 
 class PlayProjectMixin:
+    #: does making the project's game take long enough to use the last one again while nothing changed?
+    PROJECT_KEEPS = False
+    #: folders in the project where a Write makes files of its own out of the edits
+    PROJECT_MADE = (".godot",)
+    _project_plain = ""         # the key of a project found to have no changes
+
     _project_now = None
     _project_field = None
 
@@ -154,6 +161,7 @@ class PlayProjectMixin:
         make = self.window.cb["on_play_project"]
         job.folder = pad_temp.mkdtemp(prefix="pad_play_")
         job.lay = lay_over.LayOver(job.folder)
+        job.lay.same_linux = not self._box_core.in_box()
 
         def phase(_i):
             pass
@@ -205,7 +213,18 @@ class PlayProjectMixin:
         t0 = time.monotonic()
         self._post(self._project_light)
         why = self._project_stage(job)
+        key = edits = ""
+        if why is None and not job.canceled and self.PROJECT_KEEPS:
+            key = self._project_key(job)
+            if key and key == self._project_plain:
+                return []
+            if self._project_kept(key):
+                self._log("%syour project hasn't changed since the last start, so the same game plays again."
+                          % self.LOG_PREFIX)
+                return ["PAD_PROJECT=kept:%s" % key]
         if why is None and not job.canceled:
+            if key:
+                edits = self._project_key(job, self.PROJECT_MADE)
             self._log("%spreparing your project's changes: %s" % (self.LOG_PREFIX, job.assets))
             job.pipeline.run()
             ok, said = job.made or (False, "it stopped early. The log says why")
@@ -218,9 +237,15 @@ class PlayProjectMixin:
             return None
         for note in job.lay.notes:
             self._project_log(note)
+        # a Write makes files in the project too, so what counts is the project after it; someone who saved an edit
+        # meanwhile gets it on the next start
+        if key:
+            key = self._project_key(job) if edits == self._project_key(job, self.PROJECT_MADE) else ""
         if not job.lay:
+            self._project_plain = key
             self._log("%syour project has no changes yet, so the original game plays." % self.LOG_PREFIX)
             return []
+        job.lay.key = key
         folder = job.lay.write(_rig.wsl_path, carry=self._box_core.in_box())
         n = job.lay.changed
         self._log("%s%s over the original game, ready in %.1f s. Nothing was written."
@@ -235,10 +260,36 @@ class PlayProjectMixin:
             self._log("%sstart canceled." % self.LOG_PREFIX)
             self._post(self._boot_clear)
 
+    def _project_key(self, job, skip=()):
+        """The project as it is now (``lay_over.key_of``), "" when that can't be told."""
+        from .. import __version__
+        pipe = job.pipeline
+        try:
+            return lay_over.key_of(job.original, job.assets, __version__, getattr(pipe, "default_settings", None),
+                                   sorted(getattr(pipe, "loop_names", None) or ()), skip=skip)
+        except OSError:
+            return ""
+
+    def _project_kept(self, key):
+        if not key:
+            return False
+        try:
+            out = subprocess.run(self._box_core.rig_cmd_root("../xbox_emu/project_kept.sh", self.BOX_RIGS, key),
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                                 creationflags=_rig.CREATE_FLAGS)
+        except Exception:                                  # noqa: BLE001
+            return False
+        return b"kept=1" in out.stdout
+
     def _project_end(self, job):
         if job:
             if self._project_now is job:
                 self._project_now = None
+            for end in job.lay.at_end if job.lay is not None else ():
+                try:
+                    end()
+                except Exception as exc:                   # noqa: BLE001
+                    self._log("%s%s" % (self.LOG_PREFIX, exc))
             shutil.rmtree(job.folder, ignore_errors=True)
 
     def _project_stage(self, job):

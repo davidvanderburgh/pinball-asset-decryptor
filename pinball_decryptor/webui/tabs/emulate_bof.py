@@ -30,6 +30,7 @@ from ...plugins.bof.boot_steps import BofBoot
 from ..emulate_jjp_common import (RigTabMixin, rig_off, load_audio_ctl,
                                   windows_python)
 from ..box_saves import BoxSavesMixin
+from ..emulate_project import PlayProjectMixin
 from ..emulate_replay_makers import BoFMachineReplayMixin
 from .base import TabService, rpc
 from .emulate import physical
@@ -111,7 +112,7 @@ SPLIT_NOT_SAVED = ("Each display is on its own screen, and a game shown that way
                    "states, then start the game again.")
 
 
-class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabService):
+class EmulateBoFTab(PlayProjectMixin, BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabService):
     ns = "emulate_bof"
     key = "Emulate BoF"
     label = "Emulate"
@@ -130,6 +131,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
     # save states (webui/box_saves.py)
     SLOTS_LOG = "BoF"
     BOX_RIGS = "bof"
+    PROJECT_KEEPS = True        # patching the whole game program takes a while
     #: Dune falls from 50-90 pictures a second to about 20 drawn by the processor
     SAVES_DEFAULT = False
     SAVES_LIVE_SOUND = False
@@ -178,6 +180,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
         else:
             note = ""
         self._init_box_saves()
+        self._init_project(self.bof_emulate_fun_var)    # PAD-2770
         self._mr_init()     # PAD-2376: Replay a machine game (emulate_replay_makers.py)
         self.set(intro=INTRO, fun_tip=FUN_TIP, sound_tip=SOUND_TIP,
                  switches_tip=SWITCHES_TIP,
@@ -189,6 +192,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
                         for lbl, k in CELLS],
                  note=note, up=False, ready=False, game="", split_tip=SPLIT_TIP)
         self._split_paint()
+        self._project_show()
         self._start_polling()
 
     # ------------------------------------------------------------------
@@ -205,6 +209,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
             self._restore_default_phases()
 
     def on_show(self):
+        self._project_show()
         self._show_own_phases()
         self._reload_volume()
         if self._polled_once and not self._busy:
@@ -271,6 +276,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
         if not self._starting or self._cancelling:
             return False
         self._cancelling = True
+        self._project_cancel()
         self._set_go("Canceling…", False)
         self._log("BoF: canceling the start…")
 
@@ -529,7 +535,12 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
         self.set(**kw)
 
     def _start_async(self, pad_dir=None):
-        fun = self.fun_path()
+        if self._refuse_off():
+            return
+        job = None if pad_dir else self._project_job()      # PAD-2770: the open project's changes over its original
+        if job is False:
+            return
+        fun = job.original if job else self.fun_path()
         if not fun:
             compat.messagebox.showinfo(
                 "Emulate",
@@ -539,8 +550,6 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
         if not os.path.isfile(fun):
             compat.messagebox.showinfo("Emulate", "There is no file at\n%s"
                                        % fun)
-            return
-        if self._refuse_off():
             return
         self._busy = True
         self._see_rig_starting()         # PAD-2289: whose run this is
@@ -566,13 +575,21 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
                 if bof.in_box():
                     self._log("BoF: " + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
+                project = self._project_env(job)
+                if project is None:
+                    if self._cancelling:
+                        self._split_end()
+                    else:
+                        self._split_say("failed the project could not be prepared")
+                    self._project_stopped()
+                    return
                 rc = self._run_streaming(
                     bof.rig_cmd_root(
                         "watch.sh", _rig.wsl_path(fun),
                         env=["BOF_KEYS=" + bof.title_keys(),
                              "PAD_VISIBLE=1",
                              "PAD_AUDIO=%d" % (0 if muted else 1)]
-                        + split_env + saves_env + self._plog_env()
+                        + split_env + saves_env + project + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800, on_line=self._split_line)
                 if self._cancelling:
@@ -593,6 +610,7 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
                 self._start_broke(exc)
                 self._split_say("failed %s" % exc)
             finally:
+                self._project_end(job)
                 self._release()
 
         threading.Thread(target=work, daemon=True, name="pad-bof-start").start()

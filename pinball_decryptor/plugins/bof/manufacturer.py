@@ -480,6 +480,9 @@ class BOFManufacturer(Manufacturer):
                              version_date_override=version_date_override,
                              loop_names=loop_names)
 
+    def plays_project(self, original_path):
+        return None                 # PAD-2770: pipeline.py ModifyPipeline._hand_over
+
     def extract_input_help(self):
         return ("Open a Barrels of Fun `.fun` update file (Labyrinth, Dune, "
                 "Winchester, Bon Jovi) and unpack its assets. Labyrinth, Dune "

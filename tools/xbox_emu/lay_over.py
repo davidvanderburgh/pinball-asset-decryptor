@@ -2,7 +2,7 @@
 """lay_over.py STOCK PROJECT [SLOT] - the open project's changes over the unpacked stock game (PAD-2770).  Root.
 
 STOCK is a game a rig keeps unpacked, PROJECT the folder the app made (core/lay_over.py: manifest.json and the small
-files).  Makes STOCK+project<SLOT> beside it: every file a hard link to the stock one, the changed ones files of their
+files).  Makes STOCK~project<SLOT> beside it: every file a hard link to the stock one, the changed ones files of their
 own.  Takes a second, and next to no room.
 
 The stock game is never written to.  A link shares its bytes with the stock file, so nothing here opens one for
@@ -16,12 +16,14 @@ import shutil
 import sys
 import time
 
-MARK = "+project"
+MARK = "~project"
 #: the rigs' own notes at the top of a kept game.  Files of their own in the copy: a run stamps some of them.
 NOTES = ("used", ".used", "source", "src", "src_key", "stamp", "md5", "pkg", "launcher", "machine_dir", ".complete",
          ".pad_source")
 #: never carried over: a Write would take the copy for the stock game by it (BoF)
 NOT_OURS = (".pad_id",)
+#: what the app calls the project as it was laid over; the next start uses this copy again while it is the same
+KEY = ".pad_project"
 
 
 class Refused(Exception):
@@ -80,6 +82,22 @@ def link_tree(src, dst):
     os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
+def take_tree(tree, stock, part):
+    """*tree*, a whole game the app made in this Linux, as *part*: with our own notes and drawings of *stock*."""
+    os.chmod(tree, 0o755)
+    for top, dirs, files in os.walk(tree):
+        for n in dirs + files:
+            p = os.path.join(top, n)
+            if not os.path.islink(p):
+                mode = os.stat(p).st_mode & 0o7777
+                os.chmod(p, mode | 0o444 | (0o111 if n in dirs else 0))
+    for e in os.scandir(stock):
+        if e.is_file(follow_symlinks=False) and e.name not in NOT_OURS \
+                and not os.path.lexists(os.path.join(tree, e.name)):
+            shutil.copy2(e.path, os.path.join(tree, e.name))
+    shutil.move(tree, part)             # a rename: both are in /var/tmp
+
+
 def lay_over(stock, project, slot="", say=print):
     stock = os.path.realpath(stock)
     with open(os.path.join(project, "manifest.json"), encoding="utf-8") as f:
@@ -92,12 +110,19 @@ def lay_over(stock, project, slot="", say=print):
     part = build + ".partial"
     drop(part)
     try:
-        link_tree(stock, part)
+        if man.get("tree"):
+            take_tree(man["tree"], stock, part)
+        else:
+            link_tree(stock, part)
         for name in NOT_OURS:
             drop(os.path.join(part, name))
+        drop(os.path.join(part, KEY))
+        if man.get("key"):
+            with open(os.path.join(part, KEY), "w", encoding="ascii") as f:
+                f.write(man["key"])
         for name in NOTES:
             p = os.path.join(part, name)
-            if os.path.isfile(p) and not os.path.islink(p):
+            if os.path.isfile(p) and not os.path.islink(p) and os.stat(p).st_nlink > 1:
                 write_new(p, os.path.join(stock, name), os.stat(p).st_mode & 0o7777)
         for rel in man["remove"]:
             drop(os.path.join(part, inside(rel)))
@@ -122,7 +147,7 @@ def lay_over(stock, project, slot="", say=print):
                 last = pct
                 say("project progress %d" % pct)
         now = time.time()
-        for name in ("used", ".used"):      # the stock game was played too: keep it as long as this one
+        for name in ("used", ".used", ".complete"):      # the stock game was played too: keep it as long as this one
             if os.path.isfile(os.path.join(stock, name)):
                 os.utime(os.path.join(stock, name), (now, now))
         drop(build)

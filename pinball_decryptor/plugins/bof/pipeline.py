@@ -1362,6 +1362,9 @@ class ModifyPipeline(_BasePipeline):
         ("Tidying up", 5, (0.99, 1)),
     )
 
+    #: PAD-2770: a core.lay_over.LayOver when the changes are for the emulator: nothing is packed
+    lay_over = None
+
     def __init__(self, original_fun, assets_dir, output_fun_path, game_key,
                  executor, log_cb, phase_cb, progress_cb, done_cb,
                  version_date_override=None, loop_names=None):
@@ -2450,11 +2453,49 @@ class ModifyPipeline(_BasePipeline):
             pass
         self.executor.kill()
 
+    def _take_disk_image(self, folder):
+        """PAD-2770: Bon Jovi's game program into *folder*: the emulator's own copy of it, or out of the update."""
+        from .custom_modes import tools_dir
+        here = os.path.dirname(tools_dir())
+        store, ddi, fun = (shlex.quote(self.executor.to_exec_path(p)) for p in (
+            os.path.join(here, "bofstore.py"), os.path.join(here, "bofddi.py"), self.original_fun))
+        self._log("Taking the game program...", "info")
+        try:
+            for line in self.executor.stream(
+                    f"mkdir -p {folder!r} && kept=$(python3 {store} folder --fun {fun}) && "
+                    f"if [ -f \"$kept/.complete\" ]; then cp \"$kept\"/*.x86_64 {folder!r}/; "
+                    f"else python3 {ddi} unwrap {fun} {folder!r}; fi 2>&1", timeout=TAR_EXTRACT_TIMEOUT):
+                if self._cancelled:
+                    self.executor.kill()
+                    self._check_cancel()
+                m = re.match(r"progress (\d+)", line)
+                if m:
+                    self._bp(int(m.group(1)), 100, "Taking the game program...")
+        except CommandError as e:
+            raise PipelineError("Decrypt", f"The game program could not be read out of the update:\n{e.output}")
+
+    def _hand_over(self, tree, binary, n_edits):
+        """PAD-2770: the patched game in *tree* goes to the emulator as it is, in place of being packed.  Remote access
+        and the version date are for the machine, so they are not in it."""
+        lay = self.lay_over
+        lay.changed = n_edits
+        if lay.same_linux:
+            lay.tree = tree
+            self._temp = tuple(p for p in self._temp if p != tree)
+            lay.at_end.append(lambda: self.executor.run(f"rm -rf {tree!r}", timeout=120))
+        else:
+            rel = os.path.basename(binary)
+            to = os.path.join(lay.folder, rel)
+            self.executor.run(f"cp {binary!r} {self.executor.to_exec_path(to)!r}", timeout=600)
+            lay.put(rel, to, 0o755)
+        self._done(True, "")
+
     def _run(self):
         # Fail fast if the chosen output path is an existing folder.  Otherwise
         # the whole repack runs and only dies when the finished update is put
         # there.
-        if os.path.isdir(self.output_fun_path):
+        lay = self.lay_over                 # PAD-2770: for the emulator, nothing is packed
+        if lay is None and os.path.isdir(self.output_fun_path):
             raise PipelineError(
                 "Setup",
                 f"The output path is a folder, not a file:\n"
@@ -2462,7 +2503,8 @@ class ModifyPipeline(_BasePipeline):
                 f"Choose a destination file name ending in .fun (for example "
                 f"on the Desktop), not an existing folder.")
         game_info = GAME_DB[self.game_key]
-        if game_info.get("container", "gpg") == "ddi":
+        disk_image = game_info.get("container", "gpg") == "ddi"
+        if disk_image and lay is None:
             # Bon Jovi: building an installable update is not possible yet.
             # The .fun is a signed systemd disk image (GPT + dm-verity +
             # vendor signature); re-signing it needs information we can only
@@ -2478,21 +2520,22 @@ class ModifyPipeline(_BasePipeline):
                 "assets to view or reuse. If you own a Bon Jovi machine and "
                 "want to help unlock image building, see the Write tab for what "
                 "we need.")
-        passphrase = game_info["passphrase"]
+        passphrase = game_info.get("passphrase")
         game_key = self.game_key
         # PAD-2157: the project's Remote access choice rides the update (plugins/bof/remote_access.py)
         from . import remote_access as bof_remote
         try:
-            self._remote = bof_remote.usable(
+            self._remote = None if lay is not None else bof_remote.usable(
                 game_key, bof_remote.config_for(self.assets_dir), self._log)
         except bof_remote.RemoteAccessError as e:
             raise PipelineError("Setup", str(e))
-        if game_key == "labyrinth":      # parity: Dune's and Winchester's update carries the modes, buttons with them
+        if lay is None and game_key == "labyrinth":      # parity: Dune's and Winchester's update carries the modes, buttons with them
             self._remote_buttons()
-        gpg_bin = self._resolve_gpg()
-        if not gpg_bin:
+        gpg_bin = None if disk_image else self._resolve_gpg()
+        if not gpg_bin and not disk_image:
             raise PipelineError("Decrypt", missing_gpg_text())
-        self._log(f"Using gpg: {gpg_bin}", "info")
+        if gpg_bin:
+            self._log(f"Using gpg: {gpg_bin}", "info")
 
         out_fun_wsl = self.executor.to_exec_path(self.output_fun_path)
         tmp_tar_wsl = _wsl_tmp(game_key, "_mod.tar.gz")
@@ -2505,7 +2548,9 @@ class ModifyPipeline(_BasePipeline):
         # Decrypt+Extract own 0–15%.
         self._set_phase(0)
         self._set_band(0, 12)
-        if not self._take_kept_game(self.original_fun, tmp_dir_wsl):
+        if disk_image:
+            self._take_disk_image(tmp_dir_wsl)
+        elif not self._take_kept_game(self.original_fun, tmp_dir_wsl):
             self._unpack_original(gpg_bin, passphrase, tmp_tar_wsl,
                                   tmp_dir_wsl)
         self._check_cancel()
@@ -2628,6 +2673,7 @@ class ModifyPipeline(_BasePipeline):
             self._log(f"Godot project: {n} changed file(s) since Extract.",
                       "info")
 
+        n_edits = len(changed_pck)
         modes = self._modes_for_pack(binary_wsl)
         want_defaults = self._wants_defaults()
         if want_defaults and not changed_pck and not (
@@ -2782,6 +2828,11 @@ class ModifyPipeline(_BasePipeline):
                     _patch_pck_magic(self.executor, binary_wsl,
                                      _GODOT_PCK_MAGIC, _BOF_PCK_MAGIC, self._log)
 
+            if lay is not None:
+                self._hand_over(tmp_dir_wsl, binary_wsl,
+                                n_edits + sum(len(v[2]) for v in project_todo.values()))
+                return
+
             # Update the md5 checksum file to match the patched binary
             binary_basename = os.path.basename(binary_wsl)
             self._bp(100, 100, "Checking the game program...")
@@ -2802,6 +2853,9 @@ class ModifyPipeline(_BasePipeline):
             self._log("Binary patched.", "success")
         else:
             self._log("No modified PCK files — using original binary.", "info")
+            if lay is not None:
+                self._done(True, "")
+                return
         self._check_cancel()
 
         if self._remote is not None:

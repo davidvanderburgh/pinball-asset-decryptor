@@ -8,7 +8,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { StateChip, PlayProject, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { MachineReplay } from "./emulate_mreplay.js";
 
 export const css = true;
@@ -61,6 +61,7 @@ export default function EmulateBoF() {
           <${PathField} guide="emu-card" ns="emulate_bof" k="fun" value=${s.fun} title=${s.fun_tip} history=${hist}
             placeholder="dune.fun, winchester.fun, lab.fun - or a build from Write" onBrowse=${() => call("emulate_bof.browse")} />
           <span class="small muted">${s.fun_tip}</span>
+          <${PlayProject} ns="emulate_bof" s=${s} />
         <//>
         ${s.split ? html`<${CabinetScreens} sp=${s.split} tipText=${s.split_tip} />` : null}
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}

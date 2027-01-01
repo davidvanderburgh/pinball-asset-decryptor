@@ -4825,6 +4825,10 @@ def sound_watch():
     d = padpath.dump()
     if not d or not AUDIO_CTL:
         return None
+    # PAD-2754: a Spike 3 game's /dump is the writable half of its card (s3run.sh), under the slot's folder
+    up = os.path.join(padpath.logdir() or "", "connectivity.up")
+    if os.path.isdir(up):
+        d = os.path.join(up, "dump")
     return soundwatch.SoundWatch(
         os.path.join(d, "mode.log"),
         os.path.join(os.path.dirname(AUDIO_CTL),

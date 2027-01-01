@@ -181,13 +181,24 @@ class EmulateLogMixin:
 
     def _elog_init(self):
         self._elog = None
+        self._elog_rig = None                   # the rig of this app's last run, None before one
         self._elog_lock = threading.Lock()
         self._elog_win = LogWindow(self.ctx, log_line=self._log)
 
     def _elog_dir_slot(self):
         from ..core import rigslot
         from .tabs.emulate import audio_ctl_file
-        return os.path.dirname(audio_ctl_file()), rigslot.slot()
+        d, n = os.path.dirname(audio_ctl_file()), self._elog_rig
+        if n is None:
+            n = rigslot.slot()
+            if not n:       # a Spike 3 run without a ticket is on rig 1, not 0: the run that started last
+                def started(k):
+                    try:
+                        return os.stat(os.path.join(d, "clip_names_%d.json" % k)).st_mtime
+                    except OSError:
+                        return 0.0
+                n = int(started(1) > started(0))
+        return d, n
 
     def _elog_new_run(self, project):
         """At Start: the last run's sounds go (its clips went with the clip names), and the window
@@ -230,27 +241,53 @@ class EmulateLogMixin:
         with modes of its own (the rig asks the card first and uses this only when it has none).
         ``[]`` when this build has no port: the run then lists its clips and no sounds. Blocking:
         it reads the card (the Start worker calls it)."""
-        import shutil
         import sys
-        import tempfile
         from . import emulate_rig as rig
-        from ..plugins.stern import mode_runtime as MR
         from ..plugins.stern import mode_tryit as MT
         if any(str(e).startswith("PAD_MODE_SO=") and str(e) != "PAD_MODE_SO=" for e in env):
             return []
         try:
             game_dir, version, _part = MT.card_title(card)
-            port = MR.port_file(game_dir, version)
-            obj = MR.prebuilt_object()
         except Exception as exc:                           # noqa: BLE001
             self._log("[emulate] the Sound and video log lists no sounds this run: the card's "
                       "game could not be read (%s)" % exc)
             return []
+        stage = self._elog_stage(game_dir, version, "arm")
+        if not stage:
+            return []
+        return ["PAD_SOUNDLOG_STAGE=%s" % (rig.wsl_path(stage) if sys.platform == "win32" else stage)]
+
+    def _elog_stage3(self, card):
+        """PAD-2754: a Spike 3 launch's ``--soundlog`` folder, :meth:`_elog_stage_env`'s stage with the
+        64-bit runtime and the build's Spike 3 port; None when the run then lists no sounds. The rig
+        uses only its ``soundlog.on`` for a game with a runtime of its own. Blocking, as that one."""
+        from ..plugins.stern import spike3_card
+        try:
+            game_dir, version = spike3_card.card_title(card)
+        except Exception as exc:                           # noqa: BLE001 - no key, unreadable
+            self._log("[emulate] the Sound and video log lists no sounds this run: the card's "
+                      "game could not be read (%s)" % exc)
+            return None
+        return self._elog_stage(game_dir, version, "a64")
+
+    def _elog_stage(self, game_dir, version, arch):
+        """The stage folder for one build: the pinned runtime, its port and ``soundlog.only``; None,
+        said in the log, when there is no port for it."""
+        import shutil
+        import tempfile
+        from ..plugins.stern import mode_runtime as MR
+        from ..plugins.stern import mode_tryit as MT
+        try:
+            port = MR.port_file(game_dir, version, arch)
+            obj = MR.prebuilt_object(arch)
+        except Exception as exc:                           # noqa: BLE001
+            self._log("[emulate] the Sound and video log lists no sounds this run: %s" % exc)
+            return None
         if not port:
             self._log("[emulate] the Sound and video log lists no sounds this run: there is no "
                       "port for %s %s, so the game's sound requests cannot be read (its clips "
                       "are listed)" % (game_dir or "this card", version or ""))
-            return []
+            return None
         _d, n = self._elog_dir_slot()
         stage = os.path.join(tempfile.gettempdir(), "pad_soundlog_stage_%d" % n)
         try:
@@ -264,8 +301,8 @@ class EmulateLogMixin:
         except OSError as exc:
             self._log("[emulate] the Sound and video log lists no sounds this run: its folder %s "
                       "could not be made (%s)" % (stage, exc))
-            return []
-        return ["PAD_SOUNDLOG_STAGE=%s" % (rig.wsl_path(stage) if sys.platform == "win32" else stage)]
+            return None
+        return stage
 
     def _elog_get(self):
         """The log, made on first use from the files the last run left (an app started after a run

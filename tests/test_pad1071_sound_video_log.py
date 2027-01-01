@@ -224,6 +224,8 @@ def test_a_stock_card_gets_the_stage_that_hooks_the_sound_worker_and_nothing_els
         def _elog_dir_slot(self):
             return str(tmp_path), 2
 
+        _elog_stage = ELW.EmulateLogMixin._elog_stage
+
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr(MT, "card_title", lambda card: ("deadpool_pro", "1.16.0", 2))
     port = MR.port_file("deadpool_pro", "1.16")

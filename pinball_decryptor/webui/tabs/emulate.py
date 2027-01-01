@@ -3353,7 +3353,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                   "untouched, and PAD_RUNTIME=0 goes back to using it."
                   % runtime.DISTRO)
 
-    def _clip_names_for_run(self):
+    def _clip_names_for_run(self, slot=None):
         """PAD-827: the playfield window's CLIPS list names each clip as the
         project's Video tab row does, from a map beside the volume file; what
         it sees comes back beside it and the status poll folds it into the
@@ -3361,7 +3361,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         from ...core import rigslot
         from ...plugins.stern import clip_seen
         d = os.path.dirname(audio_ctl_file())
-        n = rigslot.slot()
+        n = self._elog_rig = rigslot.slot() if slot is None else slot
         project = self._assets()
         named = clip_seen.write_names(clip_seen.names_file(d, n), project)
         self._clip_merger = (clip_seen.Merger(clip_seen.seen_file(d, n), project)
@@ -3961,6 +3961,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._starting = True
         self._cancel_prepare = False
         self._s3_slot = slot
+        self._clip_names_for_run(slot)      # PAD-2754: the Sound and video log, as a Spike 2 run's
         self._s3_label = "Starting Spike 3…"
         self._s3_foot = ("boot", 40, "Starting the Spike 3 emulator")
         self._run_label(False, True)
@@ -4036,6 +4037,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                     kv = dict(e.split("=", 1) for e in more if "=" in e)
                     mode_so, mode_files = kv.get("PAD_S3_MODE_SO"), kv.get("PAD_S3_MODE_FILES")
                     walk = kv.get("PAD_S3_AUTOGUIDE") == "walk"
+                if ovr is not None and (mode_so or mode_files):     # PAD-2722: which rows are the user's files
+                    self._elog_replaced(ovr[1], self._leave_out())
                 restore, self._s3_restore = self._s3_restore, None
                 # PAD-2149: "Show it through the machine's screen" - the same renderer
                 # filter as a Spike 2 run's (PAD-408), handed through the launcher
@@ -4045,7 +4048,8 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                             audio_ctl=audio_ctl_file() if audio else None,
                                             restore=None if (mode_so or mode_files) else restore,
                                             mode_so=mode_so, mode_files=mode_files,
-                                            screen_glsl=screen, walk_setup=walk)
+                                            screen_glsl=screen, walk_setup=walk,
+                                            soundlog=self._elog_stage3(card))
                 self._run_argv = cmd = list(cmd)
                 self._log("[emulate] %s" % " ".join(str(c) for c in cmd))
                 self._proc = self._popen(cmd, stdout=subprocess.PIPE,

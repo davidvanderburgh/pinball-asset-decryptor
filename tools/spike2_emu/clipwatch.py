@@ -66,6 +66,17 @@ def short(p):
     return p[i + len("scene.assets/"):] if i >= 0 else p
 
 
+#: PAD-2754: a Spike 3 clip's path is the whole one, under the image's folder on a multi-boot card
+S3_PATH = re.compile(r"^/games/(?:pad/img\d+/)?[^/]+/(.+)$")
+
+
+def named(names, path):
+    """[rel, name] of *path* in load_names' map, or None."""
+    got = names.get(path)
+    m = None if got else S3_PATH.match(path)
+    return names.get("./" + m.group(1)) if m else got
+
+
 def load_names(path, game=""):
     """{guest path: [rel, name]} from the Emulate tab's file, or {} - also
     when the file is another title's (a project of one card, a run of another:
@@ -221,7 +232,7 @@ class ClipWatch:
             self.clips.remove(clip)
             clip.ch, clip.t, clip.dur, clip.seen = ch, t, dur, now
         else:
-            rel, name = (self.names().get(path) or [None, None])
+            rel, name = (named(self.names(), path) or [None, None])
             clip = Clip(path, name or short(path), rel, ch, t, dur, now)
         clip.played(switch)
         self.clips.appendleft(clip)

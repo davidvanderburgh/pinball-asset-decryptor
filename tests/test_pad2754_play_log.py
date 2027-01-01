@@ -165,3 +165,53 @@ def test_the_log_is_asked_for_only_by_a_tab_that_has_it():
     assert t._plog_env() == ["PAD_PLAYLOG=1"]
     assert isinstance(EP.resolver_for("ap", ""), play_log.Files)
     assert type(EP.resolver_for("ap:no_such", "")) is play_log.Files
+
+
+# ---- Spike 3 ------------------------------------------------------------------------------------------------------
+def test_a_spike3_start_gets_the_64_bit_stage_and_names_its_files_by_its_own_rig(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.stern import mode_runtime as MR
+    from pinball_decryptor.plugins.stern import spike3_card
+    from pinball_decryptor.webui import emulate_log as ELW
+    said = []
+
+    class Tab(ELW.EmulateLogMixin):
+        _elog_rig = 1
+
+        def _log(self, line):
+            said.append(line)
+
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(spike3_card, "card_title", lambda card: ("fallout_le", "0.83.0"))
+    stage = Tab()._elog_stage3("card.raw")
+    assert os.path.basename(stage) == "pad_soundlog_stage_1"
+    so = [f for f in os.listdir(stage) if f.endswith(".so")]
+    with open(os.path.join(stage, so[0]), "rb") as f, open(MR.prebuilt_object("a64"), "rb") as g:
+        assert f.read() == g.read()
+    with open(os.path.join(stage, "game.port"), "rb") as f, \
+            open(MR.port_file("fallout_le", "0.83", "a64"), "rb") as g:
+        assert f.read() == g.read()
+    monkeypatch.setattr(spike3_card, "card_title", lambda card: ("some_title", "9.9"))
+    assert Tab()._elog_stage3("card.raw") is None and "no port for some_title" in said[-1]
+
+
+def test_the_spike3_rig_reads_the_stage_by_the_names_the_app_gives_it():
+    """The app's folder, the launcher's option and what s3run.sh copies out of it are one contract."""
+    from pinball_decryptor.plugins.stern import mode_tryit as MT
+    with open(os.path.join(ROOT, "tools", "spike3_emu", "s3run.sh"), encoding="utf-8") as f:
+        run = f.read()
+    with open(os.path.join(ROOT, "tools", "spike3_emu", "s3launch.sh"), encoding="utf-8") as f:
+        assert "--soundlog) export PAD_S3_SOUNDLOG=" in f.read()
+    block = run[run.index('if [ -n "${PAD_S3_SOUNDLOG:-}" ]'):run.index("# PAD-1796: PAD_S3_REC=<host")]
+    assert "$PAD_S3_SOUNDLOG/%s" % MT.OBJECT_NAME in block and "$PAD_S3_SOUNDLOG/%s" % MT.PORT_NAME in block
+    # before the preload list is used, after the card's own modes were looked at
+    assert run.index("PAD_S3_MODE_SO:+not }preloaded") < run.index(block) < run.index("PAD_S3_PRELOAD_FRONT")
+
+
+def test_a_spike3_clip_is_named_from_the_same_map_as_a_spike2_one():
+    sys.path.insert(0, os.path.join(ROOT, "tools", "spike2_emu"))
+    import clipwatch
+    names = {"./assets/lcd/a/7.asset": ["video/intro.mp4", "intro"]}
+    for path in ("./assets/lcd/a/7.asset", "/games/fallout_le/assets/lcd/a/7.asset",
+                 "/games/pad/img2/fallout_le/assets/lcd/a/7.asset"):
+        assert clipwatch.named(names, path) == ["video/intro.mp4", "intro"]
+    assert clipwatch.named(names, "/games/fallout_le/assets/lcd/b/7.asset") is None

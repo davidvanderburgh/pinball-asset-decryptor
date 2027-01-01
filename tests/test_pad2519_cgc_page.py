@@ -87,6 +87,27 @@ def test_pedrettis_data_file_carries_the_page(tmp_path):
     assert page == (7, 1, 0, 0, -2, 2, 1, 0, 0, 0, *port["flippers"], 1)
 
 
+def test_the_page_is_packed_the_way_the_header_has_it():
+    """PAD-2736: the header's first field grew to 16 bits and the size stayed 28, so nothing noticed that every
+    setting was read one place off.  The packing is held against the header's own fields."""
+    import ctypes as C
+    import re
+    text = re.sub(r"/\*.*?\*/", "", _src("tools", "padvm", "padrules.h"), flags=re.S)
+    keys = int(re.search(r"#define PR_PAGE_KEYS (\d+)", text).group(1))
+    fields = []
+    for kind, names in re.findall(r"(u?int\d+_t) ([^;]+);", re.search(r"struct pr_page \{(.*?)\};", text, re.S).group(1)):
+        for name in names.split(","):
+            name, n = re.fullmatch(r"\s*(\w+)(?:\[(\w+)\])?\s*", name).groups()
+            one = getattr(C, "c_" + kind[:-2])
+            fields.append((name, one * (keys if n == "PR_PAGE_KEYS" else int(n)) if n else one))
+    page = type("Page", (C.LittleEndianStructure,), {"_fields_": fields})
+    packed = R.PAGE_LAYOUT
+    assert struct.calcsize(packed) == C.sizeof(page)
+    values = [7, *range(-3, keys - 3), -20, 21, 0x12345, *range(70, 77)]
+    got = page.from_buffer_copy(struct.pack(packed, *values))
+    assert [got.rows, *got.start, got.left, got.right, got.takes, *got.share] == values
+
+
 def test_a_title_without_known_buttons_is_refused(tmp_path):
     _d, port = _folder(tmp_path, "MM")
     port = {k: v for k, v in port.items() if k != "flippers"}

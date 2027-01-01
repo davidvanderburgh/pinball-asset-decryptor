@@ -18,7 +18,12 @@
  * there the library does nothing at all.
  *
  * Settings: pad_mods/scorefeed.cfg in the game's folder (plugins/cgc/score_feed.py writes it).  What it did:
- * /run/pad-feed.log on the machine, or $PAD_FEED_LOG.  Built once by build_feed.py; the app ships cgc_feed.so. */
+ * /run/pad-feed.log on the machine, or $PAD_FEED_LOG.  Built once by build_feed.py; the app ships cgc_feed.so.
+ *
+ * Pedretti's Tales of the Arabian Nights (PAD-2736) is Cactus Canyon's engine built for a 64-bit Raspberry Pi.  There
+ * this file is part of the modes' library (tools/pedretti_emu/modes/build_totan.py, -DPED_FEED): the settings come from
+ * the end of the game program, and padrules_z5.c starts it and hands it the frames and the sound.  What it did:
+ * /tmp/pad_vm/feed.log. */
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <dlfcn.h>
@@ -27,6 +32,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -41,6 +47,11 @@
 
 #define POLL_MS     20
 #define LOG_CAP     65536       /* /run is memory: the log starts over past this */
+#ifdef PED_FEED
+#define FEED_LOG    "/tmp/pad_vm/feed.log"
+#else
+#define FEED_LOG    "/run/pad-feed.log"
+#endif
 
 /* ---- what jjp_feed.c needs from its host ---------------------------------------------------------------------- */
 static long now_ms(void)
@@ -60,7 +71,10 @@ static void lg(const char *fmt, ...)
     pthread_mutex_lock(&log_mu);
     if (!log_f) {
         const char *p = getenv("PAD_FEED_LOG");
-        log_f = fopen(p && *p ? p : "/run/pad-feed.log", "we");
+#ifdef PED_FEED
+        mkdir("/tmp/pad_vm", 0755);     /* the modes make it too, but later */
+#endif
+        log_f = fopen(p && *p ? p : FEED_LOG, "we");
         if (!log_f) log_f = stderr;
     }
     if (log_f != stderr && ftell(log_f) > LOG_CAP) { rewind(log_f); if (ftruncate(fileno(log_f), 0)) { } }
@@ -82,9 +96,22 @@ static void feed_game_type(char *type, size_t tcap, char *chal, size_t ccap)
     snprintf(type, tcap, "standard");
     if (ccap) *chal = 0;
 }
+#ifdef PED_FEED                 /* jjp_feed.c opens its settings by name: here they are in memory */
+static const char *ped_text;
+static size_t ped_len;
+static FILE *ped_open(const char *path, const char *mode)
+{
+    const char *at = strrchr(path, '/');
+    if (!at || strcmp(at, "/scorefeed.cfg")) return fopen(path, mode);
+    return fmemopen((void *)(uintptr_t)ped_text, ped_len, mode);
+}
+#define fopen ped_open
+#endif
 #include "../jjp_emu/jjp_feed.c"
+#undef fopen
 #include "cgc_names.h"
 
+#ifndef PED_FEED                /* parity: pp exports its names, so none of its file is read */
 /* ---- the program ---------------------------------------------------------------------------------------------- */
 static uint8_t *exe;
 static size_t exe_size;
@@ -136,6 +163,8 @@ static int exe_bytes(uint32_t addr, const uint8_t *want, size_t n)
     return 0;
 }
 
+#endif
+
 /* ---- the three readers ---------------------------------------------------------------------------------------- */
 struct seen {
     int in_game, players, up, ball;     /* up and ball from 1; 0: not known */
@@ -150,6 +179,7 @@ static void (*game_read)(struct seen *);
 struct room { int balls; long tilts, jackpots; };
 static void (*room_read)(struct room *);
 
+#ifndef PED_FEED                /* parity: the remakes that are still the Williams ROM */
 /* MM, AFM, MB: the Williams ROM's own RAM.  The players, the player and ball up and the scores all stay as they were
  * once a game is over; `over` is the ROM's own flag for that (1 in attract, 0 in a game).  The same addresses are in the
  * public PinMAME memory maps of these ROMs. */
@@ -212,7 +242,14 @@ static void wpc_read(struct seen *g)
     }
 }
 
-/* CC 1.13: CGC's own engine */
+#endif
+
+/* CC 1.13: CGC's own engine; and Arabian Nights, the same one, whose state has more before these */
+#ifdef PED_FEED
+#define CC_TILT 0x16c
+#else
+#define CC_TILT 0x11c
+#endif
 static const volatile uint8_t *cc_sys;
 static uint32_t (*cc_nvram)(int, int);
 static void *(*cc_scores)(void);
@@ -222,14 +259,15 @@ static void cc_read(struct seen *g)
     int n = (int)(cc_nvram(0x44, 1) & 0xff);
     const volatile uint8_t *s = cc_scores();
     g->players = n >= 1 && n <= 4 ? n : 0;
-    g->in_game = g->players > 0 && !cc_sys[0x11d];
+    g->in_game = g->players > 0 && !cc_sys[CC_TILT + 1];
     g->idle = !g->in_game;
-    g->up = cc_sys[0x11f];
-    g->ball = cc_sys[0x120];
+    g->up = cc_sys[CC_TILT + 3];
+    g->ball = cc_sys[CC_TILT + 4];
     for (int p = 1; p <= FEED_PLAYERS; p++)
         g->score[p] = s && p <= g->players ? *(const volatile int64_t *)(s + (p - 1) * 16) : 0;
 }
 
+#ifndef PED_FEED                /* parity: PAD-2529, what Arabian Nights says of its balls and jackpots is not known */
 /* the audits that count a jackpot: gold mine, bionic, marshal, marshal super, drunken, showdown, high noon boss */
 static const int CC_JACKPOTS[] = { 40, 78, 89, 91, 93, 96, 117 };
 static uint32_t (*cc_audit)(int);
@@ -238,7 +276,7 @@ static void cc_room(struct room *r)
 {
     int n = cc_sys[0x18c] - cc_sys[0x195];          /* the balls not locked, less the ones in the trough */
     r->balls = n >= 0 && n <= 8 ? n : -1;
-    r->tilts = cc_sys[0x11c] != 0;                  /* this ball tilted */
+    r->tilts = cc_sys[CC_TILT] != 0;                /* this ball tilted */
     r->jackpots = cc_audit ? 0 : -1;
     for (unsigned i = 0; cc_audit && i < sizeof CC_JACKPOTS / sizeof CC_JACKPOTS[0]; i++)
         r->jackpots += (long)(cc_audit(CC_JACKPOTS[i]) & 0xffffff);
@@ -325,6 +363,7 @@ static const char *game_find(void)
     }
     return NULL;
 }
+#endif
 
 /* ---- the thread ----------------------------------------------------------------------------------------------- */
 static struct seen cur;                 /* the last steady look; the feed's callbacks read it under feed_mu */
@@ -532,10 +571,83 @@ static void *watch(void *arg)
     return NULL;
 }
 
-__attribute__((constructor)) static void cgc_feed_init(void)
+/* the settings are read: what the feed asks the game, and what it can do with a name */
+static void feed_wire(const char *name)
+{
+    if (feed.post) lg("score feed: %s, posting to %s%s", name, feed.url, feed.live ? ", also during the game" : "");
+    else lg("room lights: %s", name);
+    RL_ROOM("ready");                   /* PAD-2616 */
+    feed_score_get = cf_score;
+    feed_player_up = cf_player_up;
+    feed_num_players = cf_players;
+    if (feed.live) { names_voice_here = cn_voice; names_on("plain", 1, 1); }      /* the dots have no accented letters */
+}
+
+static void feed_go(void)
 {
     sigset_t all, old;
     pthread_t th;
+    sigfillset(&all);                   /* the game's signals stay the game's threads' */
+    pthread_sigmask(SIG_SETMASK, &all, &old);
+    if (pthread_create(&th, NULL, watch, NULL) == 0) pthread_detach(th);
+    else lg("score feed: FAIL - no thread to look from");
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+}
+
+#ifdef PED_FEED
+/* ---- Arabian Nights: what padrules_z5.c calls ------------------------------------------------------------------- */
+static int ped_on;
+
+/* as the library is loaded, before the program opens its sound */
+void ped_feed_load(const char *text, size_t len)
+{
+    ped_text = text;
+    ped_len = len;
+    *(void **)&cc_sys = dlsym(RTLD_DEFAULT, "sys");
+    *(void **)&cc_nvram = dlsym(RTLD_DEFAULT, "z5_nvram_read");
+    *(void **)&cc_scores = dlsym(RTLD_DEFAULT, "NVP_get_scores");
+    if (!cc_sys || !cc_nvram || !cc_scores || !feed_load("")) return;
+    game_read = cc_read;
+    feed_wire("Tales of the Arabian Nights");
+    ped_on = 1;
+}
+
+/* a picture about to be shown, and its memory (NULL: not one of the program's own) */
+void ped_feed_frame(uint32_t fb, uint8_t *p, uint32_t pitch, uint32_t w, uint32_t h)
+{
+    if (!ped_on) return;
+    if (ped_on == 1) { ped_on = 2; feed_go(); }         /* the program is up: its state can be read */
+    if (!fb || !(names.ask || chat_wanted())) return;
+    for (int i = 0; p && i < CN_BUFS; i++) {
+        struct cn_buf *b = &cn_buf[i];
+        if (b->id == fb) break;
+        if (b->id) continue;
+        *b = (struct cn_buf){.id = fb, .pitch = pitch, .w = w, .h = h, .tried = 1};
+        if (cn_room(b)) b->p = p;
+        break;
+    }
+    cn_frame(-1, fb);
+}
+
+/* the request the program opens its sound with: ours with the voices mixed in, or *want* as it is */
+const void *ped_feed_sound(const void *want, void *mine)
+{
+    const cn_spec *w = want;
+    cn_spec *m = mine;
+    if (!ped_on || !names.ask || !w || !w->callback) return want;
+    if (w->format != 0x8010 || w->freq < 8000 || w->channels < 1 || w->channels > 8) {
+        lg("names: the game's sound is format 0x%x at %d Hz: names are not spoken here", w->format, w->freq);
+        return want;
+    }
+    *m = *w;
+    cn.game = w->callback; cn.freq = w->freq; cn.channels = w->channels; cn.ok = 1;
+    m->callback = cn_sound;
+    lg("names: spoken over the game's sound (%d Hz, %d channel(s))", cn.freq, cn.channels);
+    return m;
+}
+#else
+__attribute__((constructor)) static void cgc_feed_init(void)
+{
     const char *dir = getenv("PAD_FEED_DIR"), *name;
     if (!exe_map()) return;
     name = game_find();
@@ -545,16 +657,7 @@ __attribute__((constructor)) static void cgc_feed_init(void)
     munmap(exe, exe_size);
     exe = NULL;
     if (!name) return;
-    if (feed.post) lg("score feed: %s, posting to %s%s", name, feed.url, feed.live ? ", also during the game" : "");
-    else lg("room lights: %s", name);
-    RL_ROOM("ready");                   /* PAD-2616 */
-    feed_score_get = cf_score;
-    feed_player_up = cf_player_up;
-    feed_num_players = cf_players;
-    if (feed.live) { names_voice_here = cn_voice; names_on("plain", 1, 1); }      /* the dots have no accented letters */
-    sigfillset(&all);                   /* the game's signals stay the game's threads' */
-    pthread_sigmask(SIG_SETMASK, &all, &old);
-    if (pthread_create(&th, NULL, watch, NULL) == 0) pthread_detach(th);
-    else lg("score feed: FAIL - no thread to look from");
-    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    feed_wire(name);
+    feed_go();
 }
+#endif

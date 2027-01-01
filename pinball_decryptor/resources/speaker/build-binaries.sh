@@ -1,7 +1,7 @@
 #!/bin/sh
-# build-binaries.sh - rebuild the two receivers of the Network tab's Speaker
-# page: armv7/shairport-sync (AirPlay, PAD-2714) and armv7/dlna-speaker (DLNA,
-# for Android, PAD-2802). Run it on Linux (WSL will do) with curl, make and
+# build-binaries.sh - rebuild the receivers of the Network tab's Speaker page:
+# armv7/shairport-sync (AirPlay, PAD-2714), armv7/dlna-speaker (DLNA, for
+# Android, PAD-2802) and armv7/bt-speaker (Bluetooth, PAD-2802). Run it on Linux (WSL will do) with curl, make and
 # patch; no root, no Docker. It downloads, checks and builds:
 #
 #   shairport-sync 4.3.7   classic AirPlay only, sound out to a pipe, its own
@@ -9,7 +9,9 @@
 #   mbed TLS 2.28.10       only its libmbedcrypto is linked
 #   popt 1.19              the command line
 #   FFmpeg 7.1.6           fetches and decodes what dlna-speaker.c (here) plays:
-#                          sound only, http only, nothing under the GPL
+#                          sound only, http only, nothing under the GPL. A
+#                          second, smaller build of it decodes SBC, the
+#                          format of Bluetooth music, for bt-speaker.c
 #   musl.cc cross gcc      static musl armhf, so the binary needs nothing from
 #                          the card
 #
@@ -116,6 +118,7 @@ cd ..
 sed -i 's/s->mime_type = av_get_token((const char \*\*)&p, ";");/s->mime_type = av_strdup(p);/' ff/libavformat/http.c
 grep -q 's->mime_type = av_strdup(p);' ff/libavformat/http.c
 # no --enable-gpl, no --enable-nonfree: what is built is LGPL 2.1 or later
+rm -rf ffbt; cp -R ff ffbt
 ( cd ff && ./configure --enable-cross-compile --cross-prefix="$TC" --target-os=linux --arch=arm --cpu=cortex-a9 \
     --enable-neon --extra-cflags="$CF" --disable-everything --disable-autodetect --disable-programs --disable-doc \
     --disable-avdevice --disable-avfilter --disable-swscale --disable-postproc --disable-debug --enable-network \
@@ -125,7 +128,16 @@ grep -q 's->mime_type = av_strdup(p);' ff/libavformat/http.c
 "${TC}gcc" $CF -std=gnu11 -Wall -Wextra -static -pthread -Iff "$HERE/dlna-speaker.c" ff/libavformat/libavformat.a \
   ff/libavcodec/libavcodec.a ff/libswresample/libswresample.a ff/libavutil/libavutil.a -lm -Wl,--gc-sections -s -o dlna-speaker
 
+# bt-speaker has its own, so what it needs never changes dlna-speaker
+( cd ffbt && ./configure --enable-cross-compile --cross-prefix="$TC" --target-os=linux --arch=arm --cpu=cortex-a9 \
+    --enable-neon --extra-cflags="$CF" --disable-everything --disable-autodetect --disable-programs --disable-doc \
+    --disable-avdevice --disable-avfilter --disable-avformat --disable-swscale --disable-postproc --disable-debug \
+    --disable-network --enable-decoder=sbc >../ffbt.log 2>&1 && make -j"$(nproc)" >>../ffbt.log 2>&1 )
+"${TC}gcc" $CF -std=gnu11 -Wall -Wextra -static -pthread -Iffbt "$HERE/bt-speaker.c" ffbt/libavcodec/libavcodec.a \
+  ffbt/libswresample/libswresample.a ffbt/libavutil/libavutil.a -lm -Wl,--gc-sections -s -o bt-speaker
+
 mkdir -p "$HERE/armv7"
+cp bt-speaker "$HERE/armv7/bt-speaker"
 cp dlna-speaker "$HERE/armv7/dlna-speaker"
 cp ff/COPYING.LGPLv2.1 "$HERE/LICENSE.ffmpeg"
 cp shairport-sync "$HERE/armv7/shairport-sync"

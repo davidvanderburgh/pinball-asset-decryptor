@@ -310,7 +310,7 @@ class PhoneHost:
         labels = remote_buttons.labels(remote_buttons.platform_of(mfr) if mfr else "")
         self._snap = dict(parts=phone_page.parts(mfr), labels=labels, words=phone_page.buttons_words(mfr, host), running=bool(net.get("running")), host=host, maker=bool(mfr),
                           machine=net.get("machine_game") or "", levels=bool(mfr) and players.offered(mfr),
-                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
+                          no_handicap=NO_HANDICAP if getattr(mfr, "key", "stern") == "stern" and getattr(mfr, "current_era", "") != "spike1" else NO_HANDICAP_MAKERS)     # parity: the wording only, each names its own tab
         if net.get("players_levels") != self._snap["levels"]:
             net.set(players_levels=self._snap["levels"])
         if not net.get("trophies"):
@@ -657,7 +657,8 @@ class PhoneHost:
             return False
         if not modes.set_score_feed(True, to):
             return False
-        if not modes.get("feed_live") and not modes.get("feed_serial"):     # Spike 1 sends a finished game only
+        # parity: SAM keeps to the finished games it was asked for. Spike 1's names come back during a game (PAD-2736)
+        if not modes.get("feed_live") and not self.net.get("sam"):
             modes.set_score_feed_live(True)
         return True
 

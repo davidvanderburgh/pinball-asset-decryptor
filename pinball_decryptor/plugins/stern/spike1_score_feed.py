@@ -3,7 +3,8 @@
 A Spike 1 machine cannot reach a server: Stern built its kernel without networking, so no network adapter works in it.
 Its kernel does know the FT232R USB serial adapter. The game program PAD writes (tools/padvm/s1/s1_scorefeed.h) sends
 one line of JSON down it after each game, the same JSON a Spike 2 machine posts, and a relay beside the machine
-(resources/score_relay, an ESP32, a Raspberry Pi or a PC) posts it.
+(resources/score_relay, an ESP32, a Raspberry Pi or a PC) posts it. With one more wire the relay sends the server's
+answer back during a game: the players' names and their handicaps (PAD-2736, s1_names.h).
 
 The setting is kept in the project where Spike 2's is (:mod:`.score_feed`). The tick alone puts the feed on the card;
 the address goes into the relay program, never on the card."""
@@ -17,7 +18,8 @@ url_problem = _SF.url_problem
 LIVE_LABEL, OVERLAY_TIP = _SF.LIVE_LABEL, _SF.OVERLAY_TIP
 #: PAD-2669. Off by default: the port is then in use all through a game, not only after it
 LIVE_TIP = ("Also sends a game's start and end, your own modes' start and end, and the scores every 2 seconds as they change. "
-            "The TV page and the topper screen then follow the game live. Save the relay program again and put it on your "
+            "The TV page and the topper screen then follow the game live. The players' names and handicaps need it too, and one "
+            "more wire from the relay to the machine. Save the relay program again and put it on your "
             "board or computer. Off by default.")
 LIVE_NOTE = "Write puts it on the card. Untick it if the machine ever stops during a game."
 PLACEHOLDER = _SF.PLACEHOLDER
@@ -112,7 +114,7 @@ FIELDS = (
     ("scores", "array of integers", "each player's final score, player 1 first (one per player)"),
     ("insider", "array of nulls", "one null per player: Spike 1 has no player logins"),
 )
-ANSWER = ("Answer with any 2xx status (200 or 204); the body is not read. The relay keeps the last 20 reports and "
+ANSWER = ("Answer with any 2xx status (200 or 204). The body of this post is not read. The relay keeps the last 20 reports and "
           "tries every 10 s until your server takes them. The game never waits for the relay or your server.")
 
 

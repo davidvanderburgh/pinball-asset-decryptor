@@ -149,7 +149,7 @@ def test_every_maker_with_a_way_back_to_the_app_offers_it(monkeypatch):
     registry.load_plugins()
     makers = {m.key: m for m in registry.all_manufacturers()}
     monkeypatch.setattr(makers["stern"], "_era", "spike2")      # an earlier test may have left it on another
-    assert {k for k, m in makers.items() if TV.offered(m)} == {"stern", "jjp", "pb", "bof", "spooky", "ap", "dp", "cgc"}
+    assert {k for k, m in makers.items() if TV.offered(m)} == {"stern", "jjp", "pb", "bof", "spooky", "ap", "dp", "cgc", "pedretti"}
     assert not TV.offered(None)
 
 

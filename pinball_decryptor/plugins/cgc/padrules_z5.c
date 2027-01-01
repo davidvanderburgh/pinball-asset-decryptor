@@ -33,7 +33,9 @@
  *     linked, so the frame call is taken in pp's own jump table instead of by name;
  *   - the app builds it once: the project's modes are data at the end of pp (core/padrules.py data_blob);
  *   - the video mode player (vm_cgc_runtime.h) is in the same library, and the project's video mode in the same data
- *     (PAD-2510): this file starts it and calls it once a frame.
+ *     (PAD-2510): this file starts it and calls it once a frame;
+ *   - so is the score feed, which the Chicago Gaming games preload as a library of its own (PAD-2736), with its settings
+ *     in the same data: it gets each picture and the sound from here.
  *
  * The operator's settings page (PAD-2519) is padrules_page.h: worked from the same tick, painted as a frame is shown.
  */
@@ -58,6 +60,10 @@
 int vmc_ped_start(const uint8_t *block, size_t len);
 void vmc_ped_frame(uint32_t fb, const uint32_t *conns);
 extern volatile int pad_vm_playing;
+/* the score feed, the players' names and the chat's vote (tools/cgc_emu/cgc_feed.c, PAD-2736) */
+void ped_feed_load(const char *text, size_t len);
+void ped_feed_frame(uint32_t fb, uint8_t *p, uint32_t pitch, uint32_t w, uint32_t h);
+const void *ped_feed_sound(const void *want, void *mine);
 #endif
 
 #define CGR_LOG "/tmp/pad_vm/rules.log"
@@ -225,10 +231,8 @@ static int64_t cgr_score_of(int player)
 
 /* ------------------------------------------------------------------ outputs the rules own -- */
 
-#ifndef __aarch64__                       /* parity: Pedretti (the 64-bit games) has no Score feed for a vote to come in by */
 #include "padrules_votes.h"               /* PAD-2580: what the chat's vote can have done */
 __attribute__((visibility("default"))) struct pad_votes pad_votes;
-#endif
 
 static int8_t cgr_lamp_own[90];          /* by WPC number: -1 the game's, 0 off, 1 on */
 static uint32_t cgr_lamp_rgb[90];         /* the mode's own colour, 0 the lamp's (colour lamps only) */
@@ -252,12 +256,12 @@ static void cgr_lamps(int ours)
         const struct z5_lamp_led *e = &z5_lamp_leds[i];
         float rgb[3] = {0, 0, 0};
         uint8_t *led;
-        int n, bit = 0;
+        int n, dark = pad_votes.dark, bit = 0;
         while (bit < 8 && !((e->mask >> bit) & 1)) bit++;
         if (bit > 7 || e->col > 7 || e->led < 0 || e->led >= Z5_LEDS) continue;
         n = (e->col + 1) * 10 + bit + 1;
         led = z5_leds + e->led * 304;
-        if (!ours || cgr_lamp_own[n] < 0) {
+        if (!ours || (cgr_lamp_own[n] < 0 && !dark)) {
             if (cgr_lamp_was[i]) {
                 *(int32_t *)(led + 4) = cgr_lamp_was[i] - 1;
                 *(int32_t *)(led + 0xf8) = 0;
@@ -266,7 +270,7 @@ static void cgr_lamps(int ours)
             continue;
         }
         if (!cgr_lamp_was[i]) cgr_lamp_was[i] = (uint8_t)(1 + (*(int32_t *)(led + 4) & 3));
-        for (k = 0; cgr_lamp_own[n] && k < 3; k++)
+        for (k = 0; cgr_lamp_own[n] && !dark && k < 3; k++)
             rgb[k] = cgr_lamp_rgb[n] ? (float)((cgr_lamp_rgb[n] >> (16 - 8 * k)) & 0xff) / 255.0f : e->rgb[k];
         memcpy(led + 0xfc, rgb, sizeof rgb);
         *(int32_t *)(led + 0xf8) = 20;
@@ -417,12 +421,16 @@ static const struct pr_data *cgr_data;
 static struct pr_page cgr_page;
 #define CGR_DATA (*cgr_data)
 #define CGR_PAGE cgr_page
+#define PR_PAGE cgr_page                 /* padrules_votes.h's names for it */
+#define PR_NAMED (cgr_page.rows & 1)     /* the page has the Handicap rows: title.cfg has the option on (PAD-2736) */
 
-/* with a video mode the data is this, the modes' data from +16 (none: 0 long), then the video mode's from the next
- * multiple of 16; without one it is the modes' data alone */
-struct cgr_both { char mark[4]; uint32_t rules, video, spare; };
+/* with a video mode or the score feed the data is this, the modes' data from +16 (none: 0 long), then the video mode's
+ * from the next multiple of 16 and the feed's settings from the one after it; without them it is the modes' data alone */
+struct cgr_both { char mark[4]; uint32_t rules, video, feed; };
 static uint8_t *cgr_video;
 static size_t cgr_video_len;
+static char *cgr_feed;                   /* scorefeed.cfg, as plugins/pedretti/score_feed.py writes it */
+static size_t cgr_feed_len;
 
 static int cgr_load_data(void)
 {
@@ -444,6 +452,11 @@ static int cgr_load_data(void)
         if (v.video && (cgr_video = malloc(v.video))) {
             memcpy(cgr_video, m + t.data_at + at, v.video);
             cgr_video_len = v.video;
+        }
+        at += ((size_t)v.video + 15) & ~(size_t)15;
+        if (v.feed && at <= t.data_len && v.feed <= t.data_len - at && (cgr_feed = malloc(v.feed))) {
+            memcpy(cgr_feed, m + t.data_at + at, v.feed);
+            cgr_feed_len = v.feed;
         }
         t.data_at += sizeof v;
         t.data_len = v.rules;
@@ -470,7 +483,7 @@ bad:
     free(d);
 out:
     munmap(m, size);
-    return cgr_data != 0 || cgr_video != 0;
+    return cgr_data != 0 || cgr_video != 0 || cgr_feed != 0;
 }
 #else
 #include "padrules_data.h"
@@ -552,7 +565,6 @@ static void cgr_ball_over(void)
     if (cgr_live) { pr_ball_end(); cgr_live = 0; }
 }
 
-#ifndef __aarch64__                       /* parity: as at the first padrules_votes.h */
 static void pv_unpay(uint64_t points)
 {
     uint8_t *s = z5_scores();
@@ -563,7 +575,6 @@ static void pv_unpay(uint64_t points)
 }
 #define PV_HOST
 #include "padrules_votes.h"
-#endif
 
 static void cgr_tick(void)
 {
@@ -583,9 +594,7 @@ static void cgr_tick(void)
         cgr_seed();
         pg_init();
         pr_init(&CGR_DATA);
-#ifndef __aarch64__                       /* parity: as at the first padrules_votes.h */
         pv_init();
-#endif
         PR_SAY("%d custom modes ready in the game program (" CGR_MAKER ")", CGR_DATA.count);
     }
     last = t;
@@ -630,9 +639,7 @@ static void cgr_tick(void)
         cgr_sw_was[lin] = (uint8_t)c;
     }
     pr_tick();
-#ifndef __aarch64__                       /* parity: as at the first padrules_votes.h */
     pv_tick();
-#endif
     cgr_outputs(1);
 }
 
@@ -660,24 +667,29 @@ static cgr_crtc_fn cgr_crtc_real;
 
 /* the picture's memory: z5_video_flip hands over a pointer into its own screen record (the screen's outputs, at +0xcc),
  * whose three pictures, 40 bytes each from +0x10, hold their memory at +0x18 and their id at +0x20 */
-static uint32_t cgp_shown(int fd, uint32_t fb, const uint32_t *conns)
+static uint8_t *cgr_picture(uint32_t fb, const uint32_t *conns)
 {
     const uint8_t *dev = (const uint8_t *)conns - 0xcc;
     int i;
-    if (!PG.open || !conns) return cgp_show(fd, fb, 0, 0, 0, 0);
-    for (i = 0; i < 3; i++) {
+    for (i = 0; conns && i < 3; i++) {
         const uint8_t *b = dev + 0x10 + 40 * i;
         uint8_t *p = z5_buffer(i);
-        if (p && *(const uint32_t *)(b + 0x20) == fb && *(uint8_t *const *)(b + 0x18) == p)
-            return cgp_show(fd, fb, p, 1920 * 2, 1920, 1080);
+        if (p && *(const uint32_t *)(b + 0x20) == fb && *(uint8_t *const *)(b + 0x18) == p) return p;
     }
-    return cgp_show(fd, fb, 0, 0, 0, 0);
+    return 0;
+}
+
+static uint32_t cgp_shown(int fd, uint32_t fb, const uint32_t *conns)
+{
+    uint8_t *p = PG.open ? cgr_picture(fb, conns) : 0;
+    return p ? cgp_show(fd, fb, p, 1920 * 2, 1920, 1080) : cgp_show(fd, fb, 0, 0, 0, 0);
 }
 
 static int cgr_crtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, uint32_t *conns, int n, void *mode)
 {
     vmc_ped_frame(fb, conns);            /* first: it takes its hooks before the modes take theirs */
     cgr_take_hook();
+    if (cgr_feed) ped_feed_frame(fb, cgr_picture(fb, conns), 1920 * 2, 1920, 1080);
     fb = cgp_shown(fd, fb, conns);
     return cgr_crtc_real(fd, crtc, fb, x, y, conns, n, mode);
 }
@@ -687,7 +699,11 @@ typedef uint32_t (*cgr_open_fn)(const char *, int, const struct pq_spec *, struc
 static cgr_open_fn cgr_open_real;
 static uint32_t cgr_open(const char *dev, int capture, const struct pq_spec *want, struct pq_spec *got, int allowed)
 {
-    struct pq_spec mine;
+    struct pq_spec mine, voiced;
+    if (!capture && cgr_feed) {          /* the voices first, so quiet hours turns them down too */
+        const struct pq_spec *w = ped_feed_sound(want, &voiced);
+        if (w != want) { want = w; allowed = 0; }       /* what is mixed into is the sound asked for */
+    }
     return cgr_open_real(dev, capture, capture || !cgr_ready ? want : pq_sdl_ours(want, &mine), got, allowed);
 }
 
@@ -855,7 +871,8 @@ __attribute__((constructor)) static void cgr_init(void)
 #endif
 #ifdef __aarch64__
     if (cgr_video) vmc_ped_start(cgr_video, cgr_video_len);
-    if (!cgr_data) return;               /* a video mode and no custom modes */
+    if (cgr_feed) ped_feed_load(cgr_feed, cgr_feed_len);
+    if (!cgr_data) return;               /* a video mode or the score feed and no custom modes */
 #endif
     cgr_ready = 1;
 }

@@ -605,7 +605,7 @@ original has it.
   - The clip is saved in the project's `Cutting room` folder. Your own files are not changed.
   - The project keeps your parts and their order, so you can open the slot's cutting room again and change it. Keep your own files where they are for that. PAD asks for a file it cannot find.
 - **Record a clip...** (right-click a video, or **Record...** above the replacement) films a replacement with your webcam, or records the screen.
-  - The outline on the picture is the slot's shape. **Record** counts down from 3, then records. **Stop** ends it. The longest recording is 2 minutes.
+  - The outline on the picture is the slot's shape. **Record** counts down from 3, then records until you press **Stop**, for up to 2 minutes.
   - **Stop at the original's length** ends the recording by itself when it is as long as the clip it replaces. It is on by default for the webcam and off for the screen.
   - To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.
   - Pick a **Microphone** to record sound too. The bar beside it shows how loud it is. It is off by default.

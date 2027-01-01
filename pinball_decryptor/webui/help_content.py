@@ -3167,6 +3167,13 @@ HELP_CONTENT = {
          "The list is yours, not a project's: things from several games can go on "
          "one card, up to 64. Rename an entry to change its name on the machine; "
          "the arrows change its place in its list."),
+        ("Trying it before you build",
+         "**Show the preview** runs the card's menu on this computer with the files "
+         "on your list. No card image is needed.\n\n"
+         "The buttons under the screen work it as on the machine. For the keyboard, "
+         "click the screen first: arrow keys are the flippers, Enter is Start and "
+         "Space is Action. Changing the list starts the menu again, and leaving the "
+         "tab stops it."),
         ("Building it",
          "**Pick a Spike 2 card image…**: any Stern Spike 2 card image. The test "
          "card takes only its boot and system partitions; nothing of its game "

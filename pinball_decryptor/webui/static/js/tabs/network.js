@@ -1226,12 +1226,19 @@ function SpeakerPage({ n }) {
     <${Check} checked=${r.on} wrap label="Play music from a phone on the machine" onChange=${(v) => call("network.speaker_on", v)} />
     ${r.on ? html`<div class="net-field"><span class="lbl">Name on the phone</span>
       <${Field} value=${r.name} maxLength=${r.max} placeholder=${r.shown} title="What phones call the machine in their list of speakers. Leave it empty to use the game's name."
-        bad=${r.note_kind === "err"} onChange=${() => {}} onCommit=${(v) => call("network.speaker_name", v)} /></div>` : null}
+        bad=${r.note_kind === "err"} onChange=${() => {}} onCommit=${(v) => call("network.speaker_name", v)} /></div>
+      <${Check} checked=${r.screen} wrap label="Show a light show on the screen while music plays" onChange=${(v) => call("network.speaker_option", "screen", v)} />
+      <p class="small muted net-under">Bars and a pinball move to the beat of the music. On by default.</p>
+      <${Check} checked=${r.bluetooth} wrap label="Also play over Bluetooth" onChange=${(v) => call("network.speaker_option", "bluetooth", v)} />
+      <p class="small muted net-under">Plays any app on the phone, Spotify too, with no home network. The machine needs a USB Bluetooth
+        adapter, such as a TP-Link UB500. Off by default.</p>` : null}
     <${Said} text=${r.note} kind=${r.note_kind} />
     ${r.on ? html`<ul class="net-tips small">
       <li><b>iPhone, iPad or Mac:</b> start a song, tap the AirPlay button and pick <b>${r.name || r.shown}</b>.</li>
       <li><b>Android:</b> install an app that plays to DLNA speakers, such as BubbleUPnP. Pick <b>${r.name || r.shown}</b> in the app,
         then start a song there. Spotify can't be sent this way.</li>
+      ${r.bluetooth ? html`<li><b>Bluetooth:</b> open the phone's Bluetooth settings, pick <b>${r.name || r.shown}</b>, then play music in any
+        app. Anyone near the machine can connect while no game is on. After a game the machine connects to the same phone again.</li>` : null}
       <li><b>One phone at a time:</b> whoever plays first keeps the speaker until they pause or stop.</li>
       <li><b>When a game starts</b> the music stops, and the machine leaves the phone's list. It comes back a few seconds
         after the game. Press play on the phone again.</li>

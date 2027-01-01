@@ -54091,6 +54091,14 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
 
 /* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), C, the caption's, and N, the turn banner's
    (PAD-2467), or 0; under them all P, a high score's photo (PAD-2466), or 0 */
+#if !PM_A64   /* parity: it plays along with the speaker, which Spike 3 has not got yet (PAD-2799) */
+static int mvz_take(void);                      /* PAD-2802: the music screen, with the speaker's section */
+static void mvz_draw(void);
+#else
+static int mvz_take(void) { return 0; }
+static void mvz_draw(void) { }
+#endif
+static int mvz_up;                              /* it is on the glass this frame */
 static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C,
                       struct gfx_list *N, struct gfx_list *P)
 {
@@ -54101,7 +54109,7 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
     int bsr, bdr, bsa, bda, ber = GX_FUNC_ADD, bea = GX_FUNC_ADD;
     unsigned char cm[4] = { 1, 1, 1, 1 }, blend, cull, depth, sc, st, a2c, scov;
     unsigned long sent;
-    int draw = mine || R || C || N || P;
+    int draw = mine || R || C || N || P || mvz_up;
     gx.GetIntegerv(GX_CURRENT_PROGRAM, &prog);
     gx.GetIntegerv(GX_ARRAY_BUFFER_BINDING, &abuf);
     gx.GetIntegerv(GX_FRAMEBUFFER_BINDING, &fb);
@@ -54161,6 +54169,11 @@ static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struc
                  * (what the display composites by, if anything) is left as it was */
                 gx.BlendFuncSeparate(GX_ONE, GX_ONE_MINUS_SRC_ALPHA, GX_ZERO, GX_ONE);
                 if (gx.BlendEquationSeparate) gx.BlendEquationSeparate(GX_FUNC_ADD, GX_FUNC_ADD);
+                if (mvz_up) {                                 /* PAD-2802: under everything else of ours */
+                    mvz_draw();
+                    gx.BindVertexArray(gx_vao);
+                    gx.BindBuffer(GX_ARRAY_BUFFER, gx_buf);
+                }
                 gx.UseProgram(gx_prog);
                 if (P) gfx_draw(P, w, h);                     /* PAD-2466 */
                 if (mine) gfx_draw(L, w, h);
@@ -54213,15 +54226,16 @@ static unsigned gfx_swap(void *dpy, void *surf)
     C = cap_take();
     N = nm_take();
     P = ph_take();
+    mvz_up = mvz_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
 #if PM_A64
     work |= gfx_streams_fresh();
 #endif
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || mvz_up)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         gfx_frame(dpy, surf, L, mine, R, C, N, P);
-        if (mine || R || C || N || P) {
+        if (mine || R || C || N || P || mvz_up) {
             unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0)
                          + (P ? P->quads : 0);
             gfx_drawn++;
@@ -57581,7 +57595,7 @@ enum { NM_SND_NONE, NM_SND_ASKED, NM_SND_PLAYS, NM_SND_OVER, NM_SND_LATE, NM_SND
 static long nm_write(void *pcm, const void *buf, unsigned long n);
 
 static struct {                                 /* PAD-2714: speaker.cfg, with the section below the names */
-    int on, only;
+    int on, only, screen;
     unsigned start;
     char fifo[64], state[64];
 } mspk;
@@ -58804,6 +58818,7 @@ static void nm_arm(void)
  *   fifo <path>      state <path>
  *   name <text>      what the phone lists it as (the script's)
  *   start <id>       the game's Start switch: the music stops on the press, not when attract ends
+ *   screen           the music screen while music plays (PAD-2802, below)
  *   only             the card carries no modes: nothing else is armed
  * It scores nothing and touches no rule, so it arms before the score gate. */
 static int mspk_cfg_only(void) { return mspk.on && mspk.only; }
@@ -59112,6 +59127,116 @@ static void mspk_tell(int offered)
     close(fd);
 }
 
+/* ---- PAD-2802: the music screen ------------------------------------------------------------------------------------
+ * While a phone's music plays and no game is on, a dot-matrix picture that follows it covers the attract screen: the
+ * sound's bands as bars, and a kick of the drum sends a pinball up (music_screen.h draws it, in 128 x 72 dots). What it
+ * shows is what is being HEARD: the ring's frame the card is at, not the one the phone just sent. It comes 1.5 s after the
+ * music, goes with it (or after 5 s of silence, or on Start), and lies under every other picture of ours. */
+#include "music_screen.h"
+#define MVZ_IN_MS   1500ul
+#define MVZ_QUIET   5000.f
+#define MVZ_NEXT_MS 30ul                        /* a new picture at most so often: the dots of old ran at 30 a second */
+#define MVZ_AHEAD   1500u                       /* frames: the picture is on the glass some 34 ms from now */
+static volatile unsigned mvz_heard;             /* the ring's frame the card plays, at mvz_heard_ms */
+static volatile unsigned long mvz_heard_ms;
+static unsigned mvz_prog, mvz_tex, mvz_buf, mvz_vao;
+static int mvz_u_a, mvz_fresh, mvz_said, mvz_bad;
+static unsigned mvz_drawn;                      /* frames it was really put on */
+static float mvz_a;                             /* how far it has come in, 0..1 */
+
+/* the speaker's thread, its lock held: where the card is */
+static void mvz_follow(unsigned long ms)
+{
+    struct mspk_card *c = &mspk_card[mspk_card[0].over ? 1 : 0];
+    long room;
+    if (!mspk.screen || c->over || c->ready <= 0 || (room = hl_next_avail(c->pcm)) < 0) return;
+    mvz_heard = c->pos - (unsigned)((long)c->buf > room ? (long)c->buf - room : 0);
+    mvz_heard_ms = ms;
+}
+
+/* the game's drawing thread, each frame: 1 to draw it */
+static int mvz_take(void)
+{
+    static unsigned long came, last;
+    unsigned long ms;
+    unsigned at;
+    int want;
+    if (!mspk.screen || mvz_bad) return 0;
+    if (!mspk_play && mvz_a <= 0) { came = 0; return 0; }
+    ms = pm_ms();
+    if (!mspk_play) came = 0;
+    else if (!came) came = ms, last = ms, mvz.quiet_ms = 0;
+    if (came && ms - last >= MVZ_NEXT_MS) {
+        unsigned long by = ms - last;
+        last = ms;
+        at = mvz_heard + (unsigned)(ms - mvz_heard_ms) * 441u / 10u + MVZ_AHEAD - MVZ_N / 2;
+        if ((int)(mspk_wr - at) >= MVZ_N) mvz_hear(mspk_ring, MSPK_RING - 1u, at);
+        mvz_step((float)by);
+        mvz_fresh = 1;
+    }
+    want = came && ms - came >= MVZ_IN_MS && mvz.quiet_ms < MVZ_QUIET && !mspk_held;
+    mvz_a = mspk_held ? 0 : mvz_a + (want ? .05f : -.1f);
+    mvz_a = mvz_a < 0 ? 0 : mvz_a > 1 ? 1 : mvz_a;
+    if ((mvz_a > 0) != mvz_said) {
+        mvz_said = mvz_a > 0;
+        if (mvz_said) mvz_drawn = 0, say("speaker: the music screen is up");
+        else say("speaker: the music screen is gone, %u frames, %d beats so far", mvz_drawn, mvz.beats);
+    }
+    return mvz_a > 0;
+}
+
+static const char MVZ_VS[] =
+    "attribute vec2 a_pos; varying vec2 v_uv;\n"
+    "void main() { v_uv = vec2(a_pos.x * .5 + .5, .5 - a_pos.y * .5); gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
+static const char MVZ_FS[] =                    /* round dots: amber, white at their hottest */
+    "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+    "uniform sampler2D u_tex; uniform float u_a; varying vec2 v_uv;\n"
+    "void main() { float v = texture2D(u_tex, v_uv).r; vec2 p = fract(v_uv * vec2(128.0, 72.0)) - .5;\n"
+    "  vec3 c = mix(vec3(.085, .03, 0.0), vec3(1.0, .5, .07), v) + vec3(0.0, .35, .5) * max(v - .8, 0.0) * 4.0;\n"
+    "  gl_FragColor = vec4(c * clamp((.24 - dot(p, p)) * 8.3, 0.0, 1.0) * u_a, u_a); }\n";
+
+/* inside gfx_frame's saved state, blending set */
+static void mvz_draw(void)
+{
+    static const float at[8] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+    if (!mvz_prog) {
+        int ok = 0;
+        unsigned vs = gfx_shader(GX_VERTEX_SHADER, MVZ_VS), fs = gfx_shader(GX_FRAGMENT_SHADER, MVZ_FS);
+        mvz_prog = gx.CreateProgram();
+        if (vs && fs) {
+            gx.AttachShader(mvz_prog, vs);
+            gx.AttachShader(mvz_prog, fs);
+            gx.BindAttribLocation(mvz_prog, 0, "a_pos");
+            gx.LinkProgram(mvz_prog);
+            gx.GetProgramiv(mvz_prog, GX_LINK_STATUS, &ok);
+        }
+        if (!ok) { mvz_bad = 1; say("speaker: no music screen - its program did not build"); return; }
+        mvz_u_a = gx.GetUniformLocation(mvz_prog, "u_a");
+        gx.GenBuffers(1, &mvz_buf);
+        gx.GenVertexArrays(1, &mvz_vao);
+        gx.BindVertexArray(mvz_vao);
+        gx.BindBuffer(GX_ARRAY_BUFFER, mvz_buf);
+        gx.BufferData(GX_ARRAY_BUFFER, sizeof at, at, 0x88E4 /* GL_STATIC_DRAW */);
+        gx.EnableVertexAttribArray(0);
+        gx.VertexAttribPointer(0, 2, 0x1406 /* GL_FLOAT */, 0, 8, 0);
+        gx.GenTextures(1, &mvz_tex);
+        gx.BindTexture(GX_TEXTURE_2D, mvz_tex);
+        gfx_tex_params();
+        gx.TexParameteri(GX_TEXTURE_2D, GX_TEXTURE_MIN_FILTER, 0x2600 /* GL_NEAREST */);
+        gx.TexParameteri(GX_TEXTURE_2D, GX_TEXTURE_MAG_FILTER, 0x2600);
+        mvz_fresh = 1;
+    }
+    gx.UseProgram(mvz_prog);
+    gx.BindVertexArray(mvz_vao);
+    gx.BindTexture(GX_TEXTURE_2D, mvz_tex);
+    if (mvz_fresh)
+        gx.TexImage2D(GX_TEXTURE_2D, 0, 0x1909 /* GL_LUMINANCE */, MVZ_W, MVZ_H, 0, 0x1909, GX_UNSIGNED_BYTE, mvz.px);
+    mvz_fresh = 0;
+    gx.Uniform1f(mvz_u_a, mvz_a);
+    gx.DrawArrays(5 /* GL_TRIANGLE_STRIP */, 0, 4);
+    mvz_drawn++;
+}
+
 static void *mspk_loop(void *u)
 {
     static const struct mset_ts nap = { 0, 10000000L };
@@ -59164,6 +59289,7 @@ static void *mspk_loop(void *u)
                     queued = room < 0 ? 0 : (int)c->buf - (int)room;
                 }
             }
+            mvz_follow(ms);
             if (mspk_card[0].over && mspk_card[1].over) mspk_play = 0;
             mspk_unlock();
         } else if (!mspk_held && mspk_wr - base >= MSPK_START) {
@@ -59175,6 +59301,7 @@ static void *mspk_loop(void *u)
             if (mspk_wr - base > MSPK_FILL) mspk_card[0].pos = mspk_card[1].pos = mspk_wr - MSPK_FILL;
             mspk_play = playing = 1;
             mspk_unlock();
+            if (mspk.screen && !gfx_armed) gfx_arm();
             say("speaker: music");
         }
     }
@@ -59233,6 +59360,7 @@ static void mspk_arm(void)
     for (i = 0; i < n; i++) {
         if (i && raw[i - 1] != '\n') continue;
         if (str_starts(raw + i, "only")) mspk.only = 1;
+        else if (str_starts(raw + i, "screen")) mspk.screen = 1;
         else if (str_starts(raw + i, "fifo ")) word(raw + i + 5, mspk.fifo, sizeof mspk.fifo);
         else if (str_starts(raw + i, "state ")) word(raw + i + 6, mspk.state, sizeof mspk.state);
         else if (str_starts(raw + i, "start ")) {

@@ -31,7 +31,7 @@ class SpeakerPage:
                 .replace('Score feed and Online co-op', 'The speaker').replace('set them up', 'set it up')), None
 
     def _publish_speaker(self, note=None, kind=''):
-        """The page: ``{missing, on, name, shown, max, note, note_kind}``; None where the platform has none."""
+        """The page: ``{missing, on, name, shown, max, bluetooth, screen, note, note_kind}``; None where the platform has none."""
         if not SPK.offered(self.mfr):
             self.set(speaker=None)
             return
@@ -44,7 +44,7 @@ class SpeakerPage:
         missing, prof = self._speaker_missing(project)
         on, name = SPK.load(project) if not missing else (False, '')
         self.set(speaker=dict(missing=missing, on=on, name=name, shown=SPK.shown_name('', MS.title_name(prof)),
-                              max=SPK.NAME_MAX, note=self._speaker_note[0], note_kind=self._speaker_note[1]))
+                              max=SPK.NAME_MAX, **SPK.options(project), note=self._speaker_note[0], note_kind=self._speaker_note[1]))
 
     def _speaker_save(self, on, name=None):
         from ...core import history_log
@@ -67,6 +67,21 @@ class SpeakerPage:
     def speaker_on(self, on):
         """Cards from this project make the machine a speaker while no game is on, or not."""
         return self._speaker_save(bool(on))
+
+    @rpc
+    def speaker_option(self, key, on):
+        """``bluetooth``: a phone can play over Bluetooth too; ``screen``: the light show while the music plays."""
+        from ...core import history_log
+        project = self._project()
+        if key not in SPK.OPTIONS or not SPK.offered(self.mfr) or self._speaker_missing(project)[0]:
+            return False
+        was = SPK.set_option(project, key, on)
+        if was != bool(on):
+            history_log.record(project, [history_log.diff_scalar(
+                {"bluetooth": "speaker: Bluetooth", "screen": "speaker: music screen"}[key],
+                "on" if was else "off", "on" if on else "off")])
+        self._publish_speaker('')
+        return True
 
     @rpc
     def speaker_name(self, name):

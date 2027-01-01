@@ -7,7 +7,10 @@
  *   drmModeSetCrtc   the frame about to be shown.  The banner goes on it, in dots like the display's, over the art
  *                    under the display.  What it covers is kept and put back: the programs do not draw that art again.
  *   SDL_OpenAudio    the program's (or its SDL_mixer's) sound.  The voice is mixed into what it plays, about as loud as
- *                    the game has been lately: the volume set on the machine is in that sound, nowhere else we can see. */
+ *                    the game has been lately: the volume set on the machine is in that sound, nowhere else we can see.
+ *
+ * In Pedretti's Tales of the Arabian Nights (PED_FEED, PAD-2736) neither call comes here by itself: the modes' library
+ * has both already and hands them on (cgc_feed.c, ped_feed_frame and ped_feed_sound). */
 
 #define CN_BUFS   8
 #define CN_W      640                     /* the box, on the 1280 x 768 screen */
@@ -87,6 +90,7 @@ static void cn_sound(void *user, uint8_t *buf, int len)
     pthread_mutex_unlock(&cn.mu);
 }
 
+#ifndef PED_FEED                          /* parity: PAD-2736, there the modes' library has the call */
 __attribute__((visibility("default"))) int SDL_OpenAudio(cn_spec *want, cn_spec *got)
 {
     static int (*real)(cn_spec *, cn_spec *);
@@ -119,6 +123,7 @@ __attribute__((visibility("default"))) int SDL_OpenAudio(cn_spec *want, cn_spec 
     lg("names: spoken over the game's sound (%d Hz, %d channel(s))", cn.freq, cn.channels);
     return rc;
 }
+#endif
 
 /* ---- the banner -------------------------------------------------------------------------------------------------- */
 /* 5 x 7 dots, a column a byte (bit 0 the top): ' ' to '~' */
@@ -202,6 +207,17 @@ static void cn_make(int player, const char *name)
     if (cell > 0) cn_words(name, 58 + (84 - 7 * cell) / 2, cell, 0xffff);
 }
 
+/* room for what the boxes cover; 0 when there is none */
+static int cn_room(struct cn_buf *b)
+{
+    for (int k = 0; k < 2; k++) {
+        b->over[k].under = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
+        b->over[k].ours = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
+        if (!b->over[k].under || !b->over[k].ours) return 0;
+    }
+    return 1;
+}
+
 /* the frame buffer's pixels, a mapping of our own; NULL when it is not one a box can go on */
 static uint8_t *cn_pixels(int fd, struct cn_buf *b)
 {
@@ -214,11 +230,7 @@ static uint8_t *cn_pixels(int fd, struct cn_buf *b)
     if (!io || io(fd, 0xc01064b3ul, &map)) { lg("names: no way into frame buffer %u (errno %d)", b->id, errno); return NULL; }
     p = mmap(NULL, (size_t)b->pitch * b->h, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)map.offset);
     if (p == MAP_FAILED) { lg("names: frame buffer %u does not map (errno %d)", b->id, errno); return NULL; }
-    for (int k = 0; k < 2; k++) {
-        b->over[k].under = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
-        b->over[k].ours = malloc((size_t)(cn_area[k].w * cn_area[k].h) * 2);
-        if (!b->over[k].under || !b->over[k].ours) return NULL;
-    }
+    if (!cn_room(b)) return NULL;
     return b->p = p;
 }
 
@@ -266,6 +278,7 @@ static void cn_put(struct cn_buf *b, int k, int a256)
 
 static int cv_frame(void);                /* cgc_chat.h: draws the vote; how much of it is there, in 256ths */
 
+#ifndef PED_FEED                          /* parity: as at SDL_OpenAudio */
 __attribute__((visibility("default")))
 int drmModeAddFB(int fd, uint32_t w, uint32_t h, uint8_t depth, uint8_t bpp, uint32_t pitch, uint32_t bo, uint32_t *id)
 {
@@ -285,6 +298,7 @@ int drmModeAddFB(int fd, uint32_t w, uint32_t h, uint8_t depth, uint8_t bpp, uin
         }
     return rc;
 }
+#endif
 
 static void cn_frame(int fd, uint32_t fb)
 {
@@ -315,6 +329,7 @@ static void cn_frame(int fd, uint32_t fb)
     }
 }
 
+#ifndef PED_FEED                          /* parity: as at SDL_OpenAudio */
 __attribute__((visibility("default")))
 int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, uint32_t *conns, int n, void *mode)
 {
@@ -323,3 +338,4 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     if (names.ask || chat_wanted()) cn_frame(fd, fb);
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
+#endif

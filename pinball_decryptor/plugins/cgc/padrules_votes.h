@@ -57,7 +57,7 @@ static void pv_init(void)
     pad_votes.magic = PV_MAGIC;
 }
 
-#ifdef PR_NAMED                         /* padrules_data.h; Pedretti's game has no score feed, so no names and none of this */
+#ifdef PR_NAMED                         /* padrules_data.h; on Pedretti's game its host says it, by the modes' data */
 /* PAD-2690: mode i's values when the player up has a handicap with their name, by that and the game's difficulty (0 Very
  * Easy .. 4, the host's prh_difficulty); 0: they have none, and the operator's hold. As padpage.h's pg_scale. */
 static int prh_difficulty(void);

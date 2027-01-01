@@ -1,4 +1,4 @@
-/* PAD-2735: a timer through tools/spike3_emu/s3timer.c (preloaded) does what the C library's does.
+/* PAD-2735: a timer through tools/spike2_emu/padtimer.c (preloaded) does what the C library's does.
  * Prints "ticks N threads M" and "ok" when every check holds. */
 #define _GNU_SOURCE
 #include <assert.h>

@@ -10,7 +10,7 @@
 #   s3kms.so         s3kms.c (LD_PRELOAD: fake KMS + GBM)
 #   s3alsa.so        s3alsa.c (LD_PRELOAD: the sound cards, paced and muted)
 #   s3dev.so         s3dev.c (LD_PRELOAD: the SPI chain and amp bus, in the game)
-#   s3thr.so         s3thr.c, s3timer.c (LD_PRELOAD, under qemu: finished threads are used again)
+#   s3thr.so         s3thr.c, ../spike2_emu/padtimer.c (LD_PRELOAD, under qemu: finished threads are used again)
 #   s3vid.so         s3vid.c  (LD_PRELOAD: video decoded on the host, s3vidhost.py)
 # Host (x86-64): s3spid (s3spid.c, the CUSE stand-in for the CPU board's SPI
 # I/O chain, s3run.sh --bus; needs libfuse3-dev), and padglhost from
@@ -74,7 +74,7 @@ CF="-std=gnu17 -fno-stack-protector -shared -fPIC -O2 -static-libgcc -Wall -Werr
 "$CC" $CF -Wl,-soname,s3kms.so -o "$OUT/s3kms.so" "$S/s3kms.c" -ldl -lpthread
 "$CC" $CF -Wl,-soname,s3alsa.so -o "$OUT/s3alsa.so" "$S/s3alsa.c"
 "$CC" $CF -Wl,-soname,s3dev.so -o "$OUT/s3dev.so" "$S/s3dev.c" -ldl
-"$CC" $CF -Wl,-soname,s3thr.so -o "$OUT/s3thr.so" "$S/s3thr.c" "$S/s3timer.c" -ldl -lpthread
+"$CC" $CF -Wl,-soname,s3thr.so -o "$OUT/s3thr.so" "$S/s3thr.c" "$S2/padtimer.c" -ldl -lpthread
 "$CC" $CF -Wl,-soname,s3speed.so -o "$OUT/s3speed.so" "$S/../replay/padspeed.c" -ldl   # one source for every rig (PAD-2376)
 # the guest's sync() made a no-op (PAD-1340): the Spike 2 rig's pad_nosync.c, for
 # aarch64. A Spike 3 game's nvram and PreLoadScene threads call sync(); qemu hands

@@ -1,8 +1,8 @@
 /* s3thr.c - a game that starts a new thread for every picture reuses finished ones (PAD-2735).
  *
- * LD_PRELOAD in the game (with s3timer.c, one s3thr.so), only when it runs under qemu. On some screens a Spike 3 game's
+ * LD_PRELOAD in the game (with ../spike2_emu/padtimer.c, one s3thr.so), only when it runs under qemu. On some screens a Spike 3 game's
  * picture thread starts a helper thread a video frame. Linux does not mind. qemu-user builds a whole CPU for each
- * thread and never frees its register descriptions: 39 KB a thread, over 1 MB a second. (s3timer.c: the same from the
+ * thread and never frees its register descriptions: 39 KB a thread, over 1 MB a second. (padtimer.c: the same from the
  * game's 60 Hz timer, all the time.)
  *
  * So a thread that has started CHURN others gets its next ones from here: a thread whose work is done waits for the

@@ -1,9 +1,10 @@
-/* s3timer.c - the game's 60 Hz timer without a new thread for every tick (PAD-2735).
+/* padtimer.c - the game's 60 Hz timer without a new thread for every tick (PAD-2735).
  *
- * LD_PRELOAD in the game (with s3thr.c, one s3thr.so), only when it runs under qemu. Every Spike 3 game asks for a timer that calls a function of
- * its own (timer_create, SIGEV_THREAD), and the C library starts a new thread for each tick. Linux does not mind.
- * qemu-user builds a whole CPU for each thread and never frees its register descriptions: 39 KB a tick, 2.3 MB a
- * second, 8 GB in an hour of play.
+ * LD_PRELOAD in the game, only when it runs under qemu: padtimer.so on the Spike 2 rig, one half of s3thr.so on the
+ * Spike 3 rig. Every Spike 2 and Spike 3 game asks for a timer that calls a function of its own (timer_create,
+ * SIGEV_THREAD), and the C library starts a new thread for each tick. Linux does not mind. qemu-user builds a whole CPU
+ * for each thread and never frees its register descriptions: 27 KB (Spike 2) to 39 KB (Spike 3) a tick, 60 ticks a
+ * second, 6 to 8 GB in an hour of play.
  *
  * Such a timer is made here the way the C library makes it: the kernel sends each tick as a signal to one waiting
  * thread, and that one hands it on. Only, it goes to a thread that has finished an earlier tick when there is one. A
@@ -26,6 +27,9 @@
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
+
+/* pthread_atfork, as libc.so has it: the other is in a part that only links in with the C library's own start files */
+extern int __register_atfork(void (*)(void), void (*)(void), void (*)(void), void *);
 
 #ifndef sigev_notify_thread_id
 #define sigev_notify_thread_id _sigev_un._tid
@@ -121,7 +125,7 @@ __attribute__((constructor)) static void set_up(void)
     if (real_create) return;
     real_delete = (int (*)(timer_t))dlsym(RTLD_NEXT, "timer_delete");
     real_create = (int (*)(clockid_t, struct sigevent *, timer_t *))dlsym(RTLD_NEXT, "timer_create");
-    pthread_atfork(before_fork, after_fork_parent, after_fork_child);
+    __register_atfork(before_fork, after_fork_parent, after_fork_child, NULL);
 }
 
 static int start_helper(void)               /* with the lock held */

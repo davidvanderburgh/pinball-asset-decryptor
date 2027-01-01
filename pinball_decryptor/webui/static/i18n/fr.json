@@ -18901,5 +18901,13 @@
 "The EQ's curve: level, no EQ.": "La courbe de l'EQ : plate, aucun EQ.",
 "The EQ's curve: {}.": "La courbe de l'EQ : {}.",
 "How much each pitch is turned up or down, from bass on the left to treble on the right. The paler band under the line is how far the loudest parts are turned down.": "De combien chaque hauteur est montée ou baissée, des graves à gauche aux aigus à droite. La bande plus pâle sous la ligne montre de combien les passages les plus forts sont baissés.",
-"How much each pitch is turned up or down, from bass on the left to treble on the right. The paler band under the line is how far the loudest parts are turned down. The shapes behind it show which pitches each sound is made of.": "De combien chaque hauteur est montée ou baissée, des graves à gauche aux aigus à droite. La bande plus pâle sous la ligne montre de combien les passages les plus forts sont baissés. Les formes derrière montrent de quelles hauteurs chaque son est fait."
+"How much each pitch is turned up or down, from bass on the left to treble on the right. The paler band under the line is how far the loudest parts are turned down. The shapes behind it show which pitches each sound is made of.": "De combien chaque hauteur est montée ou baissée, des graves à gauche aux aigus à droite. La bande plus pâle sous la ligne montre de combien les passages les plus forts sont baissés. Les formes derrière montrent de quelles hauteurs chaque son est fait.",
+"Stops it and brings the boxes back.": "L'arrête et fait réapparaître les cadres.",
+"Runs the board as the machine does: one more mode played each second, then the full board.": "Joue le tableau comme la machine : un mode joué de plus chaque seconde, puis le tableau complet.",
+"Runs the menu as the machine does: the flippers go through every line, then its seconds run out.": "Joue le menu comme la machine : les flippers parcourent chaque ligne, puis le temps s'écoule.",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds.": "Joue l'écran comme la machine, avec un tir marquant simulé toutes les 2 secondes.",
+"Runs the screen as the machine does.": "Joue l'écran comme la machine.",
+"What to see under the layout: nothing, or a picture or video (its first frame until you press Play)": "Ce qui se voit sous la mise en page : rien, ou une image ou une vidéo (sa première image jusqu'à ce que vous appuyiez sur Lire)",
+"Runs the screen as the machine does, with a made-up scoring shot every 2 seconds. What the mode's own code draws is not shown here.": "Joue l'écran comme la machine, avec un tir marquant simulé toutes les 2 secondes. Ce que dessine le code propre au mode n'est pas montré ici.",
+"Runs the screen as the machine does. What the mode's own code draws is not shown here.": "Joue l'écran comme la machine. Ce que dessine le code propre au mode n'est pas montré ici."
 }

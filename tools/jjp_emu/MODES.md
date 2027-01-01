@@ -43,6 +43,15 @@ Proven on Wonka 03.03 (`proof/pad1515`, 2026-11-23): a mode screen, a menu and a
 out with every new key, drawn by the runtime in a hidden muted run; `compare.py` measures the same
 boxes in the editor's preview and in the game's frames.
 
+**Play** (PAD-2762) runs the screen in the editor as the runtime does, and **Stop** brings the boxes back. A mode's
+screen: its video plays, the timer counts its `seconds` down (and stays at 0 for one more, as the games' own Mode
+timer does; the Wizard of Oz, on the runtime's clock, ends at 0), a made-up scoring shot every 2 seconds adds `points`
+(`points_ladder` and `complete` too), and at the end its `video_end` plays. The progress board: one more pane lit each
+second over the `progress_picture`, then the full board for its `progress_seconds`. The game type menu: the flippers go
+through every line, then its 30 seconds run out. A drag, an arrow key or a changed setting stops it. What a mode's own
+code draws is not in it: **Show it in the game** is. The clock is `webui/static/js/tabs/modes_layout_play.js`, its facts
+`core/screen_layout.py` (`mode_play`), held to the runtimes' source by `tests/test_pad2762_layout_play.py`.
+
 On a Jersey Jack game the app's **Modes** tab is this SDK's editor. It lists every
 title whose port report is in `modes/ports/`, the ones that can run modes first
 (the others greyed, with why). Picking one opens the person's own mode folder for

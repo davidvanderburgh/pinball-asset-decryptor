@@ -4,8 +4,7 @@ with ``--era whitestar`` (The Lord of the Rings).
     python scripts/shot_pad2756.py <repo> <out-dir> --game <MTL170.BIN> --project <its extracted project>
                                    [--prefix before] [--help-page]
 
-Before, SAM had no Network tab, so that picture is the project's Extract page with the left menu. The game file is only
-read; the project gets the settings, so give a copy. ``--help-page`` takes the tab's Help at the SAM section, and the
+The game file is only read; the project gets the settings, so give a copy. ``--help-page`` takes the tab's Help at the SAM section, and the
 Write tab's picture shows what the build will put on."""
 import json
 import os
@@ -47,13 +46,10 @@ def main():
         api("ui.set", "write", "assets", proj)
         time.sleep(3)
         help_page = "--help-page" in sys.argv
-        if prefix == "before" and not help_page:
-            api("ui.select_tab", "extract")
-        else:
-            api("network.open_sub", "feed")
-            time.sleep(2)
-            api("modes.set_score_feed", True, "http://192.168.1.50:8080/scores")
-            api("modes.set_score_feed_initials", True)
+        api("network.open_sub", "feed")
+        time.sleep(2)
+        api("modes.set_score_feed", True, "http://192.168.1.50:8080/scores")
+        api("modes.set_score_feed_initials", True)
         time.sleep(2)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge")
@@ -78,10 +74,10 @@ def main():
                 browser.close()
                 return
             page.screenshot(path=os.path.join(out, "%s_network-%s.png" % (prefix, era)))
+            api("ui.select_tab", "write")
+            time.sleep(4)
+            page.screenshot(path=os.path.join(out, "%s_write-%s.png" % (prefix, era)))
             if prefix != "before":
-                api("ui.select_tab", "write")
-                time.sleep(4)
-                page.screenshot(path=os.path.join(out, "%s_write-%s.png" % (prefix, era)))
                 api("network.open_sub", "feed")
                 time.sleep(2)
                 page.click(".net-contract-hd")

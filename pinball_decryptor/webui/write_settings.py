@@ -129,7 +129,8 @@ def _feed_whitestar(p):
     if not SF.wanted(p):
         return ""
     return "Score feed: each game's final scores go to the relay" + (
-        ", and its events during the game" if SF.live_on(p) else "")
+        ", and its events during the game" if SF.live_on(p) else "") + (
+        ", players asked for their initials" if SF.initials_on(p) else "")
 
 
 WHITESTAR = (("", "Network", _feed_whitestar),)                 # PAD-2756

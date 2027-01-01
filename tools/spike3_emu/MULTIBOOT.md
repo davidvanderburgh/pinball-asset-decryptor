@@ -149,7 +149,10 @@ machine does, so the hook and the menu run first, under the same preloaded shims
 the game: the menu's frames are the run's frames, `s3press.py press SLOT 1` is NEXT
 and `press SLOT 0` SELECT. The host-side readers (the switch list, the bridge, the
 playfield) read `PAD_S3_IMAGE`'s tree, else the menu's `default=` image's. On a
-multi-boot card the hook's log goes to the slot's `/data/padselect.log`.
+multi-boot card the hook's log goes to the slot's `/data/padselect.log`, where a machine keeps it too:
+the last boot's, with the one before as `padselect.log.1`. Its `menu built from sources`
+line is the start of the card's `/games/pad/menu.stamp`, which changes with the menu's
+sources.
 
 A **checkpointable run** (the Emulate tab's, through `s3launch.sh`: pivot_root and an
 explicit static qemu, so save states work) starts the game as a program under that

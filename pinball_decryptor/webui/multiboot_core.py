@@ -4347,8 +4347,8 @@ def ensure_selector_line(selector_dir, src_dir, build_dir=PREVIEW_BUILD_DIR,
     if own_tool(platform):
         # ensurebofselect.sh / ensuredpselect.sh build the static menu natively
         # (ensures3select.sh: the card's aarch64 menu and a native one for this) - nothing of
-        # the machine is needed - and, with --preview, never rebuilds an
-        # installed one (PAD-342)
+        # the machine is needed - and, with --preview, a rebuild that
+        # fails draws with the installed one (PAD-342, PAD-2793)
         be = backend_for(platform)
         return "bash %s --preview %s %s" % (_q(be.ensure_tool), _q(card or ""),
                                            _q(platform_selector_dir(selector_dir, be)))

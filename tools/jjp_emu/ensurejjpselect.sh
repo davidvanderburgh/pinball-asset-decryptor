@@ -1,6 +1,6 @@
 #!/bin/bash
 # The JJP menu program, INSTALLED where mkjjpmulti.py --selector-dir looks -
-# built when it is missing or this checkout's sources are newer (item 118, the
+# built when it is missing or this checkout's sources are not the ones it was built from: selstamp.sh (item 118, the
 # JJP twin of tools/spike2_emu/ensureselect.sh).
 #
 #   ensurejjpselect.sh [--preview] <install ISO> [selector dir]
@@ -46,6 +46,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../spike2_emu/codeselect" && pwd)
+. "$SRC/selstamp.sh"
 PREVIEW=0
 if [ "${1:-}" = "--preview" ]; then PREVIEW=1; shift; fi
 ISO=${1:-}
@@ -106,20 +107,17 @@ cleanup() {
         rmdir "$MNT" 2>/dev/null
     fi
     rm -rf "$SYSROOT.tmp.$$"
+    sel_clean
 }
 trap cleanup EXIT
 
 [ "$(id -u)" = "0" ] || fail "must run as root (wsl -u root): the menu program is built against a JJP root, which is loop-mounted"
 
-# Up to date: every source, the hook and the Makefile older than the binary.
+# Up to date: built from these very sources (selstamp.sh).
+sel_want "$SEL/menu.stamp" "$HERE/ensurejjpselect.sh"
 if [ -x "$BIN" ] && [ -f "$HOOK" ]; then
-    stale=0
-    for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/padselect.sh; do
-        [ -e "$f" ] || continue
-        [ "$f" -nt "$BIN" ] && { stale=1; break; }
-    done
-    [ "$stale" = "0" ] && ok
-    say "out of date: the sources are newer than $BIN"
+    sel_current && ok
+    say "out of date: $BIN is not built from this version's sources"
 fi
 
 export JJP_ISO=$ISO
@@ -224,20 +222,22 @@ sysroot_from_disk() {
 
 build() {
     local dejavu=$DEJAVU
-    mkdir -p "$BUILD" "$SEL" || return 1
+    mkdir -p "$BUILD" "$SEL" && sel_work || return 1
     # WHICH DejaVuSans-Bold `make install` LAYS DOWN AS font.ttf: this host's
     # when it has one, else the copy seed_sysroot took out of the card's own
     # root.  The Makefile's DEJAVU is a ?= default, so naming it here is the
     # whole override, and a host with neither gets exactly today's line
     # ("no <path>: the card's DejaVuSans-Bold.ttf will be used").
     [ -f "$dejavu" ] || [ ! -s "$SYSROOT/font.ttf" ] || dejavu=$SYSROOT/font.ttf
-    if ! make -C "$SRC" PLATFORM=jjp BUILD="$BUILD" JJPROOT="$SYSROOT" all >"$BUILD/make.log" 2>&1 \
-        || ! make -C "$SRC" PLATFORM=jjp BUILD="$BUILD" JJPROOT="$SYSROOT" DESTDIR="$SEL" \
+    sel_unstamp
+    if ! make -C "$SRC" PLATFORM=jjp BUILD="$WORK" JJPROOT="$SYSROOT" all >"$BUILD/make.log" 2>&1 \
+        || ! make -C "$SRC" PLATFORM=jjp BUILD="$WORK" JJPROOT="$SYSROOT" DESTDIR="$SEL" \
                 DEJAVU="$dejavu" install >>"$BUILD/make.log" 2>&1; then
         tail -n 12 "$BUILD/make.log"
+        sel_failed
         return 1
     fi
-    [ -x "$BIN" ] && [ -f "$HOOK" ]
+    [ -x "$BIN" ] && [ -f "$HOOK" ] && sel_stamped
 }
 
 # --preview with nothing to build against: a menu program that is already here.
@@ -315,7 +315,7 @@ if ! sysroot_ok && [ "$PREVIEW" = "0" ]; then
     [ "${PIPESTATUS[0]}" = "0" ] || fail "restoring the root partition of $ISO failed - see the lines above"
     seed_from_raw "$JJP_BASE/sda3.raw" || fail "$JJP_BASE/sda3.raw is not a JJP root the menu program can be built against - see the lines above"
 fi
-if sysroot_ok; then
+if sysroot_ok && ! { [ -x "$BIN" ] && sel_preview_stays; }; then
     build && ok
     [ "$PREVIEW" = "1" ] || fail "building jjpselect failed (see $BUILD/make.log)"
     say "building jjpselect failed (see $BUILD/make.log)"

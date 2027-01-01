@@ -1,6 +1,6 @@
 #!/bin/bash
 # The Barrels of Fun menu program, INSTALLED where mkbofmulti.py --selector-dir looks -
-# built when it is missing or this checkout's sources are newer (PAD-342, the BOF twin
+# built when it is missing or this checkout's sources are not the ones it was built from: selstamp.sh (PAD-342, the BOF twin
 # of tools/jjp_emu/ensurejjpselect.sh).
 #
 #   ensurebofselect.sh [--preview] [<primary .fun>] [selector dir]
@@ -22,11 +22,12 @@
 # Prints, on success, the two lines the Multi-boot tab reads:
 #     [selector] menu program: <dir>
 #     [preview] selector: <dir>/bofselect
-# and `[selector] error: <why>` (exit 1) otherwise.  --preview never builds when an
-# installed menu is there, even an out-of-date one: the preview draws on every redraw.
+# and `[selector] error: <why>` (exit 1) otherwise.  A rebuild that fails is an
+# error too, so no update gets an older menu; --preview then draws with the installed one.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(cd "$HERE/../spike2_emu/codeselect" && pwd)
+. "$SRC/selstamp.sh"
 PREVIEW=0
 if [ "${1:-}" = "--preview" ]; then PREVIEW=1; shift; fi
 SEL=${2:-${BOF_SELECTOR_DIR:-/var/tmp/bofselect}}
@@ -53,37 +54,30 @@ fail() {
 
 installed=1
 for f in $FILES; do [ -f "$SEL/$f" ] || installed=0; done
+sel_want "$SEL/menu.stamp" "$HERE/ensurebofselect.sh"
+trap sel_clean EXIT
 if [ "$installed" = 1 ]; then
-    # PAD-2788: a menu from before pictures could fill a tile cannot draw the preview the
-    # tab asks for, so that one is rebuilt for a preview too
-    stale=0
-    grep -q -e --over-out "$SEL/bofselect" || stale=1
-    grep -q -e "soundtrack: " "$SEL/bofselect" || stale=1    # ...nor a picture or a song for the whole menu
-    [ "$PREVIEW" = 1 ] && [ "$stale" = 0 ] && ok
-    for f in "$SRC"/*.c "$SRC"/*.h "$SRC"/Makefile "$SRC"/padselect_bof.sh "$SRC"/pad_install_bof.sh "$SRC"/themes.json; do
-        [ -e "$f" ] || continue
-        [ "$f" -nt "$SEL/bofselect" ] && { stale=1; break; }
-    done
-    [ "$stale" = 0 ] && ok
-    echo "[selector] out of date: the sources are newer than $SEL/bofselect"
+    sel_current && ok
+    sel_preview_stays && ok
+    echo "[selector] out of date: $SEL is not built from this version's sources"
 fi
 
 command -v gcc >/dev/null 2>&1 || fail "no gcc in this Linux to build the menu program with"
 command -v make >/dev/null 2>&1 || fail "no make in this Linux to build the menu program with"
 mkdir -p "$BUILD" "$SEL" || fail "cannot create $BUILD or $SEL"
+sel_work || fail "cannot create $WORK"
 log=$BUILD/make.log
-if ! make -C "$SRC" PLATFORM=bof BUILD="$BUILD" all >"$log" 2>&1; then
+if ! make -C "$SRC" PLATFORM=bof BUILD="$WORK" all >"$log" 2>&1; then
     tail -15 "$log" | sed 's/^/[selector]   /'
-    if [ "$installed" = 1 ]; then
-        echo "[selector] the rebuild failed; the installed menu program is used"
-        ok
-    fi
+    sel_failed
     fail "the menu program did not build (make PLATFORM=bof; the log is $log)"
 fi
-install -m 755 "$BUILD/bofselect" "$SEL/bofselect.new" && mv -f "$SEL/bofselect.new" "$SEL/bofselect" \
-    && install -m 755 "$BUILD/paddelta" "$SEL/paddelta" \
-    && install -m 755 "$BUILD/padmenu.so" "$SEL/padmenu.so" \
-    && install -m 755 "$SRC/padselect_bof.sh" "$SEL/padselect.sh" \
-    && install -m 755 "$SRC/pad_install_bof.sh" "$SEL/pad_install.sh" \
+sel_unstamp
+sel_put 755 "$WORK/bofselect" bofselect \
+    && sel_put 755 "$WORK/paddelta" paddelta \
+    && sel_put 755 "$WORK/padmenu.so" padmenu.so \
+    && sel_put 755 "$SRC/padselect_bof.sh" padselect.sh \
+    && sel_put 755 "$SRC/pad_install_bof.sh" pad_install.sh \
     || fail "cannot install into $SEL"
+sel_stamped || fail "cannot write $SEL/menu.stamp"
 ok

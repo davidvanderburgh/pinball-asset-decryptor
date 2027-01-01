@@ -1,0 +1,13 @@
+# The relay two machines duel through over the internet (PAD-2717).  See README.md.
+name = "pad-duel"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# the free plan has Durable Objects with SQLite only; the room stores nothing in it
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

@@ -55601,6 +55601,8 @@ static void cap_arm(void)
  * duel.cfg has only, row, gfx, players, type and start as above, and:
  *   family <title>             machines of the same one may duel (a Pro and an LE are one)
  *   name <words>               this machine's name, as the other one shows it
+ *   code <8 letters>           PAD-2717: machines with the same code meet on the relay too (duel_far.h) ...
+ *   relay <host> <port>        ... which is here
  */
 #if PM_A64
 static const char *const RACE_CFGS[] = { "/games/pad/padmode/race.cfg", "/dump/race.cfg" };
@@ -55611,6 +55613,9 @@ static const char *const DUEL_CFGS[] = { "/usr/local/padmode/duel.cfg", "/dump/d
 #endif
 #define DU_SAY say
 #include "duel.h"
+#define DF_ERRNO() feed_errno()
+#define DF_RESOLV(buf, cap) pm_read_file("/etc/resolv.conf", buf, cap)
+#include "duel_far.h"
 /* race: the pure part (tests/test_pad2461_race_best.py compiles from here to "race: end") */
 #define RACE_BALLS    10
 #define RACE_SAMPLES  240                      /* 20 minutes of one ball; past them the last one holds */
@@ -55797,11 +55802,15 @@ static struct {
     int duels;                                                  /* the panel is the duel's */
 } race;
 static struct {                                                 /* PAD-2600 */
+    int quiet;
     int armed, only, on, asked, calls;                 /* calls: this game asked for a rival already */
     pm_addr row;
     char family[DU_NAME], name[DU_NAME];
     unsigned long began, invite_ms, bad_net;                             /* the game followed; when another machine's was shown */
     struct duel_net net;
+    char code[16], relay[DF_HOST];                              /* PAD-2717: a rival over the internet */
+    unsigned relay_port;
+    struct du_far far;
     struct duel_post {                                          /* PAD-2725: what the score feed's posts say of it */
         const char *state;                                      /* on, over (mine is), won, lost, tied, left, quit. 0: no duel */
         int done;
@@ -56226,6 +56235,12 @@ static int duel_line(char *out, unsigned cap, unsigned *rgb)
         return 1;
     }
     if (n->state != DU_ON || !race.live) return 0;
+    if (du_quiet(n, pm_ms())) {                                 /* PAD-2717: who is ahead is not known for now */
+        pm_commas(num, sizeof num, n->rival.score);
+        pm_snprintf(out, cap, "NO LINE  %s HAD %s", duel_rival(), num);
+        *rgb = RACE_WHITE;
+        return 1;
+    }
     if (n->score == n->rival.score) pm_snprintf(out, cap, "LEVEL WITH %s", duel_rival());
     else {
         pm_commas(num, sizeof num, n->score > n->rival.score ? n->score - n->rival.score : n->rival.score - n->score);
@@ -56344,6 +56359,8 @@ static void duel_post_tick(unsigned long now)
     if (p->state && !p->done && (p->over != over || (p->his_score != p->said && now - p->said_ms >= 1000))) live_duel();
 }
 
+static void duel_far_send(const unsigned char *b) { df_send(&duel.far, b); }       /* PAD-2717 */
+
 static void duel_says(void)
 {
     char a[32], b[32];
@@ -56403,6 +56420,7 @@ static void duel_tick(unsigned long now)
         say("duel: %s", on ? "On" : "Off - nothing is sent or listened for");
         if (!on) {
             du_stop(n, now);
+            df_stop(&duel.far);
             while (du_event(n) != DU_EV_NONE) duel_post_event(DU_EV_QUIT);
             if (race.duels) race.panel = 0;
         }
@@ -56433,16 +56451,23 @@ static void duel_tick(unsigned long now)
         } else if (duel.calls == 1) {
             if (race.ball > 1 && !n->closing) du_close(n);
             du_score(n, race.had[0], race.ball);
-            if (n->state == DU_OPEN && !duel.asked && now - race.began >= 2500 && (o = du_around(n, now))) {
+            o = du_around(n, now);
+            if (n->state == DU_OPEN && !duel.asked && now - race.began >= 2500 && (o || duel.far.state == DF_UP)) {
                 duel.asked = 1;
                 pm_snprintf(race.top, sizeof race.top, "DUEL");
-                pm_snprintf(race.big, sizeof race.big, "WAITING FOR %s", du_name(n, o->name));
+                pm_snprintf(race.big, sizeof race.big, "WAITING FOR %s", o ? du_name(n, o->name) : "A RIVAL");
                 pm_snprintf(race.low, sizeof race.low, "UNTIL YOUR BALL 2");
                 duel_panel(RACE_BALL_MS, 0, RACE_WHITE);
             }
         }
     }
+    df_tick(&duel.far, n, now, n->state != DU_IDLE);
     du_tick(n, now);
+    if (du_quiet(n, now) != duel.quiet) {
+        duel.quiet = !duel.quiet;
+        if (n->rival.id) say("duel: %s", duel.quiet ? "the rival is not heard - its score waits for the line, the game goes on"
+                                                    : "the rival is heard again");
+    }
     duel_says();
     duel_post_tick(now);
     if (!race.live && n->state == DU_IDLE && !race.panel && (!duel.invite_ms || now - duel.invite_ms >= DUEL_AGAIN_MS)
@@ -56500,7 +56525,11 @@ static int race_read(const char *const *files, int duels, int *only, pm_addr *ro
                     if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_') race.title[m++] = *p;
                 race.title[m] = 0;
             } else if (duels && str_starts(l, "family ")) word(l + 7, duel.family, sizeof duel.family);
-            else if (duels && str_starts(l, "name ")) str_copy(duel.name, sizeof duel.name, l + 5, sizeof duel.name);
+            else if (duels && str_starts(l, "code ")) word(l + 5, duel.code, sizeof duel.code);
+            else if (duels && str_starts(l, "relay ")) {
+                p = word(l + 6, duel.relay, sizeof duel.relay);
+                duel.relay_port = p ? (unsigned)number(&p, &ok) : 0;
+            } else if (duels && str_starts(l, "name ")) str_copy(duel.name, sizeof duel.name, l + 5, sizeof duel.name);
             else if (str_starts(l, "players ")) {
                 p = l + 8;
                 race.player_at = (pm_addr)number(&p, &ok);
@@ -56546,7 +56575,7 @@ static int race_follow(const char *who, pm_addr row)
 static void race_arm(void)
 {
     pm_addr row = 0;
-    uint64_t id = 0;
+    uint64_t id = 0, seed = 0;
     const char *over;
     if (race_read(RACE_CFGS, 0, &race.only, &row)) {
         if (!race.title[0]) say("race your best: off - race.cfg does not say its title");
@@ -56564,6 +56593,13 @@ static void race_arm(void)
             pm_read_file("/dev/urandom", (char *)&id, sizeof id);
             if (!id) id = ((uint64_t)pm_ms() << 32) ^ (uint64_t)(unsigned long)&id ^ 1u;
             du_init(&duel.net, id, duel.family, duel.name);
+            if (duel.code[0] && duel.relay[0]) {
+                pm_read_file("/dev/urandom", (char *)&seed, sizeof seed);
+                if (connect && send && df_init(&duel.far, duel.net.id, seed, duel.code, duel.relay, duel.relay_port)) {
+                    duel.net.far = duel_far_send;
+                    say("duel: a rival with this machine's code is looked for on %s port %u too", duel.relay, duel.relay_port);
+                } else say("duel: the code or the relay in duel.cfg is not one - home network only");
+            }
             duel.row = row;
             duel.armed = 1;
             duel.on = -1;

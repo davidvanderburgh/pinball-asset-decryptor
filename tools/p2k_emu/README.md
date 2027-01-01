@@ -18,6 +18,7 @@ checks its SHA-256. `P2K_ENCORE_FILE` names a local copy instead.
 | `watch.sh` | The tab's Start: download, lay out the chips, start, wait for attract mode. Its exit codes are at its top. |
 | `encore.py`, `chipset.py`, `prepare.sh` | The download; the chips under the emulator's names; the cache of laid-out chips |
 | `run_game.sh` | One game: its own mount and network namespace, no network |
+| `playlog.py` | The app's Sound and video log: reads the words the game sends its sound board out of the emulator's memory and lists each recording (`PAD_PLAYLOG=1`) |
 | `ballminder.py` | The balls: trough, lane, launch and drain, through the emulated switches. Writes the keyboard map, `switches.json` and `balls.json`, and answers `ctl.sh` (the controller, `tools/ap_emu/padstream.py`) |
 | `keys.json` | The keys, switch numbers, balls and coil names of both games. The tab's Keys card reads it too. |
 | `noslirp.c` | A stand-in for libslirp (`prebuilt/libslirp.so.0`), which the emulator wants loaded and never needs. Build: the line at its top. |

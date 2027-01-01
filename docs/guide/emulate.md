@@ -322,6 +322,7 @@ one of these games keeps its boot, and the next start skips it.
   - 4K needs a fast graphics card. If the game stutters, pick 1080p.
 - **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab.
 - **Reading the log.** The newest row is at the top, and scrolling down holds the list still. A playing sound or clip has a bar that runs for its length, and a clip's picture plays too. **Yours** marks a file you replaced.
+- **Every maker's Emulate tab has the log.** Stern Spike 1, Stern SAM, Chicago Gaming, Pedretti and Pinball 2000 list sounds only.
 - **Silence after the boot chime** usually means it is still at Tech
   Alerts.
 

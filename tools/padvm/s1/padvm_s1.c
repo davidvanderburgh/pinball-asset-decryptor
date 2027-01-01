@@ -53,6 +53,9 @@
 #ifndef S1_FEED_LIVE     /* PAD-2669: 1 when the score feed also tells of the game being played (s1_scorefeed.h) */
 #define S1_FEED_LIVE 0
 #endif
+#ifndef S1_NAMES         /* PAD-2736: 1 when the live score feed also takes the players' names and handicaps (s1_names.h) */
+#define S1_NAMES 0
+#endif
 
 /* ---- the game's own, by their C++ (or C library) names ---- */
 #if S1_PDI_PACK          /* WWE LE: no 4-plane packer of its own; show_buffers_pdi packs into g_display_packed */
@@ -413,6 +416,10 @@ extern int memcmp(const void *a, const void *b, unsigned n);
 #endif
 
 #include "padrules_s1.h"          /* PAD-2162: custom modes */
+#if S1_NAMES
+#include "vm_words.h"
+#include "s1_names_banner.h"
+#endif
 
 #if S1_FEED_INITIALS && S1_INI_SWAPS && !(defined S1_CAPTIONS && S1_CAPTIONS)
 /* PAD-2695: a sound script starting a recording, as s1_captions.h's when there are captions */
@@ -501,7 +508,13 @@ int pad_panel_write(int fd, const void *buf, unsigned n)
     if (ini_page(sh)) page = 1;
     ini_lights();                    /* after it: a game that ended the asking took the page down in there */
 #endif
-    if (!page) return g_write(fd, s1r_caption(buf, out, n) ? out : buf, n);       /* a callout's words */
+    if (!page) {
+        if (s1r_caption(buf, out, n)) buf = out;         /* a callout's words */
+#if S1_NAMES
+        if (!playing && hear_banner(buf, out, n, s1r_names_top())) buf = out;
+#endif
+        return g_write(fd, buf, n);
+    }
     memcpy(out, buf, n);
     own_pack4(sh, out);              /* not the game's packer: that one writes the game's stored picture whatever dst is */
     return g_write(fd, out, n);

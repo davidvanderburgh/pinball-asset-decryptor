@@ -66,7 +66,7 @@ SKILLS = {"beginner": (0.40, 0.22), "average": (0.62, 0.18), "good": (0.85, 0.12
 R = collections.namedtuple("R", "match round h1 h2 full played secs a1 a2 n1 n2 f1 f2 off")
 
 
-def play(exe, text, matches=500, tour=False, rounds=3, seed=1, skill=("average", "average"), cycle=3.0, verbose=False):
+def play(exe, text, matches=500, tour=False, rounds=3, seed=1, skill=("average", "average"), cycle=2.0, verbose=False):
     a = [x for s in skill for x in SKILLS[s]]
     cmd = [exe, matches, int(tour), rounds, seed] + a + [cycle] + (["-v"] if verbose else [])
     r = subprocess.run((["wsl", "-e"] if sys.platform == "win32" else []) + [str(x) for x in cmd],

@@ -3,7 +3,7 @@
  * battle_mode.c itself, compiled for the PC with a fake clock, and two made-up players: every rule (what is lit, the
  * harm, the power bars, the abilities, the rounds) is the machine's own code. Only the balls are a model:
  *
- *   A ball comes to a flipper every CYCLE s or so, left or right. Its player aims at their best lit shot (4x first) and
+ *   A ball comes to a flipper every CYCLE s or so, left or right. Its player aims at any of their lit shots and
  *   makes it as often as their skill says, less often with many balls in play; a miss drains, hits some other shot
  *   (it still counts for whoever's side that shot is on) or hits nothing. Two balls at once at one flipper: one is lost
  *   to chance. A frozen or mind-controlled flipper makes no aimed shot. A drained ball is back after a few seconds,
@@ -76,7 +76,7 @@ static uint64_t spinners, pops, targets, all_shots;    /* from the "desk" lines 
 struct ball { unsigned long due; int side; uint64_t shot; int spins; };   /* side -1: draining */
 static struct ball ball[8];
 static unsigned long busy[2];
-static double aim[2], drains[2], cycle = 3.0;
+static double aim[2], drains[2], cycle = 2.0;
 
 static uint64_t some_bit(uint64_t m) { int n = bits(m); return n ? bit_n(m, (int)(u01() * n)) : 0; }
 static int out_of_it(int s)                     /* s's flipper is not theirs */
@@ -88,24 +88,21 @@ static void hit(struct ball *q, uint64_t shot)
     q->shot = shot;
     q->spins = shot & spinners ? 4 + (int)(u01() * 13) : shot & pops ? 2 + (int)(u01() * 5) : 1;
 }
-/* the more balls, the longer until one comes to a flipper that can use it (the real matches: 6 to 7 separate lit shots
- * a player a minute with one ball, 8 to 9 with three) */
-/* measured with the bot on the emulator: past two balls, more of them bring hardly any more hits */
-static double wait_s(unsigned in) { return cycle * (1.0 + 0.6 * (double)(in > 1 ? in - 1 : 0)); }
+/* the more balls, the longer until one comes to a flipper that can use it. Fitted to a real machine's log (PAD-2801): two
+ * people made about 10 separate lit shots a minute each with one ball, 13 with three, and 17 with six */
+static double wait_s(unsigned in) { return cycle * (1.0 + 0.4 * (double)(in > 1 ? in - 1 : 0)); }
 static void flip(struct ball *q, unsigned inplay)
 {
     int s = q->side;
     double a = aim[s] * pow(0.93, (double)(inplay > 1 ? inplay - 1 : 0)), r = u01();
-    uint64_t mine = b.until_all[s] > clk ? shots_of(s) : b.lit[s], best = 0;
+    uint64_t mine = b.until_all[s] > clk ? shots_of(s) : b.lit[s];
     if (busy[s] > clk) a *= 0.35;               /* another ball just needed this flipper */
     busy[s] = clk + 700;
     if (out_of_it(s)) {
         if (u01() < 0.6) { q->side = -1; q->due = clk + (unsigned long)(1000 * spread(5.0)); return; }
         a = 0;
     }
-    best = b.bon[s][2] ? b.bon[s][2] : b.bon[s][1] ? b.bon[s][1] : b.bon[s][0];
-    if (!(best & mine)) best = mine;
-    if (r < a && best) hit(q, some_bit(best & mine ? best & mine : best));
+    if (r < a && mine) hit(q, some_bit(mine));
     else if (u01() < drains[s]) { q->side = -1; q->due = clk + (unsigned long)(1000 * spread(5.0)); return; }
     else if (u01() < 0.55) hit(q, some_bit(all_shots));
     q->side = u01() < 0.5;

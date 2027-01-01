@@ -35,12 +35,14 @@ LOW = (0.40, 0.50)
 MATCHES = 1000
 HEALTH = (1, 1000)                   # what a health field takes (split_battle.HEALTH)
 
-AIM, DRAINS, CYCLE = 0.62, 0.18, 3000.0          # an average player, as the desk's and the bot's (battle_desk.SKILLS)
+#: an average player, as the desk's: fitted to some 40 rounds of two people on a real machine (PAD-2791's log). They hit a
+#: lit shot about ten times a minute each with one ball and more with more, and a multiplied one no more often than chance
+AIM, DRAINS, CYCLE, CROWD = 0.62, 0.18, 2000.0, 0.4
 REPEAT, GAP = 500, 3000              # battle_mode.c REPEAT_MS, ALLY_GAP_MS
 _INF = float("inf")
 _LOOKS = ("health", "behind", "ko")      # the allies whose trigger reads the health
 _AIMS = [AIM * 0.93 ** max(0, n - 1) for n in range(9)]
-_WAITS = [CYCLE * (1.0 + 0.6 * max(0, n - 1)) for n in range(9)]
+_WAITS = [CYCLE * (1.0 + CROWD * max(0, n - 1)) for n in range(9)]
 _BITS = {}
 
 
@@ -285,7 +287,7 @@ class _Match:
             mine = self.shots(s) if self.light[s] > now else self.lit[s]
             if aimed < aim and mine:
                 bon = self.bon[s]
-                bits = _bits((bon[2] or bon[1] or bon[0]) & mine or mine)
+                bits = _bits(mine)
                 shot = bits[int(u() * len(bits))]
             elif u() < DRAINS:
                 gone = True

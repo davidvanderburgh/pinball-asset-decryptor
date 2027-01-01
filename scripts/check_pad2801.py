@@ -71,7 +71,7 @@ def check(name, matches):
     tour = "tour" in name
     cfg = CASES[name]()
     t = time.time()
-    rec = BH.recommend(SB.health_fight(cfg, PORT, tour))
+    rec = BH.recommend(SB.health_fight(cfg, PORT, tour), matches=6000)       # the rules are compared, not the luck
     took = time.time() - t
     cfg = SB.clean(dict(cfg, health_var=True, round_health=rec["rounds"]))
     text = D.cfg_of(cfg, SB, MASKS)

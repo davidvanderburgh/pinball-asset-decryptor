@@ -32,6 +32,13 @@ LONGEST = 60                    # seconds of a sound that are read
 UNSORTED = 0                    # the voice id of a line that is like none of them
 NAME_MAX = 40
 _TOLD = 0.1                     # seconds between two moves of the progress
+NEAR = 0.6                      # while listening, a new line goes to the voice it is at least this like
+_LOOK = 24                      # new lines before the voices are worked out again while listening, and
+_GROWN = 1.25                   # this many times as many as the last time
+_SHARE = 0.01                   # of the time so far is what one such look may take
+_PAIR = 1.4e-7                  # seconds a look takes for each pair of lines, until one was timed
+_FREE = 0.05                    # a look this short is always taken
+_TIMED = 500                    # lines a look must have for its time to tell what the next will take
 
 
 class VoicesError(WhisperWorkerError):
@@ -139,9 +146,10 @@ def _save_prints(project, have):
         pass
 
 
-def listen(project, sounds, listener, progress=None, cancelled=None):
+def listen(project, sounds, listener, progress=None, cancelled=None, heard=None):
     """``{key: print}`` of *sounds* (``[(key, path)]``).  What an earlier run heard, and is unchanged since, is not
-    listened to again; what this run heard is kept even when it is stopped.  *progress* ``(done, total)``."""
+    listened to again; what this run heard is kept even when it is stopped.  *progress* ``(done, total)``; *heard*
+    ``(key, print, new)`` is told each print, first those an earlier run heard (*new* False)."""
     have = _load_prints(project)
     out, todo = {}, []
     for key, path in sounds:
@@ -152,6 +160,8 @@ def listen(project, sounds, listener, progress=None, cancelled=None):
         old = have.get(key)
         if old and old[0] == stamp:
             out[key] = old[1]
+            if heard:
+                heard(key, old[1], False)
         else:
             todo.append((key, path, stamp))
     done, total = len(sounds) - len(todo), len(sounds)
@@ -160,12 +170,14 @@ def listen(project, sounds, listener, progress=None, cancelled=None):
         progress(done, total)
     try:
         if todo and not (cancelled and cancelled()):
-            with contextlib.closing(listener.each([t[1] for t in todo])) as heard:
-                for i, p in heard:
+            with contextlib.closing(listener.each([t[1] for t in todo])) as each:
+                for i, p in each:
                     key, _path, stamp = todo[i]
                     if p is not None and p.shape == (SIZE,):
                         out[key] = p
                         have[key] = (stamp, p)
+                        if heard:
+                            heard(key, p, True)
                     done += 1
                     if progress and time.monotonic() - told >= _TOLD:
                         told = time.monotonic()
@@ -363,6 +375,137 @@ class Voices:
             if k not in self.moved:
                 self.lines[k] = v
         self._tidy()
+
+
+# -- the picture while it listens --------------------------------------------------------
+
+class _Scratch(Voices):
+    """The voices as they look so far, never saved.  A number is not used again when its group went away, so the page's
+    mark for it never turns into somebody else."""
+
+    def __init__(self, voices=None):
+        self.path, self._damaged, self._top = "", False, 0
+        self.names = dict(voices.names) if voices else {}
+        self.lines = dict(voices.lines) if voices else {}
+        self.moved = set(voices.moved) if voices else set()
+
+    def save(self):
+        raise RuntimeError("the picture while listening is not kept")
+
+    def _new_id(self):
+        return max(self._top + 1, super()._new_id())
+
+    def _tidy(self):
+        self._top = max(self._top, max(self.names, default=0))
+        super()._tidy()
+
+
+class Live:
+    """PAD-2720: who says what so far, while the callouts are still being listened to.  Only a picture: what the project
+    keeps is worked out from every print once all were heard, exactly as without it.  Between two looks at all of them
+    (:meth:`look`) a line goes to the voice it is nearest to."""
+
+    def __init__(self, voices=None, total=0, clock=time.monotonic):
+        self.at = {}                    # sound key -> voice id, of the lines placed so far
+        self.order = []                 # voice ids as they appeared
+        self._v, self._total, self._clock = _Scratch(voices), total, clock
+        self._keys, self._prints = [], []
+        self._new, self._told = set(), {}           # keys heard in this run; key -> the voice it was last told in
+        self._centres, self._ids = None, []
+        self._began, self._last, self._pair = clock(), 0, _PAIR
+
+    def add(self, key, p, new=True):
+        import numpy as np
+        e = np.asarray(p, "f8")
+        e = e / max(float(np.linalg.norm(e)), 1e-12)
+        self._keys.append(key)
+        self._prints.append(e)
+        if new:
+            self._new.add(key)
+        if key in self._v.moved or (not new and self._v.lines.get(key)):
+            self._put(key, self._v.lines[key])
+        elif self._centres is not None:
+            like = self._centres @ e
+            if like.max() >= NEAR:
+                self._put(key, self._ids[int(like.argmax())])
+
+    def _put(self, key, vid):
+        if vid:
+            self.at[key] = vid
+            if vid not in self.order:
+                self.order.append(vid)
+
+    def look(self):
+        """Work out the voices of what was heard so far, when enough is new and it takes next to no time."""
+        n, now = len(self._keys), self._clock()
+        if not self._new or n >= self._total or n < max(self._last + _LOOK, self._last * _GROWN):
+            return False
+        cost = self._pair * n * n
+        if cost > max(_FREE, _SHARE * (now - self._began)):
+            if self._centres is None and self.at:               # the project's own voices do until then
+                self._centre()
+            return False
+        self._v.regroup(self._keys, group(self._prints))
+        was, self.at = self.order, {}
+        self.order = []
+        for k in self._keys:
+            self._put(k, self._v.lines[k])
+        size = {v: 0 for v in self.order}
+        for v in self.at.values():
+            size[v] += 1
+        # those already there keep their place, new ones come after them, the biggest first
+        self.order = [v for v in was if v in size] + sorted((v for v in self.order if v not in was), key=lambda v: (-size[v], v))
+        self._centre()
+        self._last = n
+        if n >= _TIMED:                         # a small one takes as long as whatever else the computer does
+            self._pair = (self._clock() - now) / (n * n)
+        return True
+
+    def _centre(self):
+        import numpy as np
+        members = {}
+        for i, k in enumerate(self._keys):
+            if k in self.at and k not in self._v.moved:
+                members.setdefault(self.at[k], []).append(i)
+        self._ids, self._centres = list(members), None
+        if members:
+            c = np.array([np.mean([self._prints[i] for i in m], axis=0) for m in members.values()])
+            self._centres = c / np.maximum(np.linalg.norm(c, axis=1, keepdims=True), 1e-12)
+
+    def take(self, most):
+        """``([(voice id, name, lines)], [(key, voice id)])``: the voices so far in the order they appeared, and at most
+        *most* of the lines placed since the last time, some of each voice.  Nothing in a run that has nothing new."""
+        if not self._new:
+            return [], []
+        n, placed = {}, {}
+        for k, v in self.at.items():
+            n[v] = n.get(v, 0) + 1
+            if self._told.get(k) != v and k in self._new:
+                placed.setdefault(v, []).append(k)
+        self._told = dict(self.at)
+        return [(v, self._v.names.get(v, ""), n[v]) for v in self.order], spread(placed, most)
+
+    def match(self, lines):
+        """``{voice id in *lines*: voice id here}``: which mark each of the final voices has had."""
+        votes, size = {}, {}
+        for k, v in self.at.items():
+            size[v] = size.get(v, 0) + 1
+            if lines.get(k):
+                votes[lines[k], v] = votes.get((lines[k], v), 0) + 1
+        out = {}
+        for final, v in sorted(votes, key=lambda x: (-votes[x], x)):
+            if final not in out and v not in out.values() and votes[final, v] * 2 > size[v]:
+                out[final] = v
+        return out
+
+
+def spread(placed, most):
+    """At most *most* of ``{voice id: [key, ...]}`` as ``[(key, voice id)]``, one of each voice in turn."""
+    out, turn = [], 0
+    while len(out) < most and any(len(m) > turn for m in placed.values()):
+        out += [(m[turn], v) for v, m in placed.items() if len(m) > turn]
+        turn += 1
+    return out[:most]
 
 
 def carry(source, target, audio_map):

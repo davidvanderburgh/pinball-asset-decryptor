@@ -52,6 +52,8 @@ try the menu and each game on your PC first.
 ### On the machine
 
 - The flippers move the highlight and START boots it.
+- **The menu moves.** The highlight glides from game to game, and the game you
+  start grows to fill the screen.
 - A countdown boots the last game you chose if nobody presses anything.
 - From five games on, the menu scrolls three at a time and shows a counter
   under the cards.

@@ -6931,6 +6931,22 @@ GENERAL_CONTENT = [
      "Text that does not fit is made smaller. If it still does not fit, the window names what was left out.\n\n"
      "**Save as PDF…** puts both cards on one sheet with cut marks. Print it at 100% (actual size), then measure the "
      "ruler on the sheet: it should be 50 mm. The cards are saved with the project and go into its mod pack."),
+    ("Make a translite",
+     "**Project menu > Translite…** makes the art for the backbox glass and saves it as a PDF for a print shop.\n\n"
+     "- **Glass size**: filled in for Stern, Jersey Jack, and Williams and Bally WPC. Data East and Sega games came "
+     "with different sizes, so pick yours from the list. For other makers, measure the glass and type its size. "
+     "Measure your own glass before you pay for a print.\n"
+     "- **Screen opening**: on by default for Jersey Jack, whose screen shows through the glass. Nothing is printed "
+     "there, and the title and logo keep clear of it. The size comes from a photo of The Hobbit's backglass, so "
+     "measure yours and type it.\n"
+     "- **Picture**: one from the project, a file, or one from **Make a picture…**. The window warns when it is under "
+     "150 dots per inch, too small to print sharp. **Sharpen the picture** makes it 4 times as wide and high.\n"
+     "- **Logo**: a picture with a see-through background works best.\n"
+     "- **Title**: your own words, in any font on this PC.\n"
+     "- **Cut marks and bleed**: on by default. The picture then goes 1/4 in past the cut line, so no white edge "
+     "shows. Untick it for a page that is exactly the size of the glass.\n\n"
+     "Ask the print shop to print it at 100% (actual size) on backlit film. The translite is saved with the project "
+     "and goes into its mod pack."),
     ("Compare two projects",
      "**Project ▾ > Compare projects…** shows how the open project differs from another project of the same game: "
      "pictures, scenes, themes, text, videos, sounds, music modes, options and modes.\n\n"

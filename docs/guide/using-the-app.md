@@ -1546,6 +1546,21 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 - **Printing:** both cards are on one Letter or A4 sheet with cut marks. Print it at 100% (actual size), then measure the ruler on the sheet: it should be 50 mm.
 - The cards are saved with the project and go into its mod pack.
 
+## Make a translite
+
+**Project ▾ > Translite…** makes the art for the backbox glass and saves it as a PDF for a print shop.
+
+- **Glass size:** filled in for Stern, Jersey Jack, and Williams and Bally WPC. Data East and Sega games came with different sizes, so pick yours from the list. For other makers, measure the glass and type its size.
+- **Before you pay for a print,** measure your own glass.
+- **Screen opening:** on by default for Jersey Jack, whose screen shows through the glass. Nothing is printed there, and the title and logo keep clear of it. The size comes from a photo of The Hobbit's backglass, so measure yours and type it.
+- **Picture:** one from the project, a file, or one from **Make a picture…**. The window warns when it is under 150 dots per inch, too small to print sharp.
+- **Sharpen the picture** makes a small picture 4 times as wide and high on your graphics card. **Undo** brings the first one back.
+- **Logo:** a picture with a see-through background works best.
+- **Title:** your own words, in any font on this PC.
+- **Cut marks and bleed:** on by default. The picture then goes 1/4 in past the cut line, so no white edge shows. Untick it for a page that is exactly the size of the glass.
+- **Printing:** ask for 100% (actual size) on backlit film.
+- The translite is saved with the project and goes into its mod pack.
+
 ## Compare two projects
 
 **Project ▾ > Compare projects…** lists how the open project (A) differs from another project (B) of the same game.

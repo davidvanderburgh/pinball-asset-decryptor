@@ -33,7 +33,7 @@ const T = {
 };
 
 // Several lines of text: sent a moment after the typing stops, and when the box is left.
-function Lines({ value, onSend, label, title, placeholder, rows = 3 }) {
+export function Lines({ value, onSend, label, title, placeholder, rows = 3 }) {
   const [local, setLocal] = useState(value || "");
   const busy = useRef(false), timer = useRef(0), sent = useRef(value || ""), send = useRef(onSend);
   send.current = onSend;
@@ -48,7 +48,7 @@ function Lines({ value, onSend, label, title, placeholder, rows = 3 }) {
 }
 
 // One line of text, sent the same way.
-function Line({ value, onSend, ...more }) {
+export function Line({ value, onSend, ...more }) {
   const timer = useRef(0), next = useRef(null);
   const go = () => { clearTimeout(timer.current); if (next.current !== null) { const v = next.current; next.current = null; if (v !== (value || "")) onSend(v); } };
   const fn = useRef(go);
@@ -58,10 +58,10 @@ function Line({ value, onSend, ...more }) {
     onChange=${(v) => { next.current = v; clearTimeout(timer.current); timer.current = setTimeout(() => fn.current(), 400); }} />`;
 }
 
-function Slide({ label, title, value, max, onSend }) {
+export function Slide({ label, title, value, min = "0", max, onSend }) {
   const [at, setAt] = useState(null);
   return html`<span class="lbl nw" ...${tip(title)}>${label}</span>
-    <input type="range" min="0" max=${max} value=${at === null ? value : at} aria-label=${label}
+    <input type="range" min=${min} max=${max} value=${at === null ? value : at} aria-label=${label}
       onInput=${(e) => setAt(+e.target.value)} onChange=${(e) => { onSend(+e.target.value); setAt(null); }} />`;
 }
 
@@ -135,7 +135,7 @@ function Look({ st, side }) {
     </div></div>`;
 }
 
-const shown = (mm, unit) => String(+(unit === "in" ? mm / 25.4 : mm).toFixed(unit === "in" ? 3 : 1));
+export const shown = (mm, unit) => String(+(unit === "in" ? mm / 25.4 : mm).toFixed(unit === "in" ? 3 : 1));
 
 function Size({ st }) {
   const { size, unit, paper } = st.cards;
@@ -174,14 +174,14 @@ function Preview({ st, side, on, onPick }) {
   </div>`;
 }
 
-function Picker({ st, side }) {
-  const p = st.picker;
+// The project's pictures to pick from: ``p`` is the service's picker.
+export function PictureGrid({ p, onFind, onPick, onBack }) {
   return html`<div class="sxa-picker">
-    <div class="row sxa-btns"><${Line} value=${p.query} placeholder="Find a picture by name" onSend=${(v) => call("shellx.apron_pictures", v)} autoFocus />
-      <${Button} onClick=${() => call("shellx.apron_pictures_close")}>Back<//></div>
+    <div class="row sxa-btns"><${Line} value=${p.query} placeholder="Find a picture by name" onSend=${onFind} autoFocus />
+      <${Button} onClick=${onBack}>Back<//></div>
     ${p.finding ? html`<div class="row muted small sxa-wait"><${Spinner} /> Looking for this project's pictures…</div>`
       : p.pics.length ? html`<div class="sxa-grid">${p.pics.map((x) => html`<button type="button" key=${x.path} aria-label=${x.rel} ...${tip(x.rel)}
-          onClick=${() => call("shellx.apron_pick", side, x.path)}><img loading="lazy" src=${thumbUrl(x.path, 150, 90)} alt="" draggable="false" /></button>`)}</div>
+          onClick=${() => onPick(x.path)}><img loading="lazy" src=${thumbUrl(x.path, 150, 90)} alt="" draggable="false" /></button>`)}</div>
         ${p.more ? html`<p class="muted small sxa-p">${`${p.more} more. Type a name to narrow the list.`}</p>` : null}`
       : html`<p class="muted small sxa-p">No pictures found. Go back and use Browse… for a picture on this PC.</p>`}
   </div>`;
@@ -207,7 +207,8 @@ function ApronDialog({ close }) {
       <${Button} onClick=${close}>Close<//>`}>
     <div class="sxa-body">
       <div class="sxa-side">
-        ${st.picker ? html`<${Picker} st=${st} side=${side} />` : html`
+        ${st.picker ? html`<${PictureGrid} p=${st.picker} onFind=${(v) => call("shellx.apron_pictures", v)}
+          onPick=${(path) => call("shellx.apron_pick", side, path)} onBack=${() => call("shellx.apron_pictures_close")} />` : html`
         <${Seg} value=${side} onChange=${setSide} options=${[{ value: "left", label: "Left card" }, { value: "right", label: "Right card" }]} />
         ${side === "left" ? html`<${LeftFields} key="left" st=${st} c=${st.cards.left} />` : html`<${RightFields} key="right" st=${st} c=${st.cards.right} job=${!!sx.job} />`}
         <${Look} key=${"look-" + side} st=${st} side=${side} />

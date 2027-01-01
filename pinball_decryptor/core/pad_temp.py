@@ -236,6 +236,7 @@ NAMES = (
     _n("pad-lines-", APP, "Lines for the callouts, a film's lines while they are cut and read"),
     _n("pad-apron-", APP, "apron cards, the previews while the window is open"),
     _n("pad-apron-cards", APP, "apron cards opened for printing", exact=True),
+    _n("pad-translite-", APP, "the translite, its preview while the window is open"),
     _n("pad-audits-", APP, "a machine's audits database while it is read"),
     _n("pad-made-", APP, "Make a picture, the pictures while its window is open"),
     _n("pad-clips-made-", APP, "Make a clip, the clips while its window is open"),

@@ -124,6 +124,8 @@ CLIP_SOUNDS_DIR = "Clip sounds"
 FILM_LINES_DIR = "Film lines"
 # "Apron cards" holds the two printed cards beside the flippers (core.apron_cards, PAD-2656): never on the game's card.
 APRON_DIR = "Apron cards"
+# "Translite" holds the backbox art as it goes to the print shop (core.translite, PAD-2713): never on the card either.
+TRANSLITE_DIR = "Translite"
 # A project kept in source control (core.project_vcs, PAD-2108) holds the
 # tool's own folder at its top: never an asset, never baselined or written.
 VCS_DIRS = frozenset({".git", ".hg", ".svn"})
@@ -136,7 +138,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
                             SPLIT_SONGS_DIR, MADE_PICTURES_DIR, MADE_SOUNDS_DIR, CUT_SONGS_DIR,
-                            CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CUTTING_ROOM_DIR, CLIP_SOUNDS_DIR, FILM_LINES_DIR, APRON_DIR,
+                            CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CUTTING_ROOM_DIR, CLIP_SOUNDS_DIR, FILM_LINES_DIR, APRON_DIR, TRANSLITE_DIR,
                             TIME_MACHINE_DIR,
                             RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS
 

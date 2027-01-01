@@ -50,6 +50,7 @@ import "./shellx_compare.js";   // Project > Compare projects
 import "./machine_report.js";   // My machines > Plays and coins report
 import "./shellx_reel.js";      // Retheme map > Share reel
 import "./shellx_apron.js";     // Project > Apron cards
+import "./shellx_translite.js"; // Project > Translite
 // The Build / flash dialog floats over any tab (Write, and Multi-boot's
 // Build / flash card...), so opening it no longer switches tabs.
 import { WriteOverlays } from "./tabs/write_dialogs.js";
@@ -327,6 +328,8 @@ export function projectMenuItems(shell) {
       title: { head: "Compare projects", lines: ["Shows how this project differs from another project of the same game.", "Comparing changes nothing. You can then bring the changes you want from the other project into this one."] } },
     { label: "Apron cards…", disabled: running || !have, onClick: () => openDialog("apron_cards"),
       title: { head: "Apron cards", lines: ["Makes the two printed cards beside the flippers: the rules on the left, the price and the scores to beat on the right.", "Saves a PDF at the real card size, with cut marks."] } },
+    { label: "Translite…", disabled: running || !have, onClick: () => openDialog("translite"),
+      title: { head: "Translite", lines: ["Makes the art for the backbox glass from your picture, title and logo.", "Saves a PDF at the real size of the glass, for a print shop."] } },
     // PAD-1015: every replacement file in one folder, and back onto a fresh extract
     // PAD-2073: a backup of the whole project, put back in full on a fresh extract
     { label: "Export replacements / backup modpack…", disabled: running || !have, onClick: () => openDialog("project_export_files"),

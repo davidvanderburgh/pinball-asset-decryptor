@@ -4,6 +4,7 @@ flash dialog, Card diagnostics, Image Info, the BOF version date and the
 exports the run logic (app.py) reads.  Nothing here touches a real card:
 drive enumeration is faked and every run callback is a recorder."""
 
+import dataclasses
 import hashlib
 import os
 import time
@@ -163,11 +164,12 @@ def test_state_after_manufacturer(tmp_path, case):
                                 or {}) if n.startswith("write_")}
 
 
-@pytest.mark.parametrize("mfr,era", [("data_east", ""), ("stern", "whitestar")])
-def test_hidden_without_write(tmp_path, mfr, era):
-    with web_app(tmp_path, mfr=mfr, era=era or None) as w:
-        if mfr not in {m.key for m in w.window.manufacturers}:
-            pytest.skip("no %s plugin" % mfr)
+def test_hidden_without_write(tmp_path, monkeypatch):
+    # every maker can write since PAD-2712: one with it switched off
+    from pinball_decryptor.plugins.pinmame_classic import manufacturer as M
+    monkeypatch.setattr(M.DataEastManufacturer, "capabilities", dataclasses.replace(
+        M.DataEastManufacturer.capabilities, write=False, replace_audio=False))
+    with web_app(tmp_path, mfr="data_east") as w:
         tabs = {t["ns"]: t for t in w.state("shell")["tabs"]}
         assert not tabs["write"]["visible"]
         assert w.state("write")["write_cap"] is False

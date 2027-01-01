@@ -426,6 +426,8 @@ def test_the_longest_words_fit_the_runtime_and_its_letters(tmp_path):
     part = src[src.index("PAD-2600: the duel's words"):src.index("static void race_tick(void)\n{")]
     part = re.sub(r'\bsay\((?:"[^"]*"|[^;"])*\);', "", part)
     part = part.replace('why = "more than one player"', "")         # the log's only
+    feed = part.index("/* PAD-2725: the duel as the score feed says it")                 # posted, never on the screen
+    part = part[:feed] + part[part.index("\n}\n", part.index("static void duel_post_tick", feed)):]
     said = "".join(re.sub(r"%\w+", "", w) for w in re.findall(r'"([^"]*)"', part))
     assert "WANTS A DUEL" in said and not set(said) - set(DU.CHARS)
     name = "W" * DU.NAME_MAX

@@ -390,7 +390,7 @@ def test_the_pages_say_only_what_is_translated():
     said = set()
     for name in ("live.js", "tv.js", "overlay.js", "topper.js"):
         said |= set(re.findall(r'\bt\("((?:[^"\\]|\\.)*)"', _read(name)))
-    assert said == set(PP.LIVE_TEXT)
+    assert said == set(PP.LIVE_TEXT) - (set(PP.RACE_TEXT) - said)        # those: duelrace.js, tests/test_pad2725_duel_race.py
 
 
 def test_the_pages_keep_to_the_rules_of_their_header():

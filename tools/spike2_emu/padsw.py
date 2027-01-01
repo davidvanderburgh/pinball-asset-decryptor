@@ -99,7 +99,11 @@ OFF_RW_BACK = OFF_RW_AVAIL + 4       # 1144 ms the last one went back
 OFF_RW_NONE = OFF_RW_BACK + 4        # 1148 presses with nothing to go back to
 OFF_RW_KEY = OFF_RW_NONE + 4         # 1152 presses, game window (padglhost writes)
 OFF_RW_REQ = OFF_RW_KEY + 4          # 1156 presses, elsewhere   (WE write)
-SIZE = OFF_RW_REQ + 4                # 1160, in a 4096-byte block
+# PAD-2709, a video being recorded.
+OFF_FILM = OFF_RW_REQ + 4            # 1160 1 while recording       (clipcap.py writes)
+OFF_FILM_SWAPS = OFF_FILM + 4        # 1164 pictures drawn meanwhile (the shim writes)
+OFF_FILM_LATE = OFF_FILM_SWAPS + 4   # 1168 ... that came late       (the shim writes)
+SIZE = OFF_FILM_LATE + 4             # 1172, in a 4096-byte block
 
 
 def open_block(path=PATH):
@@ -334,6 +338,18 @@ def request_speed(m, k):
     speed() says when it has been."""
     struct.pack_into("<I", m, OFF_SPEED_REQ, max(0, int(round(k * 1000))))
     m.flush()
+
+
+def set_film(m, on):
+    """A video is being recorded (PAD-2709): the game draws on its own clock, so
+    a faster game loses no pictures, and film_counts() says how it keeps up."""
+    struct.pack_into("<I", m, OFF_FILM, 1 if on else 0)
+    m.flush()
+
+
+def film_counts(m):
+    """(pictures drawn while filming, how many of them came late), running totals."""
+    return struct.unpack_from("<2I", m, OFF_FILM_SWAPS)
 
 
 def request_rewind(m):

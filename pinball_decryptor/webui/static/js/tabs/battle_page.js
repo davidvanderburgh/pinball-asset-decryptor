@@ -442,7 +442,7 @@ function MusicCard({ b }) {
   const [mode, setMode] = useState("1");
   const key = (k) => (mode === "1" ? k : `${k}@${mode}`);
   return html`<${Card} cls="po-opt" title="Music">
-    <p class="po-does">Your own music for each part of the battle. A part with none plays the game's own music.</p>
+    <p class="po-does">Your own music for each part of the battle. A part with none goes on with the music before it. Until the first part with music, the game's own plays.</p>
     <div class="row" style="gap:8px;margin:4px 0">
       <span class="small muted">For</span>
       <${Select} sm width=${180} value=${mode} options=${b.music_modes || []} onChange=${setMode}

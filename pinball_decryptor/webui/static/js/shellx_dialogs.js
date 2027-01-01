@@ -1187,7 +1187,7 @@ export function ShellxOverlays() {
   const job = sx.job;
   const dl = sx.download;
   return html`
-    ${job && !(job.point && sx.tm && (sx.tm.points || []).length > 1) ? html`<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label=${job.title}>
+    ${job && !(job.point && sx.tm && (sx.tm.points || []).length > 1) && !(job.reel && (sx.reel || job.reel === "choose")) ? html`<div class="scrim"><div class="modal" role="dialog" aria-modal="true" aria-label=${job.title}>
       <div class="hd"><span class="h2">${job.title}</span></div>
       <div class="bd"><div class="msg">${job.text}</div>
         <${Progress} pct=${Math.round((job.frac || 0) * 100)} />

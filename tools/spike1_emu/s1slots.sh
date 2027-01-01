@@ -78,6 +78,7 @@ list)
             ep=$(meta "$d" epoch)
             [ -n "$ep" ] || ep=$(stat -c %Y "$d" 2>/dev/null || echo 0)
             echo "slot|$g/$s|$bytes|$g|$label|$ep"
+            bash "$(dirname "$0")/../spike2_emu/savepic.sh" record "$d" "$g/$s"
             total=$((total + bytes))
         done
     fi

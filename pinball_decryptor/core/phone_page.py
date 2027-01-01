@@ -61,7 +61,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import champion_photos, machine_scan, machine_screen, player_names, remote_buttons, ssh_card
+from . import champion_photos, duel_race, machine_scan, machine_screen, player_names, remote_buttons, ssh_card
 
 PORT = 8765
 #: PAD-2555: a machine that can show a chat vote says so with each score, and asks /chat once it is told one is on
@@ -90,11 +90,14 @@ LIVE = os.path.join(os.path.dirname(STATIC), "live")
 
 #: what static/js/core/moment.js says, on both pages
 MOMENT_TEXT = ("Round {} winner", "Round {} winners", "Winner of the night", "Winners of the night")
+#: what static/js/core/duelrace.js says, on the TV page and in the app
+RACE_TEXT = ("Duel", "Machine {}", "{} leads", "Scores level", "{} wins", "A tie", "{} left", "Winner", "Done", "Ball {}")
 #: the app's own files that a page loads too, and the kind of each
 _JS = "text/javascript; charset=utf-8"
 _CSS = "text/css; charset=utf-8"
 SHARED = {"listmove.js": _JS, "bracketmove.js": _JS, "countup.js": _JS, "dots.js": _JS, "moment.js": _JS, "moment.css": _CSS,
-          "moments.js": _JS, "moments.css": _CSS, "gamemoments.js": _JS, "trophymoment.js": _JS}
+          "moments.js": _JS, "moments.css": _CSS, "gamemoments.js": _JS, "trophymoment.js": _JS,
+          "duelrace.js": _JS, "duelrace.css": _CSS}
 #: everything static/phone/phone.js says, translated here into the app's language and sent along with the page
 PAGE_TEXT = (
     "Scores", "Player {}", "Ball {}", "Up now", "Last game", "Last heard from the machine {} min ago",
@@ -131,7 +134,7 @@ LIVE_TEXT = (
     "No scores yet. They show here once a machine sends its first game to this computer.",
     "Can't reach the app. The page comes back when the app is open and this screen is on the same network.",
     "Nothing to play yet. Pick a clip for the topper screen in the app.",
-)
+) + RACE_TEXT
 LIVE_PAGES = {"/tv": "tv.html", "/overlay": "overlay.html", "/topper": "topper.html"}
 LIVE_FILES = {"live.js": _JS, "tv.js": _JS, "tv.css": _CSS, "overlay.js": _JS, "overlay.css": _CSS,
               "topper.js": _JS, "topper.css": _CSS}
@@ -245,6 +248,7 @@ class ScoreBoard:
         self._clock = clock
         self._lock = threading.Lock()
         self._games = {}                                    # the machine's address -> its game
+        self._races = duel_race.Races(clock)                # PAD-2725
 
     def take(self, source, doc, names=(), asked=False, levels=False):
         """One post from the machine at *source*. False when it is not a score feed's. *names*: who plays there now, for
@@ -270,6 +274,9 @@ class ScoreBoard:
             who = _names(doc.get("names")) or list(names)
             g["at"] = self._clock()
             g["game"] = _words(doc.get("game")) or g["game"]
+            self._races.take(source, event, g["game"], doc.get("game_number"), doc.get("duel"))
+            if event == "duel":                             # also comes after the game: nothing here starts or ends one
+                return True
             if event is None:
                 # a machine turned on again counts its games from 1: the same number with other scores is another game
                 if g["playing"] or g["ended"] is None or doc.get("game_number") != g["ended"][0] or scores != g["last"]:
@@ -332,6 +339,11 @@ class ScoreBoard:
             now = self._clock()
             return [dict(self._shown(source), ended=int(now - g["ended"][1]) if g["ended"] else None)
                     for source, g in self._games.items()]
+
+    def duels(self):
+        """The duels to draw as a race (:mod:`.duel_race`)."""
+        with self._lock:
+            return self._races.view()
 
     def _shown(self, source):
         g = self._games[source]

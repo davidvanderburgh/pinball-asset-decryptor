@@ -35,6 +35,16 @@ Three machines give one duel and one machine that keeps waiting.
 - A machine that leaves (a second player, a reset, the row Off) stops naming the rival and says so six times.
 - A machine that is silent for 10 seconds is gone. The duel then has no winner, and the other game carries on.
 
+## The race in the app (PAD-2725)
+
+- Every live post of a machine in a duel has a `duel` object: both machines' id, game, name, score, ball and whether the
+  game is over, and the state. A `duel` event is posted when a duel starts or ends, and at most once a second when only
+  the rival scored. See MODE_SDK.md.
+- `core/duel_race.py` makes one race of the posts of one or both machines. A score only grows, so the higher of two is
+  the right one. `/live/state` has the races in `duels`, the Network tab in `duel_race`.
+- `static/js/core/duelrace.js` draws it, on the TV page and on the Duel card. It knows nothing of Stern: a platform whose
+  posts have the same object gets the same race.
+
 ## Another platform
 
 It needs a socket, a clock, the score, the ball, game over, the number of players, and a way to draw one line and one

@@ -4,8 +4,13 @@
     clipcap.py --out DIR --state FILE --from MS --to MS [--ctl FILE] SCREEN SOUND LAMPS
 
 It runs beside a replay's feeder and reads the feeder's state file, so it knows where in the recorded game the replay
-is. With --ctl it asks the feeder to go fast up to a few seconds before the stretch. It records at normal speed only,
-from LEAD_MS before the stretch to TAIL_MS after it, and then ends the replay.
+is. With --ctl it asks the feeder to go fast up to a few seconds before the stretch. It records from LEAD_MS before the
+stretch to TAIL_MS after it, and then ends the replay.
+
+It records at normal speed, or with --speed K at K times that (PAD-2709, Spike 2: the rig's switch block and renderer
+have to know of it). Everything is kept by the game's own clock then: a K times shorter wait, the same video. Pace
+watches whether the game keeps up. Before the stretch a game that does not is slowed down; one that falls behind inside
+it ends the recording with exit code BEHIND, for the caller to make it again at normal speed.
 
     SCREEN  --ring DIR        padglhost's ring directory (Spike 2 and Spike 3): glstream.req, see padglhost.c
             --x11 DISPLAY     an X display (JJP, Spooky), --x11-size WxH, --netns PID to look from inside one
@@ -37,6 +42,18 @@ CLIP_FPS = 30
 JUMP_MS = 5000      # the fast part ends this long before the stretch, so the game has settled
 LEAD_MS = 1500      # recorded before the stretch and after it: the cut itself is made later, to the frame
 TAIL_MS = 1500
+#: at speed: the fast part ends this long before the stretch, for Pace to look at the game first
+JUMP_FAST_MS = 14000
+#: the game goes at its own pace this long after it came up: it is still loading its sounds, which takes as long at any
+#: speed, and a callout it asks for before they are in is silent
+SETTLE_MS = 15000
+#: how much of the game Pace looks at at once, s, and the share of late pictures that says the game is behind: before
+#: the stretch, where going slower costs nothing yet, and inside it, where it costs the whole recording
+LOOK_S, LATE_BEFORE, LATE_INSIDE = 3.0, 0.25, 0.60
+#: the games draw 15 pictures a second of their own time, and one that draws clearly fewer is behind however few of them
+#: were late: (pictures a second, over at least this many seconds). A scene being loaded is a lull of a few seconds only.
+SLOW_BEFORE, SLOW_INSIDE = (12.0, 6.0), (11.5, 20.0)
+BEHIND = 7
 #: sound further from its time than this is moved: a game that wrote nothing for a while, or a burst
 SOUND_SLIP_S = 0.12
 
@@ -79,8 +96,8 @@ class GameClock:
 class RingScreen:
     """The renderer's own picture, down a FIFO to the encoder."""
 
-    def __init__(self, ring, out):
-        self.ring, self.out = ring, os.path.join(out, "clip_screen.mkv")
+    def __init__(self, ring, out, speed=1.0):
+        self.ring, self.out, self.speed = ring, os.path.join(out, "clip_screen.mkv"), speed
         self.req = os.path.join(ring, "glstream.req")
         self.info = os.path.join(ring, "glstream.json")
         self.fifo = os.path.join(ring, "glstream.fifo")
@@ -93,7 +110,7 @@ class RingScreen:
         os.mkfifo(self.fifo)
         os.chmod(self.fifo, 0o666)          # the renderer may be the desktop user, this root
         with open(self.req + ".new", "w") as f:
-            f.write("%s %d\n" % (self.fifo, CLIP_FPS))
+            f.write("%s %d%s\n" % (self.fifo, CLIP_FPS, " %g" % self.speed if self.speed != 1 else ""))
         os.chmod(self.req + ".new", 0o644)
         os.replace(self.req + ".new", self.req)
         i = self._info(10, lambda i: True)
@@ -286,9 +303,9 @@ class StageLamps:
                 "lamps": [[round(F["x"], 2), round(F["y"], 2)] for F in f.fixtures],
                 "radius": self.pf.LED_R, "glow": self.pf.LED_GLOW_R}
 
-    def tick(self):
-        """[(r, g, b, alpha, radius), ...] now, or None before the first light."""
-        f, now = self.field, time.perf_counter()
+    def tick(self, speed=1.0):
+        """[(r, g, b, alpha, radius), ...] now, or None before the first light. A light fades by the game's clock."""
+        f, now = self.field, time.perf_counter() * speed
         raw, d = f.read_leds()
         f.last = d
         if d is None:
@@ -307,6 +324,51 @@ def pack_lamps(t, vis):
     return bytes(b)
 
 
+class Pace:
+    """Whether the game keeps up at the speed asked for: its pictures come on its own clock while a video is recorded,
+    and the shim counts the late ones (padsw.h, film)."""
+
+    def __init__(self, block):
+        sys.path.insert(0, HERE)
+        import padsw
+        self.padsw, self.m = padsw, padsw.open_block(block)
+        self.total = [0, 0]
+        if self.m is None:
+            raise RuntimeError("no switch block at %s" % block)
+        self.film(False)
+
+    def film(self, on):
+        self.padsw.set_film(self.m, on)
+        self.fresh()
+        self.looks = []
+
+    def slow(self, least, secs):
+        """Whether the game drew fewer than *least* pictures a second over its last *secs* seconds. Never before that
+        much was played since filming began or the speed changed."""
+        n = t = 0
+        for a, b in reversed(self.looks):
+            n, t = n + a, t + b
+            if t >= secs:
+                return n / t < least
+        return False
+
+    def fresh(self):
+        self.was, self.since = self.padsw.film_counts(self.m), time.monotonic()
+
+    def late(self, speed):
+        """The share of late pictures over the last LOOK_S of the game, None until that much was played."""
+        if (time.monotonic() - self.since) * speed < LOOK_S:
+            return None
+        now = self.padsw.film_counts(self.m)
+        n, late = ((a - b) & 0xFFFFFFFF for a, b in zip(now, self.was))
+        played = (time.monotonic() - self.since) * speed
+        self.rate = n / played
+        self.looks.append((n, played))
+        self.fresh()
+        self.total = [self.total[0] + n, self.total[1] + late]
+        return late / n if n else 1.0
+
+
 def ask(ctl, line):
     if ctl:
         with open(ctl, "a") as f:
@@ -323,21 +385,29 @@ def main(argv):
     for n in ("clip.json", "clip_screen.mkv", "clip_sound.wav", "clip_lamps.bin", "clip_lamps.json"):
         if os.path.exists(os.path.join(out, n)):
             os.unlink(os.path.join(out, n))
-    ended = []
+    speed, pace, ended = opt("--speed", float, 1.0), None, []
+    if speed != 1:
+        try:
+            pace = Pace(opt("--block"))
+        except Exception as e:                               # noqa: BLE001 - normal speed needs none of it
+            say("recording at normal speed: %s" % e)
+            speed = 1.0
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, lambda *a: ended.append(1))
 
     info = {"fps": CLIP_FPS, "from": lo, "to": hi, "ok": False, "why": ""}
 
-    def finish(why=""):
-        info["why"], info["ok"] = why, not why
+    def finish(why="", code=1):
+        info["why"], info["ok"], info["speed"] = why, not why, speed
+        if pace:
+            pace.film(False)
         tmp = os.path.join(out, "clip.json.tmp")
         with open(tmp, "w") as f:
             json.dump(info, f)
         os.replace(tmp, os.path.join(out, "clip.json"))
         say(why or "recorded")
         ask(ctl, "stop")
-        return 1 if why else 0
+        return code if why else 0
 
     # the playfield takes seconds to work out: before the stretch, not in it
     lamps = layout = None
@@ -354,7 +424,7 @@ def main(argv):
         lamps = None
 
     # -- up to the stretch
-    asked = False
+    asked, fast, looking, jump_ms = False, False, False, JUMP_FAST_MS if speed != 1 else JUMP_MS
     while True:
         if ended:
             return finish("stopped before the part to record")
@@ -364,33 +434,56 @@ def main(argv):
                 return finish("the replay ended before the part to record")
             if not asked and ctl and s["at"] >= s["first"] - 60000:
                 asked = True
-                if "--jump" in argv and s["at"] < lo - JUMP_MS - 3000:
-                    ask(ctl, "jump %d" % (lo - JUMP_MS))
+                if "--jump" in argv and s["at"] < lo - jump_ms - 3000:
+                    ask(ctl, "jump %d" % (lo - jump_ms))
                     say("playing up to the part to record")
-            if s.get("jump") is None and s.get("speed", 1.0) == 1.0 and not s.get("paused") \
-                    and clock.at(time.monotonic()) >= lo - LEAD_MS:
-                break
+            if asked and not fast and s["at"] >= min(SETTLE_MS, lo - LEAD_MS - 2000):
+                fast = True
+                if speed != 1:
+                    ask(ctl, "speed %g" % speed)            # during the jump: taken up when it lands
+            if s.get("jump") is None and s.get("speed", 1.0) == speed and not s.get("paused"):
+                if clock.at(time.monotonic()) >= lo - LEAD_MS:
+                    break
+                if pace and not looking:
+                    looking = True
+                    pace.film(True)
+                late = pace.late(speed) if pace else None
+                if late is not None:
+                    say("at %gx: %.1f pictures a second, %.0f%% late" % (speed, pace.rate, late * 100))
+                if late is not None and speed > 1 and (late > LATE_BEFORE or pace.slow(*SLOW_BEFORE)):
+                    speed = max(1.0, speed / 2)
+                    say("this PC does not keep up: going on at %gx" % speed)
+                    ask(ctl, "speed %g" % speed)
+                    pace.film(True)
         time.sleep(0.02)
 
     # -- the stretch
     if hasattr(lamps, "relist"):            # a rig that only knows the lights its game has set so far (PAD-2376)
         layout = lamps.relist()
     if "--ring" in argv:
-        screen = RingScreen(opt("--ring"), out)
+        screen = RingScreen(opt("--ring"), out, speed)
     else:
         w, h = opt("--x11-size").split("x")
         screen = X11Screen(opt("--x11"), (int(w), int(h)), out, opt("--netns"))
     sound = PcmSound(opt("--pcm"), opt("--pcm-fmt", str, "48000 2")) if "--pcm" in argv else None
+    if pace:
+        pace.film(True)
+        pace.total = [0, 0]
+
+    def rec(mono=None):
+        """The recording's clock: seconds of the game, from the same zero as time.monotonic()."""
+        return (time.monotonic() if mono is None else mono) * speed
     if sound:
-        sound.tick(time.monotonic())
+        sound.tick(rec())
     try:
         screen.start()
     except (RuntimeError, OSError) as e:
         screen.stop()
         return finish(str(e))
-    say("recording")
+    t0 = rec(screen.t0)
+    say("recording" + (" at %gx" % speed if speed != 1 else ""))
     blob = open(os.path.join(out, "clip_lamps.bin"), "wb") if layout else None
-    marks0, n, why = len(clock.marks), 0, ""
+    marks0, n, why, code, behind = len(clock.marks), 0, "", 1, 0
     if clock.last:
         clock.marks.append((time.monotonic(), clock.at(time.monotonic()), 1.0))
     while True:
@@ -404,21 +497,30 @@ def main(argv):
             break
         if clock.at(now) >= hi + TAIL_MS:
             break
+        late = pace.late(speed) if pace else None
+        if late is not None:
+            behind = behind + 1 if late > LATE_INSIDE else 0
+            if speed != 1 and (behind >= 3 or pace.slow(*SLOW_INSIDE)):
+                why, code = "this PC did not keep up at %gx" % speed, BEHIND
+                break
         if blob:
-            vis = lamps.tick()
+            vis = lamps.tick(speed) if speed != 1 else lamps.tick()
             if vis is not None:
-                blob.write(pack_lamps(now - screen.t0, vis))
+                blob.write(pack_lamps(rec(now) - t0, vis))
         if sound:
-            sound.tick(now)
+            sound.tick(rec(now))
         n += 1
-        wait = screen.t0 + n / CLIP_FPS - time.monotonic()
+        wait = (t0 + n / CLIP_FPS - rec()) / speed
         if wait > 0:
             time.sleep(wait)
         else:
-            n = int((time.monotonic() - screen.t0) * CLIP_FPS)      # behind: the next tick, not a burst
+            n = int((rec() - t0) * CLIP_FPS)        # behind: the next tick, not a burst
     clock.marks.append((time.monotonic(), clock.at(time.monotonic()), 1.0))
-    secs = time.monotonic() - screen.t0
+    secs = rec() - t0
     screen.stop()
+    if pace:
+        info["pictures"], info["late"] = pace.total
+        say("%d pictures drawn, %d of them late" % tuple(pace.total))
     if blob:
         blob.close()
         art = layout.get("art")
@@ -428,12 +530,12 @@ def main(argv):
         with open(os.path.join(out, "clip_lamps.json"), "w") as f:
             json.dump(layout, f)
     if sound:
-        info["sound"] = sound.save(screen.t0, secs, os.path.join(out, "clip_sound.wav"))
+        info["sound"] = sound.save(t0, secs, os.path.join(out, "clip_sound.wav"))
         if not info["sound"]:
             say("the game wrote no sound")
     info.update(w=screen.size[0], h=screen.size[1], secs=round(secs, 3),
-                marks=[[round(m - screen.t0, 3), int(a)] for m, a, _k in clock.marks[marks0:]])
-    return finish(why)
+                marks=[[round(rec(m) - t0, 3), int(a)] for m, a, _k in clock.marks[marks0:]])
+    return finish(why, code)
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ export function ClipPart({ c, ns, ready, busy }) {
   const cut = cuts.find((x) => x.key === key);
   const a = cut ? cut.at : seconds(from), b = cut ? cut.at + cut.secs : seconds(to);
   const good = a !== null && b !== null && b > a;
-  const mins = good ? Math.max(1, Math.round((c.boot + a / c.lead + (b - a) * 1.3) / 60)) : 0;
+  const mins = good ? Math.max(1, Math.round((c.boot + a / c.lead + (b - a) * c.pace) / 60)) : 0;
   const working = c.state === "replay" || c.state === "draw";
   const options = cuts.map((x) => ({ value: x.key, label: x.label })).concat([{ value: "part", label: "Part of the game" }]);
   return html`<div class="stack mr-clip">

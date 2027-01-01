@@ -18,6 +18,9 @@ import { LivePage } from "./live.js";
 import { TrophiesPage } from "./trophies.js";
 import { TwitchPage } from "./twitch.js";
 import { RoomLights } from "./room_lights.js";
+import { finished, raceBoard } from "../core/duelrace.js";
+import { AFTER } from "../core/moments.js";
+import { t as translated, currentLanguage } from "../core/i18n.js";
 import { PlayButton } from "./modes_dialogs.js";
 import { Said, ScanCode, LetIn, ScoresHere } from "./home_page.js";
 
@@ -1142,6 +1145,32 @@ function Overview({ n, s }) {
     ${group(n.relay ? "On your screens" : "Remote access", n.relay ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
 }
 
+// PAD-2725: the duel being played, drawn as on the TV page (core/duelrace.js); the winner takes this display, not the window
+const raceWords = (text, ...values) => { let i = 0; return translated(text.replace(/\{\}/g, () => String(values[i++]))); };
+const raceDigits = (text) => BigInt(text).toLocaleString(currentLanguage());
+
+function DuelRace({ race }) {
+  const host = useRef(null), board = useRef(null), seen = useRef(null), now = useRef(race);
+  now.current = race;
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const draw = () => host.current.clientWidth && board.current.update(now.current, { width: host.current.clientWidth, height: 300 });
+  useEffect(() => {
+    board.current = raceBoard(host.current.firstChild, { t: raceWords, digits: raceDigits, still });
+    const size = new ResizeObserver(draw);
+    size.observe(host.current);
+    return () => { size.disconnect(); board.current.end(); board.current = null; };
+  }, []);
+  useEffect(() => {
+    const was = seen.current;
+    seen.current = race;
+    draw();
+    if (finished(was, race) && !still()) {
+      setTimeout(() => board.current && now.current.id === race.id && board.current.finish(race.game, true), AFTER);
+    }
+  }, [race]);
+  return html`<div class="net-race notr" ref=${host}><div></div></div>`;
+}
+
 // PAD-2600: two machines of one game race each other (plugins/stern/duel.py). The tick is the Service menu tab's DUEL row.
 function Duel({ n }) {
   const d = n.duel;
@@ -1155,6 +1184,8 @@ function Duel({ n }) {
         onChange=${() => {}} onCommit=${(v) => call("network.duel_name", v)} /></div>
     <p class="small muted">On both machines, set Duel to On in the operator menu. Then start a game on one, and a game on
       the other while the first is still on ball 1.</p>` : null}
+    ${n.duel_race ? html`<${DuelRace} race=${n.duel_race} />` : d.on ? html`<p class="small muted">While two machines play,
+      their race is drawn here and on the TV page. It needs the scores of one of them: under Score feed, tick "Also during the game".</p>` : null}
   <//>`;
 }
 
@@ -1164,19 +1195,21 @@ function SpeakerPage({ n }) {
   if (!r) return null;
   if (r.missing) return html`<${Card} cls="net-opt goto-net-speaker" title="Speaker"><${Note}>${r.missing}<//><//>`;
   return html`<${Card} cls="net-opt goto-net-speaker" title="Speaker">
-    <p class="net-does">The machine shows up as an AirPlay speaker on your home network. Music from an iPhone, an iPad or a Mac
-      plays through its own speakers.</p>
+    <p class="net-does">The machine shows up as a speaker on your home network. Music from an iPhone, an iPad, a Mac or an
+      Android phone plays through its own speakers.</p>
     <${Check} checked=${r.on} wrap label="Play music from a phone on the machine" onChange=${(v) => call("network.speaker_on", v)} />
     ${r.on ? html`<div class="net-field"><span class="lbl">Name on the phone</span>
       <${Field} value=${r.name} maxLength=${r.max} placeholder=${r.shown} title="What phones call the machine in their list of speakers. Leave it empty to use the game's name."
         bad=${r.note_kind === "err"} onChange=${() => {}} onCommit=${(v) => call("network.speaker_name", v)} /></div>` : null}
     <${Said} text=${r.note} kind=${r.note_kind} />
     ${r.on ? html`<ul class="net-tips small">
-      <li><b>To play:</b> start a song on the phone, tap the AirPlay button and pick <b>${r.name || r.shown}</b>.</li>
+      <li><b>iPhone, iPad or Mac:</b> start a song, tap the AirPlay button and pick <b>${r.name || r.shown}</b>.</li>
+      <li><b>Android:</b> install an app that plays to DLNA speakers, such as BubbleUPnP. Pick <b>${r.name || r.shown}</b> in the app,
+        then start a song there. Spotify can't be sent this way.</li>
+      <li><b>One phone at a time:</b> whoever plays first keeps the speaker until they pause or stop.</li>
       <li><b>When a game starts</b> the music stops, and the machine leaves the phone's list. It comes back a few seconds
         after the game. Press play on the phone again.</li>
       <li><b>The volume</b> is the machine's own, and the phone can turn it down. Quiet hours keeps the music quiet too.</li>
-      <li><b>Android phones</b> have no AirPlay. They need an app that can play to an AirPlay speaker.</li>
       <li><b>There is no password:</b> anyone on your home network can play music on the machine.</li>
     </ul>` : null}
     <${Ways} n=${n} panel="speaker" />

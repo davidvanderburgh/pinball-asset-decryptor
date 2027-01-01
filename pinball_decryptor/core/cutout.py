@@ -572,16 +572,17 @@ def _finished(im, small):
 
 class _Writing:
     """Finishes the frames of a clip on threads of its own and writes them to *pipe* in their order, a few at a time,
-    so the model does not wait for either.  *told(frames written)* is called after each."""
+    so the model does not wait for either.  *told(frames written)* is called after each, and before it, with a *seen*,
+    ``seen(the frame's number from 0, its RGBA bytes)``.  What goes wrong in *seen* never stops the clip."""
 
-    def __init__(self, pipe, told):
+    def __init__(self, pipe, told, seen=None):
         self.pool = concurrent.futures.ThreadPoolExecutor(WORKERS, "pad-cutout-frame")
         self.frames = queue.Queue(WORKERS + 1)      # bounded: a frame is up to 30 MB
         self.n, self.error, self.over = 0, None, False
-        self.thread = threading.Thread(target=self._write, args=(pipe, told), daemon=True, name="pad-cutout-write")
+        self.thread = threading.Thread(target=self._write, args=(pipe, told, seen), daemon=True, name="pad-cutout-write")
         self.thread.start()
 
-    def _write(self, pipe, told):
+    def _write(self, pipe, told, seen):
         while True:
             frame = self.frames.get()
             if frame is None:
@@ -589,7 +590,13 @@ class _Writing:
             if self.over:
                 continue                            # emptied, so that nobody waits to put one in
             try:
-                pipe.write(frame.result())
+                raw = frame.result()
+                pipe.write(raw)
+                if seen:
+                    try:
+                        seen(self.n, raw)
+                    except Exception:               # noqa: BLE001 - it is only looked at
+                        seen = None
                 self.n += 1
                 told(self.n)
             except BaseException as e:              # noqa: BLE001 - done() raises it
@@ -617,11 +624,11 @@ class _Writing:
         self.pool.shutdown(wait=False, cancel_futures=True)
 
 
-def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False, log=None):
+def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False, log=None, seen=None):
     """Cut the subject out of every frame of the clip *source*: the new see-through .mov in *project*, with the clip's
     own sound and timing.  Raises :class:`Cancelled` when *cancel* says so, and then leaves no file.  *progress* is
     told ``(frames done, seconds a frame takes)``, on a thread of its own.  *log* is told which graphics card does it,
-    and when the processor takes over."""
+    and when the processor takes over.  *seen*: see :class:`_Writing`."""
     from PIL import Image
     size, want = (plan["w"], plan["h"]), plan["w"] * plan["h"] * 4
     path = claim(project, source, ".mov")
@@ -643,7 +650,7 @@ def cut_clip(source, project, plan, files, progress=None, cancel=lambda: False, 
                  "-map_metadata", "-1", "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le",
                  "-alpha_bits", "16", "-c:a", "pcm_s16le", part],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=err, creationflags=video._CREATE_FLAGS)
-            writing = _Writing(writer.stdin, _told)
+            writing = _Writing(writer.stdin, _told, seen)
             first = True
             while not writing.over:
                 raw = reader.stdout.read(want)

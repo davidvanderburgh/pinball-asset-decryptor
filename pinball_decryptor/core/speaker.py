@@ -1,7 +1,8 @@
 """The machine as a speaker (PAD-2714): a phone plays its music through the cabinet while no game is on.
 
-Shared by every maker's Network tab and card writer: the project's setting, the name the phone lists, and the AirPlay
-receiver the card carries (resources/speaker: Shairport Sync, built by build-binaries.sh there). How the music reaches
+Shared by every maker's Network tab and card writer: the project's setting, the name the phone lists, and the two
+receivers the card carries (resources/speaker, built by build-binaries.sh there): Shairport Sync for AirPlay, and
+dlna-speaker for Android phones, which have no AirPlay (PAD-2802). How the music reaches
 the game's own sound cards is each platform's (Stern Spike 2: plugins/stern/machine_speaker.py)."""
 import hashlib
 import os
@@ -9,9 +10,11 @@ import os
 #: the project sidecar's key: ``{"on": true, "name": "Godzilla"}``
 STAGED_KEY = "speaker"
 #: the files beside the runtime on the card
-CFG_NAME, SCRIPT_NAME, RECEIVER_NAME = "speaker.cfg", "speaker.sh", "shairport-sync"
-#: the receiver for each CPU the app can put it on, pinned
-HASHES = {"armv7/shairport-sync": "934e035f23ce3cedbb2082cee65622608c8faae4e851ee22027feff4d2f0706e"}
+CFG_NAME, SCRIPT_NAME = "speaker.cfg", "speaker.sh"
+RECEIVER_NAMES = ("shairport-sync", "dlna-speaker")
+#: the receivers for each CPU the app can put it on, pinned
+HASHES = {"armv7/shairport-sync": "352b67c26aa78bd465f3e1db7c09a966dc1f019dd0b364a2fe9d94b074cdad19",
+          "armv7/dlna-speaker": "e9f71a999c7de03e13baa7f3d5716a2f055ee6c1b410e2457517af589c25ddc1"}
 
 LABEL = "Speaker"
 #: the longest name a phone is told, in bytes: mDNS allows 63 for the "<12 digits>@<name>" it goes out as
@@ -84,18 +87,19 @@ def _resources():
 
 
 def payload(cpu="armv7"):
-    """``{name on the card: bytes}`` of the receiver and its script, checked against the pinned hash."""
-    key = "%s/%s" % (cpu, RECEIVER_NAME)
-    want = HASHES.get(key)
-    if want is None:
+    """``{name on the card: bytes}`` of the receivers and their script, checked against the pinned hashes."""
+    want = {n: HASHES.get("%s/%s" % (cpu, n)) for n in RECEIVER_NAMES}
+    if None in want.values():
         raise SpeakerError("this machine's computer has no speaker program in the app yet")
+    out = {}
     try:
-        with open(os.path.join(_resources(), cpu, RECEIVER_NAME), "rb") as f:
-            receiver = f.read()
+        for n in RECEIVER_NAMES:
+            with open(os.path.join(_resources(), cpu, n), "rb") as f:
+                out[n] = f.read()
         with open(os.path.join(_resources(), SCRIPT_NAME), "rb") as f:
-            script = f.read().replace(b"\r\n", b"\n")
+            out[SCRIPT_NAME] = f.read().replace(b"\r\n", b"\n")
     except OSError as e:
         raise SpeakerError("the app's speaker files are missing (%s)" % e) from None
-    if hashlib.sha256(receiver).hexdigest() != want:
+    if any(hashlib.sha256(out[n]).hexdigest() != want[n] for n in RECEIVER_NAMES):
         raise SpeakerError("the app's speaker program is not the one it shipped with: install the app again")
-    return {RECEIVER_NAME: receiver, SCRIPT_NAME: script}
+    return out

@@ -616,6 +616,12 @@ original has it.
   - **Depth** moves the subject more than what is behind it. The first time, PAD asks to download what finds the subject (about 224 MB). It then works on your PC.
   - **There and back** ends the move where it began, so the clip repeats without a jump. **Keep the original's sound** keeps the slot's sound. Both are on by default.
   - The clip is saved in the project's `Moving pictures` folder. Your own picture is not changed. **Change the move...** opens it again.
+- **Make a clip…** makes a new clip of 3 to 5 seconds from your own words, at the size of the clip it replaces. Right-click a video to find it.
+  - Say what is in the clip, then what moves. English works best. Lettering comes out garbled.
+  - **Start from a picture…** makes your own picture move. Say what is in it too. The clip comes close to the picture but is not exact.
+  - The window says how many minutes a clip takes on your PC before you start. You can close the window while it works.
+  - **Make another** makes a different clip and keeps the ones before. **Use this clip** puts the one you see in the slot and saves it in the project's `Moving pictures` folder.
+  - The first time, PAD downloads the clip maker once (about 7.9 GB). It needs a PC with 12 GB of memory or more, and about 9 GB of it free. The processor does the work, and nothing is uploaded.
 - **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
@@ -1127,7 +1133,7 @@ countdown running. The tab's **?** explains each control.
   rounds** on the Split Flipper Battle page.
 - **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
 - **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, and turn the playfield lights out until the next round.
-- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background and wait.
+- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background, music and wait.
 - **Recommended health.** Under **The fight** on the Split Flipper Battle page, each health has a recommended number beside it. It follows your rounds, damage, shots and abilities, and aims to leave both players low at the end. It changes nothing by itself: type it in if you want it.
 - **Bot play.** **Let a bot play it** on the Split Flipper Battle page plays whole matches in the emulator, on Spike 2 and Spike 3. It shows the health left after each round.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with
@@ -1189,6 +1195,7 @@ countdown running. The tab's **?** explains each control.
 - **Switch it on at both machines.** Set DUEL to On in the operator menu (Off by default).
 - **Play.** Start a game on one machine, then one on the other while the first is still on ball 1. One player each, standard games only.
 - **If a machine drops off,** the duel ends with no winner and the other game carries on.
+- **Watch it on a TV or in the app.** The TV page and the Duel card draw both scores as bars, with the leader on top, a notch for each ball that ended, and the winner at the end. At least one of the two machines must send its scores to this computer, with Also during the game ticked.
 
 ## Play statistics tab
 
@@ -1363,7 +1370,8 @@ card image with every change since the extract, from every session.
 - **Challenge of the week:** a mode board can have a different mode each week.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
-  Tick it, Write the card, then pick the machine in your iPhone's, iPad's or Mac's AirPlay list (Android needs an app that plays to AirPlay).
+  Tick it, Write the card, then pick the machine in the AirPlay list, or on Android in an app that plays to
+  DLNA speakers, such as BubbleUPnP.
   It works on Stern Spike 2 games, and the music stops at Start.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.
@@ -1517,6 +1525,9 @@ own menus, a volume for each headset, and cabinet speakers that can go quiet whi
 
 **Retheme map > Share reel…** makes a video of about a minute, ready to post.
 
+- **Choose clips** fills a strip of film with what the video will show, each clip with its picture and length. Nothing is drawn yet.
+- **Leave a clip out:** drag it off the strip, or select it and press Delete. The video gets shorter by that clip. **Put back** brings back every clip you left out.
+- **Make video…** asks where to save it and draws what is on the strip. A line runs along the strip to show how far it is. Afterward you can change the strip and make another one.
 - **What it shows:** the title you type, your clips beside the originals, up to five new callouts, your music, and a last page that counts what you replaced.
 - **Only your work:** a clip or sound you did not replace is never shown as yours, and the game's own music is never used. With no new music, you hear your clips' own sound.
 - **Original clips from:** on Stern Spike 2, a project extracted from a custom card has no originals in it. Pick the game's official card image and they are read from there.

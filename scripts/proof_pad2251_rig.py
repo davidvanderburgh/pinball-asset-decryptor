@@ -474,8 +474,8 @@ def main():
     sys.path.insert(0, REPO)
     say = P.say
     result = {"card": os.path.basename(card)}
-    # parity: the app runs every Spike 3 card on that rig's slot 5; --slot is only the number the app is told
-    rig = S3Rig("5", out) if s3 else P.Rig(slot, out)
+    # parity: each era's rig has its own helper; both run in the slot the app is told
+    rig = S3Rig(slot, out) if s3 else P.Rig(slot, out)
     scratch = P.rig_scratch.make("pad2251rig-")
     project = os.path.join(scratch, "Battle Extract")
     os.makedirs(os.path.join(project, "modes"))

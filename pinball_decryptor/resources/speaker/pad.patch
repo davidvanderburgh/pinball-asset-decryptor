@@ -1,5 +1,5 @@
---- a/alac.c	2026-12-31 15:43:24.898923200 -0500
-+++ b/alac.c	2026-12-31 15:43:25.087220400 -0500
+--- a/alac.c
++++ b/alac.c
 @@ -384,6 +384,8 @@
        blockSize = entropy_decode_value(alac, 16, k, rice_kmodifier_mask);
  
@@ -31,8 +31,86 @@
        *outputsize = outputsamples * alac->bytespersample;
        if (*outputsize > outbuffer_allocation_size) {
          fprintf(stderr, "FIXME: Not enough space if the output buffer for audio frame - E3.\n");
---- a/mdns_tinysvcmdns.c	2026-12-31 15:43:24.790230800 -0500
-+++ b/mdns_tinysvcmdns.c	2026-12-31 15:46:22.341369200 -0500
+--- a/audio_pipe.c
++++ b/audio_pipe.c
+@@ -35,6 +35,7 @@
+ #include <memory.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <sys/file.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ #include <unistd.h>
+@@ -44,6 +45,41 @@
+ char *pipename = NULL;
+ char *default_pipe_name = "/tmp/shairport-sync-audio";
+ 
++// PAD: the machine has a second receiver (dlna-speaker) for the same pipe. Who holds the pipe's lock plays; it is taken
++// with the first sound that is not silence and let go when the sender pauses or leaves.
++static int mine = 0;
++
++static int pad_take(const void *buf, int samples) {
++  const uint32_t *frame = buf;
++  int i;
++  if (mine == 0) {
++    for (i = 0; i < samples && frame[i] == 0; i++)
++      ;
++    if (i < samples && flock(fd, LOCK_EX | LOCK_NB) == 0)
++      mine = 1;
++  }
++  return mine;
++}
++
++static void pad_leave(void) {
++  if (mine != 0)
++    flock(fd, LOCK_UN);
++  mine = 0;
++}
++
++// 1 while the other receiver plays
++int pad_pipe_busy(void) {
++  int busy = 0;
++  if (mine == 0 && pipename != NULL) {
++    int f = open(pipename, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
++    if (f >= 0) {
++      busy = flock(f, LOCK_EX | LOCK_NB) != 0;
++      close(f);
++    }
++  }
++  return busy;
++}
++
+ static void start(__attribute__((unused)) int sample_rate,
+                   __attribute__((unused)) int sample_format) {
+ 
+@@ -75,7 +111,7 @@
+     fd = try_to_open_pipe_for_writing(pipename);
+   }
+   // if it's got a reader, write to it.
+-  if (fd > 0) {
++  if (fd > 0 && pad_take(buf, samples)) {
+     // int rc = non_blocking_write(fd, buf, samples * 4);
+     int rc = write(fd, buf, samples * 4);
+     if ((rc < 0) && (errno != EPIPE)) {
+@@ -89,6 +125,7 @@
+ 
+ static void stop(void) {
+   // Don't close the pipe just because a play session has stopped.
++  pad_leave();
+ }
+ 
+ static int init(int argc, char **argv) {
+@@ -153,7 +190,7 @@
+                            .start = &start,
+                            .stop = &stop,
+                            .is_running = NULL,
+-                           .flush = NULL,
++                           .flush = &pad_leave,
+                            .delay = NULL,
+                            .stats = NULL,
+                            .play = &play,
+--- a/mdns_tinysvcmdns.c
++++ b/mdns_tinysvcmdns.c
 @@ -53,15 +53,9 @@
    // Thanks to Paul Lietar for this
    // room for name + .local + NULL
@@ -61,9 +139,26 @@
        continue;
      // only check for the named interface, if specified
      if ((config.interface == NULL) || (strcmp(config.interface, ifa->ifa_name) == 0)) {
---- a/rtsp.c	2026-12-31 15:43:24.819565800 -0500
-+++ b/rtsp.c	2026-12-31 15:43:42.987009400 -0500
-@@ -4684,7 +4684,7 @@
+--- a/rtsp.c
++++ b/rtsp.c
+@@ -4510,9 +4510,16 @@
+   resp->respcode = 200;
+ }
+ 
++extern int pad_pipe_busy(void); // PAD: audio_pipe.c
++
+ static void handle_announce(rtsp_conn_info *conn, rtsp_message *req, rtsp_message *resp) {
+   debug(2, "Connection %d: ANNOUNCE", conn->connection_number);
+ 
++  if (pad_pipe_busy()) { // PAD: the DLNA receiver is playing: "not enough bandwidth", as for a second sender
++    resp->respcode = 453;
++    return;
++  }
++
+   int get_play_status = get_play_lock(conn, config.allow_session_interruption);
+   if (get_play_status != -1) {
+     debug(2, "Connection %d: ANNOUNCE has acquired play lock.", conn->connection_number);
+@@ -4684,7 +4691,7 @@
        free(aeskey);
      }
  
@@ -72,7 +167,7 @@
        conn->stream.type = ast_apple_lossless;
        debug(3, "An ALAC stream has been detected.");
  
-@@ -4709,6 +4709,16 @@
+@@ -4709,6 +4716,16 @@
          conn->stream.fmtp[i++] = atoi(found);
        }
        // here we should check the sanity of the fmtp values
@@ -89,8 +184,8 @@
        // for (i = 0; i < sizeof(conn->stream.fmtp) / sizeof(conn->stream.fmtp[0]); i++)
        //  debug(1,"  fmtp[%2d] is: %10d",i,conn->stream.fmtp[i]);
  
---- a/shairport.c	2026-12-31 15:43:24.836809400 -0500
-+++ b/shairport.c	2026-12-31 15:43:42.987009400 -0500
+--- a/shairport.c
++++ b/shairport.c
 @@ -40,6 +40,8 @@
  #include <sys/stat.h>
  #include <sys/wait.h>

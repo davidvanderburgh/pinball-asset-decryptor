@@ -11,6 +11,7 @@ end=3        1: countdown and time-up sound, 2: dark GI       quick=1  short tie
 music=4      the machine on that Music Mode, the battle with music of its own in modes 1 and 5
 song=125     and the game's sound of that number has a file of its own in that Music Mode
 mb=2         balls in play each round
+tmusic=1     music (660 Hz) for the tiebreaker alone; 2: round 1 440, tiebreaker 660 and in mode 5 990, ending 1320 Hz
 own=0          with song=: the song itself stays the game's (only the Music Mode has a file)
 """
 import os
@@ -18,7 +19,7 @@ import re
 import threading
 import time
 
-R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1, mb=1)
+R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1, mb=1, tmusic=0)
 WORDS = ("wins", "tie")
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
@@ -141,6 +142,13 @@ def setup(SB, d, names, folder):
     art(folder, d["fighters"])
     if R["music"]:
         music(SB, d, os.path.dirname(folder))
+    if R["tmusic"]:
+        project = os.path.dirname(folder)
+        for key, hz in (("tie", 660),) if R["tmusic"] == 1 else (("round1", 440), ("tie", 660), ("tie@5", 990), ("ending", 1320)):
+            d["music"][key] = SB.store_file(project, tone(os.path.join(folder, "tone%d.wav" % hz), hz),
+                                            "music_" + key.replace("@", "_m"))
+        if R["tmusic"] == 1:
+            d["music"] = {"tie": d["music"]["tie"]}
     if "tie" in d:
         if R["end"]:
             d["tick"].update(on=bool(R["end"] & 1), secs=8)

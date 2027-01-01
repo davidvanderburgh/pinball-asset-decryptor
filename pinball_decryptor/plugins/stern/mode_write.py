@@ -765,7 +765,7 @@ class ModePlan:
     comp_file: str = ""
     #: PAD-1204: ``scorefeed.cfg`` beside the mode files, each game's final scores posted to the owner's server ("" = none)
     scorefeed_file: str = ""
-    #: PAD-2714: ``speaker.cfg``, the AirPlay receiver and its script: the machine as a speaker ([] = no)
+    #: PAD-2714: ``speaker.cfg``, the two receivers and their script: the machine as a speaker ([] = no)
     speaker_files: list = field(default_factory=list)
     #: PAD-1280: ``records.cfg`` beside the mode files, the owner's records on the high scores ("" = none)
     records_file: str = ""
@@ -3566,7 +3566,7 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
             dst = os.path.join(out_dir, SF.CFG_NAME)
             shutil.copyfile(result.scorefeed_file, dst)
             extras.append(dst)
-        if getattr(result, "speaker_files", None):     # PAD-2714: speaker.cfg, speaker.sh and the receiver
+        if getattr(result, "speaker_files", None):     # PAD-2714: speaker.cfg, speaker.sh and the receivers
             for src in result.speaker_files:
                 dst = os.path.join(out_dir, os.path.basename(src))
                 shutil.copyfile(src, dst)

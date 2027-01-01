@@ -53,7 +53,7 @@ def _names(rows):
 # else two project folders for anyone that extracts (PAD-442).
 @pytest.mark.parametrize("mfr,era,visible,compare", [
     ("stern", "", True, True), ("stern", "spike1", True, True),
-    ("stern", "whitestar", False, False), ("jjp", "", True, True),
+    ("stern", "whitestar", False, True), ("jjp", "", True, True),
     ("spooky", "", True, True), ("pb", "", True, True),
     ("dp", "", True, True), ("bof", "", True, True),
     ("ap", "", False, True), ("pedretti", "", False, True),

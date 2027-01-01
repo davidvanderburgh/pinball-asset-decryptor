@@ -570,9 +570,9 @@ def row_cfg_text(key, setting):
 
 
 #: the music slots (round 23: rounds 4 to 9 after the ones there were)
-MUSIC_SLOTS = ("select", "intro", "round1", "round2", "combo", "round3", "ending") + tuple(
+MUSIC_SLOTS = ("select", "intro", "round1", "round2", "combo", "round3", "tie", "ending") + tuple(
     "round%d" % _k for _k in range(4, ROUNDS_MAX + 1))
-MUSIC_LABELS = dict({"select": "Fighter select", "intro": "Intro", "combo": "Combo phase", "ending": "Ending"},
+MUSIC_LABELS = dict({"select": "Fighter select", "intro": "Intro", "combo": "Combo phase", "tie": "Tiebreaker", "ending": "Ending"},
                     **{"round%d" % _k: "Round %d" % _k for _k in range(1, ROUNDS_MAX + 1)})
 
 
@@ -583,10 +583,11 @@ def rounds_in_play(cfg):
 
 def music_slots_of(cfg):
     """Round 23: the music slots these settings play, in the order the fight plays them (the combo phase comes before
-    the last round)."""
+    the last round, round 27's tiebreaker after it while it is on)."""
     n = rounds_in_play(cfg)
     rounds = ["round%d" % (k + 1) for k in range(n)]
-    return tuple(["select", "intro"] + rounds[:-1] + ["combo"] + rounds[-1:] + ["ending"])
+    return tuple(["select", "intro"] + rounds[:-1] + ["combo"] + rounds[-1:]
+                 + (["tie"] if (cfg.get("tie") or {}).get("on") else []) + ["ending"])
 
 
 #: round 7: the parts whose timing wants a word on the Music card
@@ -594,7 +595,9 @@ MUSIC_TIPS = {"select": "Plays while the players pick their fighters and the pla
               **{"round%d" % _k: "With no music of its own, this round goes on with the music of the round before it."
                  for _k in range(4, ROUNDS_MAX + 1)},
               "intro": "Plays from the intro videos and the VS screen until round 1. With no Fighter select music, "
-                       "it also plays while the fighters are picked."}
+                       "it also plays while the fighters are picked.",
+              "tie": "Plays from the tiebreaker's first text until the victory screen. With none, the last round's "
+                     "music plays on."}
 #: PAD-2078 round 6: each part's music can differ in music modes 2.. (the card's MUSIC MODE setting), up to this one;
 #: kept as "<slot>@<mode>" beside the slot's own (music mode 1)
 MUSIC_MODES_MAX = 8                 # round 7: every music mode a card can have (sound_modes.MAX_MODES)

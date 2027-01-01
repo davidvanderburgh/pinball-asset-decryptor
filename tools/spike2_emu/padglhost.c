@@ -1079,6 +1079,7 @@ static const char *BLIT_FS =
  * the same timestamp is a repeat, not a release, so both are swallowed.
  */
 #include "padsw.h"
+#include "padhist.h"
 
 typedef void *XGC;
 extern XGC XCreateGC(XDisplay *, unsigned long, unsigned long, void *);
@@ -5227,7 +5228,8 @@ static unsigned char jgl_in_frame;
 
 /* ---- PAD-2469: a steady picture stream for a video of the game ----
  *
- * clipcap.py writes `glstream.req` beside the ring: one line, "<fifo> <fps>".
+ * clipcap.py writes `glstream.req` beside the ring: one line, "<fifo> <fps>",
+ * and the game's speed after it when that is not 1 (PAD-2709, below).
  * While that file is there, the guest screen goes down the FIFO as raw RGBA,
  * bottom row first, at a CONSTANT rate: a still screen repeats its last frame,
  * so frame N is always N/fps seconds after the `t0` in `glstream.json`
@@ -5236,7 +5238,20 @@ static unsigned char jgl_in_frame;
  * Two threads on purpose. The GL thread only reads the pixels back, once per
  * tick at most (gs_want). The writer owns the clock and the pipe, so an encoder
  * that falls behind costs repeated frames and never stalls the game. Three
- * buffers, swapped by pointer, so neither side copies or waits for the other. */
+ * buffers, swapped by pointer, so neither side copies or waits for the other.
+ *
+ * A GAME AT SPEED k (PAD-2709) is recorded at fps * k frames a real second, and
+ * every real ms a picture spends on its way here is k ms of the video. So at
+ * speed no picture is asked for: each one is read back and kept in a small ring
+ * with the moment the game swapped it (PADGL_SWAP's stamp), and frame N is the
+ * newest one swapped by t0 + N / (fps * k). It is written GS_BEHIND later, when
+ * that picture has had time to come through. */
+#define GS_RING   12
+#define GS_BEHIND 0.060
+static struct { unsigned char *px; double at; } gs_ring[GS_RING];
+static int gs_first, gs_count;                  /* under gs_mu: the oldest, and how many */
+static double gs_speed = 1, gs_swap_at;               /* gs_swap_at: this swap's stamp, 0 without one */
+static long gs_full;                            /* pictures that found no room */
 static pthread_mutex_t gs_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t gs_thread;
 static int gs_on, gs_stop, gs_want, gs_fresh, gs_have, gs_dead;
@@ -5262,6 +5277,19 @@ static void gs_info(double t0)
 
 static int gs_stopping(void) { return __atomic_load_n(&gs_stop, __ATOMIC_ACQUIRE); }
 
+/* At speed: move on to the newest picture swapped by `at`. True for a new one. */
+static int gs_pick(double at)
+{
+    int moved = 0;
+    pthread_mutex_lock(&gs_mu);
+    while (gs_count > 1 && gs_ring[(gs_first + 1) % GS_RING].at <= at) {
+        gs_first = (gs_first + 1) % GS_RING; gs_count--; moved = 1;
+    }
+    gs_front = gs_ring[gs_first].px;
+    pthread_mutex_unlock(&gs_mu);
+    return moved;
+}
+
 static void *gs_writer(void *arg)
 {
     sigset_t no;
@@ -5269,6 +5297,7 @@ static void *gs_writer(void *arg)
     size_t size = (size_t)gs_w * gs_h * 4;
     long sent = 0, repeats = 0;
     double t0;
+    const double rate = gs_fps * gs_speed, behind = gs_speed > 1 ? GS_BEHIND : 0.0;
     (void)arg;
     sigemptyset(&no);
     sigaddset(&no, SIGPIPE);                    /* a dead encoder is EPIPE, not a dead renderer */
@@ -5285,22 +5314,26 @@ static void *gs_writer(void *arg)
     t0 = now_s();
     gs_info(t0);
     while (!gs_stopping()) {
-        long due = (long)((now_s() - t0) * gs_fps) + 1;
+        double late = now_s() - t0 - behind;
+        long due = late < 0 ? 0 : (long)(late * rate) + 1;
         int fresh;
         if (sent >= due) {
-            double wait = t0 + (double)sent / gs_fps - now_s();
+            double wait = t0 + behind + (double)sent / rate - now_s();
             if (wait > 0) usleep((useconds_t)(wait * 1e6) + 1);
             continue;
         }
-        pthread_mutex_lock(&gs_mu);
-        fresh = gs_fresh;
-        if (fresh) {
-            unsigned char *t = gs_front;
-            gs_front = gs_mid; gs_mid = t;
-            gs_fresh = 0;
+        if (gs_speed > 1) fresh = gs_pick(t0 + (double)sent / rate);
+        else {
+            pthread_mutex_lock(&gs_mu);
+            fresh = gs_fresh;
+            if (fresh) {
+                unsigned char *t = gs_front;
+                gs_front = gs_mid; gs_mid = t;
+                gs_fresh = 0;
+            }
+            pthread_mutex_unlock(&gs_mu);
+            __atomic_store_n(&gs_want, 1, __ATOMIC_RELEASE);
         }
-        pthread_mutex_unlock(&gs_mu);
-        __atomic_store_n(&gs_want, 1, __ATOMIC_RELEASE);
         if (!fresh) repeats++;
         {
             size_t at = 0;
@@ -5319,9 +5352,10 @@ static void *gs_writer(void *arg)
     }
 done:
     close(fd);
-    fprintf(stderr, "[padglhost] stream: %ld frames at %d fps (%ld repeated), "
-            "%ld read back in %.2f ms each, worst %.2f ms\n", sent, gs_fps, repeats,
-            gs_reads, gs_reads ? gs_read_us / gs_reads / 1000.0 : 0.0, gs_read_max / 1000.0);
+    fprintf(stderr, "[padglhost] stream: %ld frames at %d fps x%g (%ld repeated), "
+            "%ld read back in %.2f ms each, worst %.2f ms, %ld without room\n", sent, gs_fps,
+            gs_speed, repeats, gs_reads, gs_reads ? gs_read_us / gs_reads / 1000.0 : 0.0,
+            gs_read_max / 1000.0, gs_full);
 out:
     __atomic_store_n(&gs_dead, 1, __ATOMIC_RELEASE);
     return NULL;
@@ -5344,23 +5378,27 @@ static void gs_size(int *w, int *h)
 /* The drawn screen shrunk to to_w x to_h on the GPU, left bound for reading.
  * The caller puts the framebuffer bindings back; the scissor cuts a blit too,
  * so it is off for this one. */
-static void gs_shrink(int to_w, int to_h)
+#define GS_STREAM 0
+#define GS_THUMB  1
+#define GS_HIST   2
+static void gs_shrink(int who, int to_w, int to_h)
 {
-    static unsigned fbo, tex;
-    static int tw, th;
+    static unsigned fbos[3], texs[3];           /* one each: they differ in size */
+    static int tws[3], ths[3];
+    unsigned fbo = fbos[who], tex = texs[who];
     int cut = 0, was = 0;
-    if (!fbo) p_glGenFramebuffers(1, &fbo);
+    if (!fbo) { p_glGenFramebuffers(1, &fbo); fbos[who] = fbo; }
     p_glBindFramebuffer(0x8D40u, fbo);
-    if (tw != to_w || th != to_h) {
+    if (tws[who] != to_w || ths[who] != to_h) {
         p_glGetIntegerv(0x8069, &was);              /* TEXTURE_BINDING_2D */
-        if (!tex) p_glGenTextures(1, &tex);
+        if (!tex) { p_glGenTextures(1, &tex); texs[who] = tex; }
         p_glBindTexture(0x0DE1, tex);
         p_glTexImage2D(0x0DE1, 0, 0x1908, to_w, to_h, 0, 0x1908, 0x1401, 0);
         p_glTexParameteri(0x0DE1, 0x2801, 0x2601);
         p_glTexParameteri(0x0DE1, 0x2800, 0x2601);
         p_glFramebufferTexture2D(0x8D40u, 0x8CE0, 0x0DE1, tex, 0);
         p_glBindTexture(0x0DE1, (unsigned)was);
-        tw = to_w; th = to_h;
+        tws[who] = to_w; ths[who] = to_h;
     }
     p_glGetIntegerv(0x0C11, &cut);                  /* SCISSOR_TEST */
     if (cut) p_glDisable(0x0C11);
@@ -5376,13 +5414,24 @@ static void gs_frame(void)
     int prev = 0, prev_read = 0, w, h;
     double t, us;
     unsigned char *b;
-    if (!gs_on || gs_stopping() || !__atomic_load_n(&gs_want, __ATOMIC_ACQUIRE)) return;
+    const int fast = gs_speed > 1;
+    if (!gs_on || gs_stopping()) return;
+    if (!fast && !__atomic_load_n(&gs_want, __ATOMIC_ACQUIRE)) return;
     gs_size(&w, &h);
     if (gs_w != w || gs_h != h) return;         /* resized under us: the last frame stands */
     t = now_s();
+    if (fast) {                                 /* the slot after the newest is this thread's alone */
+        int slot = -1;
+        pthread_mutex_lock(&gs_mu);
+        if (gs_count < GS_RING) slot = (gs_first + gs_count) % GS_RING;
+        pthread_mutex_unlock(&gs_mu);
+        if (slot < 0) { gs_full++; return; }    /* the encoder is far behind */
+        gs_ring[slot].at = gs_swap_at > 0 ? gs_swap_at : t;
+        gs_back = gs_ring[slot].px;
+    }
     p_glGetIntegerv(0x8CA6, &prev);
     p_glGetIntegerv(0x8CAA, &prev_read);
-    if (gs_w != drw_w || gs_h != drw_h) gs_shrink(gs_w, gs_h);
+    if (gs_w != drw_w || gs_h != drw_h) gs_shrink(GS_STREAM, gs_w, gs_h);
     else p_glBindFramebuffer(0x8D40u, fbo_screen);
     p_glReadPixels(0, 0, gs_w, gs_h, 0x1908, 0x1401, gs_back);
     p_glBindFramebuffer(0x8D40u, (unsigned)prev);
@@ -5391,8 +5440,11 @@ static void gs_frame(void)
     gs_read_us += us; gs_reads++;
     if (us > gs_read_max) gs_read_max = us;
     pthread_mutex_lock(&gs_mu);
-    b = gs_mid; gs_mid = gs_back; gs_back = b;
-    gs_fresh = 1;
+    if (fast) gs_count++;
+    else {
+        b = gs_mid; gs_mid = gs_back; gs_back = b;
+        gs_fresh = 1;
+    }
     pthread_mutex_unlock(&gs_mu);
     __atomic_store_n(&gs_want, 0, __ATOMIC_RELEASE);
     if (!gs_have) {
@@ -5405,12 +5457,36 @@ static void gs_frame(void)
     }
 }
 
+static void gs_free(void)
+{
+    int i;
+    if (gs_speed > 1) {
+        for (i = 0; i < GS_RING; i++) { free(gs_ring[i].px); gs_ring[i].px = NULL; }
+        gs_first = gs_count = 0;
+    } else { free(gs_back); free(gs_mid); free(gs_front); }
+    gs_back = gs_mid = gs_front = NULL;
+}
+
+static int gs_alloc(size_t size)
+{
+    int i, ok = 1;
+    gs_back = gs_mid = gs_front = NULL;
+    gs_first = gs_count = 0;
+    if (gs_speed > 1) {
+        for (i = 0; i < GS_RING; i++) ok &= !!(gs_ring[i].px = malloc(size));
+    } else {
+        gs_back = malloc(size); gs_mid = malloc(size); gs_front = malloc(size);
+        ok = gs_back && gs_mid && gs_front;
+    }
+    if (!ok) gs_free();
+    return ok;
+}
+
 static void gs_end(void)
 {
     __atomic_store_n(&gs_stop, 1, __ATOMIC_RELEASE);
     if (gs_have) pthread_join(gs_thread, NULL);
-    free(gs_back); free(gs_mid); free(gs_front);
-    gs_back = gs_mid = gs_front = NULL;
+    gs_free();
     gs_on = gs_have = gs_want = 0;
     unlink(gs_json);
 }
@@ -5439,30 +5515,171 @@ static void gs_poll(int between)
     if (!spent) {
         FILE *f = fopen(req, "r");
         int n;
-        size_t size;
         if (!f) return;
-        n = fscanf(f, "%419s %d", gs_fifo, &gs_fps);
+        gs_speed = 1;
+        n = fscanf(f, "%419s %d %lf", gs_fifo, &gs_fps, &gs_speed);
         fclose(f);
-        if (n != 2 || gs_fps < 1 || gs_fps > 120) {
+        if (n < 2 || gs_fps < 1 || gs_fps > 120 || !(gs_speed >= 1 && gs_speed <= 8)) {
             fprintf(stderr, "[padglhost] stream: cannot read %s\n", req);
             spent = 1;
             return;
         }
         gs_size(&gs_w, &gs_h);
-        size = (size_t)gs_w * gs_h * 4;
-        gs_back = malloc(size); gs_mid = malloc(size); gs_front = malloc(size);
-        if (!gs_back || !gs_mid || !gs_front) {
-            free(gs_back); free(gs_mid); free(gs_front);
-            gs_back = gs_mid = gs_front = NULL;
-            spent = 1;
-            return;
-        }
+        if (!gs_alloc((size_t)gs_w * gs_h * 4)) { spent = 1; return; }
         snprintf(gs_json, sizeof gs_json, "%s/glstream.json", jdir);
         gs_stop = gs_dead = gs_have = gs_fresh = 0;
-        gs_read_us = gs_read_max = 0; gs_reads = 0;
+        gs_read_us = gs_read_max = 0; gs_reads = gs_full = 0;
         gs_want = gs_on = 1;
-        fprintf(stderr, "[padglhost] stream: %dx%d at %d fps to %s\n",
-                gs_w, gs_h, gs_fps, gs_fifo);
+        fprintf(stderr, "[padglhost] stream: %dx%d at %d fps x%g to %s\n",
+                gs_w, gs_h, gs_fps, gs_speed, gs_fifo);
+    }
+}
+
+/* ---- SMALL PICTURES OF THE SCREEN (PAD-2723) -------------------------------
+ *
+ * One for a save state (glthumb.req -> glthumb.png), and one every half second
+ * for the rewind (padhist.h). The GPU shrinks the screen to twice the size and
+ * the rest is averaged here: one step from 1366 wide to 240 drops whole strokes
+ * of the text. Neither may cost the game a frame, so the time is measured. */
+
+/* The drawn screen `wide` across (or `wide` high, when it stands upright) into
+ * px, RGBA, bottom row first. 0 when it cannot be done here. */
+static int small_size(int wide, int *w, int *h)
+{
+    int big = drw_w > drw_h ? drw_w : drw_h;
+    if (!p_glBlitFramebuffer || big < 2 * wide) return 0;
+    *w = (int)((double)drw_w * wide / big / 2.0 + 0.5) * 2;
+    *h = (int)((double)drw_h * wide / big / 2.0 + 0.5) * 2;
+    return *w > 0 && *h > 0;
+}
+
+static int small_read(int who, int w, int h, unsigned char *px)
+{
+    static unsigned char *two;
+    static size_t room;
+    size_t need = (size_t)w * h * 16;
+    int prev = 0, prev_read = 0, x, y, c;
+    if (room < need) {
+        free(two);
+        two = malloc(need);
+        room = two ? need : 0;
+        if (!two) return 0;
+    }
+    p_glGetIntegerv(0x8CA6, &prev);
+    p_glGetIntegerv(0x8CAA, &prev_read);
+    gs_shrink(who, w * 2, h * 2);
+    p_glReadPixels(0, 0, w * 2, h * 2, 0x1908, 0x1401, two);
+    p_glBindFramebuffer(0x8D40u, (unsigned)prev);
+    p_glBindFramebuffer(0x8CA8, (unsigned)prev_read);
+    for (y = 0; y < h; y++) {
+        const unsigned char *a = two + (size_t)y * w * 16, *b = a + (size_t)w * 8;
+        for (x = 0; x < w; x++, a += 8, b += 8, px += 4) {
+            for (c = 0; c < 3; c++) px[c] = (unsigned char)((a[c] + a[c + 4] + b[c] + b[c + 4] + 2) >> 2);
+            px[3] = 255;
+        }
+    }
+    return 1;
+}
+
+static void thumb_write(void)
+{
+    char out[560], tmp[560];
+    unsigned char *px;
+    int w, h;
+    if (!small_size(320, &w, &h) || !(px = malloc((size_t)w * h * 4))) return;
+    if (small_read(GS_THUMB, w, h, px)) {
+        snprintf(tmp, sizeof tmp, "%s/glthumb.png.tmp", jdir);
+        snprintf(out, sizeof out, "%s/glthumb.png", jdir);
+        write_png(tmp, px, w, h);
+        rename(tmp, out);
+    }
+    free(px);
+}
+
+static struct padhist *ph;
+static unsigned char *ph_px;
+static int ph_dead;
+static size_t ph_bytes;
+
+static void ph_open(void)
+{
+    char path[560];
+    int w, h, fd;
+    ph_dead = 1;                                /* one try: no room is no pictures */
+    if (!jdir[0] || !small_size(PADHIST_WIDE, &w, &h)) return;
+    ph_px = malloc((size_t)w * h * 4);
+    if (!ph_px) return;
+    snprintf(path, sizeof path, "%s/padhist", jdir);
+    unlink(path);
+    fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    ph_bytes = sizeof *ph + (size_t)PADHIST_CAP * w * h * 3;
+    /* the blocks now, not at the first write: a full disk kills a process that
+     * writes into a mapping with nothing behind it */
+    if (posix_fallocate(fd, 0, (off_t)ph_bytes) == 0) {
+        void *m = mmap(0, ph_bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (m != MAP_FAILED) ph = m;
+    }
+    close(fd);
+    if (!ph) { unlink(path); return; }
+    ph->version = PADHIST_VER;
+    ph->w = (unsigned)w; ph->h = (unsigned)h; ph->cap = PADHIST_CAP;
+    __sync_synchronize();
+    ph->magic = PADHIST_MAGIC;
+    ph_dead = 0;
+}
+
+static void ph_end(void)
+{
+    char path[560];
+    if (!jdir[0]) return;
+    snprintf(path, sizeof path, "%s/padhist", jdir);
+    unlink(path);
+}
+
+/* At a frame boundary: a rewind forgets the time it took back, and half a second
+ * of play adds a picture. */
+static void ph_poll(void)
+{
+    static double said, sum, worst;
+    static long n;
+    double t, at;
+    unsigned head;
+    int w, h, x, y;
+    if (!swshm || !swshm->rw_on || swshm->paused || swshm->rw_busy) return;
+    if (!ph) { if (ph_dead) return; ph_open(); if (!ph) return; }
+    t = now_s();
+    at = t * 1e3 - (double)swshm->paused_ms;
+    head = ph->head;
+    while (head && ph->head - head < PADHIST_CAP - 1
+           && ph->stamp[(head - 1) % PADHIST_CAP] > at) head--;
+    if (head != ph->head) {
+        ph->cut_from = ph->head; ph->cut_to = head;
+        __sync_synchronize();
+        ph->head = head;
+        __sync_synchronize();
+        ph->cut_n++;
+    }
+    if (head && at - ph->stamp[(head - 1) % PADHIST_CAP] < PADHIST_EVERY) return;
+    w = (int)ph->w; h = (int)ph->h;
+    if (!small_read(GS_HIST, w, h, ph_px)) return;
+    for (y = 0; y < h; y++) {
+        unsigned char *to = (unsigned char *)(ph + 1)
+            + ((size_t)(head % PADHIST_CAP) * h + y) * w * 3;
+        const unsigned char *a = ph_px + (size_t)(h - 1 - y) * w * 4;
+        for (x = 0; x < w; x++, a += 4, to += 3) { to[0] = a[0]; to[1] = a[1]; to[2] = a[2]; }
+    }
+    ph->stamp[head % PADHIST_CAP] = at;
+    __sync_synchronize();
+    ph->head = head + 1;
+    at = (now_s() - t) * 1e3;
+    sum += at; n++;
+    if (at > worst) worst = at;
+    if (t - said > 60.0) {
+        if (said > 0)
+            fprintf(stderr, "[padglhost] rewind pictures: %ld at %.2f ms each, worst %.2f ms\n",
+                    n, sum / n, worst);
+        said = t; sum = worst = 0; n = 0;
     }
 }
 
@@ -5755,6 +5972,12 @@ static void jgl_poll(int idle, int quiet)
         }
         unlink(req);
     }
+    snprintf(req, sizeof req, "%s/glthumb.req", jdir);
+    if (access(req, F_OK) == 0 && (!idle || !jgl_in_frame || quiet)) {
+        thumb_write();
+        unlink(req);
+    }
+    if (!idle) ph_poll();
     snprintf(req, sizeof req, "%s/glstate.req", jdir);
     if (access(req, F_OK) == 0) {
         snprintf(tmp, sizeof tmp, "%s/glstate.bin.tmp", jdir);
@@ -5775,6 +5998,7 @@ static void jgl_poll(int idle, int quiet)
         unlink(req);
         snprintf(out, sizeof out, "%s/glreplay.bin", jdir);
         ok = jgl_replay(out) == 0;
+        if (ph) ph->head = 0;           /* a load: the minute before it is another game's */
         if (ok) {
             snprintf(tmp, sizeof tmp, "%s/glreplay.ok", jdir);
             { FILE *okf = fopen(tmp, "w"); if (okf) fclose(okf); }
@@ -6114,7 +6338,7 @@ do_dump:;
         if (own) {
             int draw = 0, rd = 0;
             p_glGetIntegerv(0x8CA6, &draw); p_glGetIntegerv(0x8CAA, &rd);
-            gs_shrink(w, h);
+            gs_shrink(GS_STREAM, w, h);
             p_glReadPixels(0, 0, w, h, 0x1908, 0x1401, px);
             p_glBindFramebuffer(0x8D40u, (unsigned)draw);
             p_glBindFramebuffer(0x8CA8, (unsigned)rd);
@@ -6939,6 +7163,12 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
                                  * display the ops since the last TARGET drew.
                                  * frame_ack counts BOTH - the guest's
                                  * in-flight throttle counts every swap. */
+                                gs_swap_at = 0;     /* PAD-2709: when the game swapped, in now_s()'s time */
+                                if (len >= 8) {
+                                    double t = now_s();
+                                    unsigned ago = (unsigned)(long long)(t * 1e6) - u[1];
+                                    if (ago < 1000000u) gs_swap_at = t - ago / 1e6;
+                                }
                                 if (cur_tgt) present2(); else present();
                                 hdr->frame_ack++;
                                 /* item 27: what did this frame carry? */
@@ -7950,7 +8180,7 @@ int main(int argc, char **argv)
              * slot's whole world before the game even boots. */
             static const char *stale[] = { "glstate.req", "glstate.bin",
                 "glstate.bin.tmp", "glreplay.req", "glreplay.bin",
-                "glreplay.ok", "glshot.req",
+                "glreplay.ok", "glshot.req", "glthumb.req", "glthumb.png", "padhist",
                 "glstream.req", "glstream.json" };
             char p[560]; unsigned si;
             for (si = 0; si < sizeof stale / sizeof stale[0]; si++) {
@@ -8142,6 +8372,7 @@ int main(int argc, char **argv)
      * has to be repeated with a debug flag to find that out is a run wasted. */
     vid_geom_dump();
 
+    ph_end();
     /* TAKE THE WINDOWS DOWN OURSELVES rather than letting process exit do it.
      *
      * Exiting drops the X connection and the server destroys our windows, which

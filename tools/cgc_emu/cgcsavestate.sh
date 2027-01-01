@@ -28,13 +28,16 @@ NV=$CGC_ROOT/nv$CGC_SLOT/$TITLE
 TOP=$CGC_SAVES/$TITLE
 DDIR=$TOP/$SLOT STAGE=$TOP/.new.$SLOT.$$
 rm -rf "$STAGE"; mkdir -p "$STAGE/nv" || exit 1
-trap 'kill -CONT "$PID" 2>/dev/null; rm -rf "$STAGE"' EXIT
+trap 'kill -CONT "$PID" 2>/dev/null; rm -rf "$STAGE"; rm -f "${PIC:-}"' EXIT
 FREE=$(df -B1 --output=avail "$TOP" | tail -1)
 [ "$FREE" -gt 1500000000 ] || { echo "There is not enough disk space to save."; exit 1; }
 SOUND=dummy; ls -l "/proc/$PID/fd" 2>/dev/null | grep -q 'audio\.fifo' && SOUND=pipe
 
 EXT=()
 while read -r in _; do EXT+=(--external "mnt[$in]:${in//\//_}"); done < <(cgc_root_mounts - -)
+# The save's picture (PAD-2723), outside the stage so that it is not packed.
+PIC=$TOP/.pic.$SLOT.$$
+bash "$(dirname "$0")/shot.sh" "$PIC" --scale 4 > /dev/null 2>&1 < /dev/null
 if ! "$CGC_CRIU" dump -t "$PID" -D "$STAGE" -v4 -o dump.log --leave-stopped "${EXT[@]}" \
         < /dev/null > /dev/null 2>&1; then
     cp "$STAGE/dump.log" "$CGC_ROOT/save$CGC_SLOT.failed.log" 2>/dev/null
@@ -59,5 +62,6 @@ if [ "${CGC_SAVE_RAW:-0}" != 1 ]; then
     find "$STAGE" -mindepth 1 ! -name slot.meta ! -name restore.env -delete
     mv "$PACK" "$STAGE/slot.tar.zst"
 fi
+bash "$(dirname "$0")/../spike2_emu/savepic.sh" put "$PIC" "$STAGE"
 rm -rf "$DDIR" && mv "$STAGE" "$DDIR" || { echo "The save could not be put in place."; exit 1; }
 echo "Saved: $TITLE/$SLOT, $(du -sh "$DDIR" | cut -f1)"

@@ -54,6 +54,10 @@ def _places(maker):
     if maker == "pinball2000":                           # sounds only, all in the Extract's one folder
         from pinball_decryptor.plugins.pinball2000.manufacturer import AUDIO_DIR
         return [], ["%s/%s/hit.wav" % (AUDIO_DIR, d) for d in "ab"], []
+    if maker in ("data_east", "sega"):                   # sounds only, read from the chips (PAD-2712)
+        return [], ["audio/%s/hit.wav" % d for d in ("songs", "sounds")], []
+    if maker == "capcom":
+        return [], ["audio/%s/hit.wav" % d for d in "ab"], []
     clips = "game/clips" if maker == "spooky" else top + "/clips"
     return (["%s/%s/logo.png" % (pics, d) for d in "ab"] + [pics + "/ball.png"] if caps.replace_image else [],
             ["%s/%s/hit.wav" % (top + "/audio", d) for d in "ab"] if caps.replace_audio else [],

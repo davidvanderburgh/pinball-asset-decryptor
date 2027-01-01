@@ -52,8 +52,8 @@ def load_wav(path):
 
 
 class Clip:
-    def __init__(self, name, samples, priority, once=False):
-        self.name, self.samples, self.priority, self.once = name, samples, priority, once
+    def __init__(self, name, samples, priority, once=False, path=None):
+        self.name, self.samples, self.priority, self.once, self.path = name, samples, priority, once, path
         self.pos = 0
         self.pan = None
 
@@ -69,6 +69,7 @@ class Sound:
         self.paused_music = None    # the music under a play-once clip
         self.levels = []            # (millis, text)
         self.master = 1.0           # the window's volume, 0..1 (0 = mute)
+        self.told = None            # PAD-2754: told(kind, path, loops) at each start, for the Sound and video log
         self._cache = {}
         self._lock = threading.Lock()
 
@@ -87,7 +88,13 @@ class Sound:
         if p not in self._cache:
             self._cache[p] = load_wav(p)
         s = self._cache[p]
-        return None if s is None else Clip(folder + clip, s, priority, once)
+        return None if s is None else Clip(folder + clip, s, priority, once, p)
+
+    def _start(self, ch, clip):
+        """*clip* is what the channel plays from now on."""
+        self.channels[ch] = clip
+        if self.told is not None:
+            self.told("music" if ch == MUSIC else "sound", clip.path, ch == MUSIC and self.music_repeat and not clip.once)
 
     def packet(self, pkt, millis):
         cmd = pkt[15]
@@ -114,7 +121,7 @@ class Sound:
                     return
                 if once and cur is not None and not cur.once:
                     self.paused_music = cur
-                self.channels[ch] = clip
+                self._start(ch, clip)
                 if ch == MUSIC:
                     self.music_fade = None
                 self.levels.append((millis, "ch%d %s" % (ch, clip.name)))
@@ -131,7 +138,7 @@ class Sound:
                 if clip is None:
                     self.levels.append((millis, "missing %s" % name))
                     return
-                self.channels[MUSIC] = clip
+                self._start(MUSIC, clip)
                 self.music_fade = None
                 self.levels.append((millis, "music %s" % name))
         elif cmd == VOLUME:
@@ -179,6 +186,7 @@ class Sound:
                         nxt = self.queued.get(ch)
                         if nxt:
                             clip = nxt.pop(0)
+                            self._start(ch, clip)
                         elif clip.once and self.paused_music is not None:
                             clip, self.paused_music = self.paused_music, None
                         elif ch == MUSIC and self.music_repeat and not clip.once:

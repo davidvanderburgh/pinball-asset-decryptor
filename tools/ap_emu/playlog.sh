@@ -18,11 +18,22 @@ playlog_off() {
 #                           into the rig: PLAYLOG_SO is its path. Fails when it can be neither found nor built.
 playlog_so() {
     local d; d=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-    PLAYLOG_SO=$1/padplaylog.so
+    local so=padplaylog${2:+_$2}
+    PLAYLOG_SO=$1/$so.so
     [ -f "$d/../spike2_emu/prebuilt.sh" ] && . "$d/../spike2_emu/prebuilt.sh" || pad_prebuilt_ok() { return 1; }
     if pad_prebuilt_ok "$d/prebuilt" playlog; then
-        pad_prebuilt_put "$d/prebuilt" padplaylog.so "$PLAYLOG_SO"
+        pad_prebuilt_put "$d/prebuilt" "$so.so" "$PLAYLOG_SO"
     else
-        gcc -shared -fPIC -O2 -s -o "$PLAYLOG_SO" "$d/padplaylog.c" -ldl
+        gcc -shared -fPIC -O2 -s ${2:+-DPAD_UNITY} -o "$PLAYLOG_SO" "$d/padplaylog.c" -ldl
     fi && chmod 755 "$PLAYLOG_SO" && [ -s "$PLAYLOG_SO" ] || { PLAYLOG_SO=""; return 1; }
+}
+
+# playlog_gd <rig folder> <override.cfg>: the listener of a Godot game, as one more autoload. The cfg is made new, never
+# written through: it may be a hard link to the cached build's.
+playlog_gd() {
+    [ -n "${PLAYLOG_ENV:-}" ] || return 0
+    mkdir -p "$1/playlog" && cp "$(dirname "${BASH_SOURCE[0]}")/pad_playlog.gd" "$1/playlog/" \
+        && chmod -R a+rX "$1/playlog" || return 0
+    { cat "$2" 2>/dev/null; printf '\n[autoload]\n\nPadPlayLog="*%s/playlog/pad_playlog.gd"\n' "$1"; } > "$2.new" \
+        && chmod a+r "$2.new" && mv -f "$2.new" "$2"
 }

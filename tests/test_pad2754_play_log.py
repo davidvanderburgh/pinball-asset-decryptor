@@ -70,7 +70,7 @@ def test_rows_say_what_played(project, tmp_path):
     bell, song, clip = lg.rows
     assert (bell["name"], bell["rel"], bell["secs"], bell["kind"]) == ("bell", "audio/sfx/bell.wav", 1.5, "sound")
     assert song["name"] == "theme" and song["rel"] == "" and song["loop"] and song["song"]
-    assert "Not one of this project's files." in song["tip"]
+    assert "The Audio tab has no file for it." in song["tip"]
     assert clip["kind"] == "video" and clip["rel"] == "video/intro.mp4"
     assert not any(r.get("replaced") for r in lg.rows)
 
@@ -215,3 +215,142 @@ def test_a_spike3_clip_is_named_from_the_same_map_as_a_spike2_one():
                  "/games/pad/img2/fallout_le/assets/lcd/a/7.asset"):
         assert clipwatch.named(names, path) == ["video/intro.mp4", "intro"]
     assert clipwatch.named(names, "/games/fallout_le/assets/lcd/b/7.asset") is None
+
+
+# ---- Spooky and Barrels of Fun ---------------------------------------------------------------------------------------
+def _names(maker, project, rels, mfr=None):
+    for rel in rels:
+        path = os.path.join(project, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _wav(path)
+    import importlib
+    cls = importlib.import_module("pinball_decryptor.plugins.%s.play_names" % maker).Names
+    names = cls("")
+    for rel in rels:
+        names._stem.setdefault(("sound", os.path.splitext(rel.rsplit("/", 1)[-1])[0].lower()), []).append(rel)
+    return names
+
+
+def test_a_looney_sound_is_found_under_the_engine_copys_name(tmp_path):
+    import hashlib
+    res = "res://assets/sounds/sfx/Zip_hb5.wav"
+    rel = "_extracted_assets/audio/Zip_hb5.wav-%s.wav" % hashlib.md5(res.encode()).hexdigest()
+    other = "_extracted_assets/audio/Zip_hb5.wav-%s.wav" % hashlib.md5(b"res://other/Zip_hb5.wav").hexdigest()
+    got = _names("spooky", str(tmp_path), [other, rel]).resolve("sound", {"f": res})
+    assert (got["rel"], got["name"]) == (rel, "Zip_hb5")
+
+
+def test_a_beetlejuice_sound_is_found_without_the_word_the_game_puts_in_front(tmp_path):
+    names = _names("spooky", str(tmp_path), ["a/audio/pop_3.wav", "a/audio/sfx_bell.wav", "a/audio/bell.wav"])
+    assert names.find("sound", "/audio/sfx_pop_3") == ("a/audio/pop_3.wav", False)
+    assert names.find("sound", "/audio/sfx_bell") == ("a/audio/sfx_bell.wav", False)      # its own name comes first
+    assert names.find("sound", "/audio/sfx_gone") == ("", False)
+
+
+def test_a_bof_sound_is_found_by_its_res_path(tmp_path):
+    from pinball_decryptor.plugins.bof.play_names import Names
+
+    class Maker:
+        def game_paths(self, project):
+            return {"audio/hit-0a1b2c.wav": "assets/Sounds/hit.wav", "audio/hit-ffffff.wav": "assets/voice/hit.wav"}
+    names = Names(str(tmp_path), None)
+    names._res = {res.lower(): rel for rel, res in Maker().game_paths("").items()}
+    got = names.resolve("sound", {"f": "res://assets/voice/hit.wav"})
+    assert (got["rel"], got["name"]) == ("audio/hit-ffffff.wav", "hit")
+
+
+def _hooks(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "tools", "proc_modes"))
+    import importlib
+    log = tmp_path / "played.jsonl"
+    log.write_text("")
+    monkeypatch.setenv("PAD_PLAYLOG_FILE", str(log))
+    import padplaylog
+    mod = importlib.reload(padplaylog)
+    return mod, lambda: [json.loads(x) for x in log.read_text().splitlines()]
+
+
+def test_an_older_procgames_clip_is_told_once_a_play(tmp_path, monkeypatch):
+    hook, lines = _hooks(tmp_path, monkeypatch)
+
+    class Movie:
+        def __init__(self, filename):
+            self.filename = filename
+
+    class MovieLayer:
+        def __init__(self, movie=None, repeat=False):
+            self.movie, self.repeat, self.frame_pointer = movie, repeat, 0
+
+        def next_frame(self):
+            self.frame_pointer += 1
+
+        def reset(self):
+            self.frame_pointer = 0
+    layers, movie = type(sys)("layers"), type(sys)("movie")
+    layers.MovieLayer, movie.Movie = MovieLayer, Movie
+    hook.hook_movies(layers, movie)
+    clip = MovieLayer(Movie("dmd/intro.webm"))
+    for _ in range(3):
+        clip.next_frame()
+    assert [(e["k"], os.path.basename(e["f"])) for e in lines()] == [("video", "intro.webm")]
+    clip.reset()
+    clip.next_frame()
+    assert len(lines()) == 2
+
+
+def test_alices_clips_are_told_by_their_file(tmp_path, monkeypatch):
+    hook, lines = _hooks(tmp_path, monkeypatch)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "asset_list.json").write_text(json.dumps([{"key": "lab", "file": "rooms/lab.webm"}]))
+    monkeypatch.chdir(tmp_path)
+
+    class Client:
+        sent = []
+
+        def quick_video(self, animation, loop=False):
+            self.sent.append(animation)
+            return 7
+    hook.hook_alice(Client)
+    hook.hook_alice(Client)                                     # twice in is still one line a clip
+    assert Client().quick_video("lab", loop=True) == 7 and Client.sent == ["lab"]
+    (ev,) = lines()
+    assert ev["k"] == "video" and ev["f"].replace("\\", "/").endswith("assets/dmd/rooms/lab.webm") and ev["loop"] == 1
+
+
+def test_a_pinheck_window_says_what_it_started_only_when_asked():
+    import pinball_decryptor.webui.emulate_spooky_core as spk
+    assert "--play-log" not in spk.pinheck_cmd(["py"], "g.zip", "ctl", None)
+    assert "--play-log" in spk.pinheck_cmd(["py"], "g.zip", "ctl", None, True)
+    sys.path.insert(0, os.path.join(ROOT, "tools", "pinheck_emu"))
+    import audio
+    snd = audio.Clip("SFX/A.WAV", [0], 1, False, "D/SFX/A.WAV")
+    assert snd.path == "D/SFX/A.WAV"
+
+
+def test_what_a_pinheck_game_plays_reaches_the_list(tmp_path):
+    keep = EP.Keep(None, str(tmp_path / "played.jsonl"))
+    keep.line(json.dumps({"s": 5.0, "k": "video", "f": "DMD/A.VID"}).encode())
+    lg = play_log.MakerLog(str(tmp_path / "played.jsonl"), play_log.Files(""))
+    lg.poll()
+    assert [(r["name"], r["kind"]) for r in lg.rows] == [("A", "video")]
+
+
+def test_the_launchers_stay_stock_without_the_log():
+    """Every launcher empties the rig's list and hooks the game only through playlog.sh, which does nothing unasked."""
+    for rig in ("ap_emu", "spooky_emu", "spooky_emu/proc", "bof_emu"):
+        text = _text("tools", *(rig.split("/") + ["run_game.sh"]))
+        assert "playlog.sh" in text and "playlog_begin" in text and "PLAYLOG_ENV" in text, rig
+    sh = _text("tools", "ap_emu", "playlog.sh")
+    begin = sh[sh.index("playlog_begin() {"):]
+    assert begin.index('[ "${PAD_PLAYLOG:-0}" = 1 ] || return 0') < begin.index('PLAYLOG_ENV="PAD_')
+    spooky = _text("tools", "spooky_emu", "run_game.sh")
+    assert '[ "$ENGINE" != godot ] && [ -n "$PLAYLOG_ENV" ]' in spooky
+
+
+def test_the_unity_listener_hands_the_engine_its_own_lookup():
+    """dlsym is wrapped in the Unity build alone, and its last call keeps the caller's return address (RTLD_NEXT)."""
+    c = _text("tools", "ap_emu", "padplaylog.c")
+    unity = c[c.index("#ifdef PAD_UNITY"):c.index("#else")]
+    assert "void *dlsym(" in unity and c.count("void *dlsym(") == 1
+    assert unity.rstrip().endswith("return real_dlsym(handle, name);\n}")
+    assert "-DPAD_UNITY" in _text("tools", "ap_emu", "build_prebuilt.sh")

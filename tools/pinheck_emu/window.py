@@ -14,6 +14,7 @@ silent whatever the file says. Without sounddevice the game runs silent and
 the page says why.
 """
 import argparse
+import collections
 import io
 import json
 import os
@@ -39,7 +40,8 @@ PAGE_DIR = os.path.join(HERE, "page")
 class App:
     """pfweb's app: state(), api(), blob(), file()."""
 
-    def __init__(self, path, audio_ctl="", mute=False, prg=None):
+    def __init__(self, path, audio_ctl="", mute=False, prg=None, play_log=False):
+        self.plays = collections.deque(maxlen=400) if play_log else None     # PAD-2754: what it started, for tell_plays
         self.path = path
         self.prg = prg
         self.audio_ctl = audio_ctl
@@ -56,9 +58,18 @@ class App:
         self._boot()
 
     # ---- the game ------------------------------------------------------------
+    def told(self, kind, path, loop):
+        """The game started a sound, a song or a clip: said by tell_plays, so a full pipe never holds the game."""
+        ev = {"s": round(time.time(), 3), "k": kind, "f": path}
+        if loop:
+            ev["loop"] = 1
+        self.plays.append(ev)
+
     def _boot(self):
         self.machine = Machine(self.path, mute=True, prg=self.prg,
                                on_unpack=lambda: say("== Unpack =="))
+        if self.plays is not None:
+            self.machine.sound.told = self.machine.av.told = self.told
         conf = blockwatch.wanted(self.prg)          # PAD-2392: a Try it whose blocks the Modes tab watches
         if conf:
             self.blocks = blockwatch.Blocks(self.machine, conf)
@@ -269,6 +280,18 @@ def tell_coils(app):
             time.sleep(0.01)
 
 
+def tell_plays(app):
+    """Say each start and each pause, for the app's Sound and video log (PAD-2754)."""
+    paused = False
+    while True:
+        while app.plays:
+            say("pad play " + json.dumps(app.plays.popleft()))
+        if app.machine.paused != paused:
+            paused = app.machine.paused
+            say("pad play " + json.dumps({"s": round(time.time(), 3), "paused": paused}))
+        time.sleep(0.03)
+
+
 def watch_parent(app, host):
     """Do what the app writes down its pipe, and close when it closes (its Stop)."""
     try:
@@ -285,6 +308,7 @@ def main(argv=None):
     ap.add_argument("--audio-ctl", default="", help="the app's audio_ctl.json (Volume / Mute)")
     ap.add_argument("--prg", help="run this game program on the update's card instead of its own "
                                   "(the Modes tab's Try it: the modes PRG, PAD-1422)")
+    ap.add_argument("--play-log", action="store_true", help="say each sound, song and clip the game starts")
     ap.add_argument("--mute", action="store_true", help="no sound, whatever the volume says")
     ap.add_argument("--parent-pipe", action="store_true",
                     help="close the window when stdin closes (the app's Stop)")
@@ -298,7 +322,9 @@ def main(argv=None):
     ap.add_argument("--headless", type=float, default=0,
                     help="no window: run this many seconds and print the status (tests)")
     args = ap.parse_args(argv)
-    app = App(args.game, args.audio_ctl, args.mute, args.prg)
+    app = App(args.game, args.audio_ctl, args.mute, args.prg, args.play_log)
+    if args.play_log:
+        threading.Thread(target=tell_plays, args=(app,), daemon=True, name="pinheck-plays").start()
     say("== Game ==")
     threading.Thread(target=say_ready, args=(app,), daemon=True, name="pinheck-ready").start()
     threading.Thread(target=app.poll_audio_ctl, daemon=True, name="pinheck-vol").start()

@@ -212,12 +212,28 @@ def hook_movies(layers, movie):
     M, L = movie.Movie, getattr(layers, "MovieLayer", None)
     if L is None or getattr(L, "_pad_playlog", False):
         return
-    load, step, back = M.load, L.next_frame, L.reset
+    opens = "load" if hasattr(M, "load") else "__init__"       # the older procgame opens the file as it makes the Movie
+    load, step, back, make = getattr(M, opens), L.next_frame, L.reset, L.__init__
 
     def m_load(self, *a, **k):
         r = load(self, *a, **k)
-        self._pad_path = full(a[0] if a else k.get("filename"))
+        f = a[0] if a else k.get("filename")
+        if f:
+            self._pad_path = full(f)
         return r
+
+    def l_init(self, *a, **k):
+        r = make(self, *a, **k)
+        f = k.get("movie_file_path")
+        if f:
+            self._pad_path = full(f)
+        return r
+
+    def path(layer):
+        """The layer's own file, or its movie's: the ffmpeg kind keeps the name itself."""
+        m = getattr(layer, "movie", None)
+        f = getattr(layer, "_pad_path", None) or getattr(m, "_pad_path", None) or getattr(m, "filename", None)
+        return full(f) if f else None
 
     def next_frame(self, *a, **k):
         first = getattr(self, "frame_pointer", None) == 0 and not getattr(self, "_pad_first", False)
@@ -226,7 +242,7 @@ def hook_movies(layers, movie):
             now, was = time.time(), getattr(self, "_pad_when", 0)
             self._pad_first, self._pad_when = getattr(self, "frame_pointer", None) == 0, now
             if first and not (getattr(self, "repeat", False) and now - was < 0.5):     # going round again is one play
-                note("video", getattr(self.movie, "_pad_path", None), bool(getattr(self, "repeat", False)))
+                note("video", path(self), bool(getattr(self, "repeat", False)))
         except Exception:
             pass
         return r
@@ -234,7 +250,37 @@ def hook_movies(layers, movie):
     def reset(self, *a, **k):
         self._pad_first, self._pad_when = False, 0
         return back(self, *a, **k)
-    M.load, L.next_frame, L.reset, L._pad_playlog = m_load, next_frame, reset, True
+    setattr(M, opens, m_load)
+    L.__init__, L.next_frame, L.reset, L._pad_playlog = l_init, next_frame, reset, True
+
+
+def hook_alice(cls):
+    """Alice Cooper: a Unity program beside the game draws the screen, and the game's tcpclient tells it each clip by
+    a name of config/asset_list.json."""
+    files = {}
+    try:
+        with open("config/asset_list.json") as f:
+            files = dict((e["key"], "assets/dmd/" + e["file"]) for e in json.load(f) if e.get("key") and e.get("file"))
+    except Exception:
+        pass
+
+    def told(real, clip, loop):
+        def ask(self, *a, **k):
+            r = real(self, *a, **k)
+            try:
+                names = dict(zip(real.__code__.co_varnames[1:], a), **k)
+                if names.get(clip) and not (real.__name__ == "quick_video" and getattr(self, "BLOCK_QUICK_VIDEOS", 0) is True):
+                    note("video", files.get(names[clip], str(names[clip])), str(names.get(loop, "")).lower() in ("true", "1"))
+            except Exception:
+                pass
+            return r
+        return ask
+    if not getattr(cls, "_pad_playlog", False):
+        cls._pad_playlog = True
+        for name in ("quick_video", "append_video"):
+            real = getattr(cls, name, None)
+            if real is not None:
+                setattr(cls, name, told(getattr(real, "__func__", real), "animation", "loop"))
 
 
 def hook_procgame(log):

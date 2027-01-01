@@ -18,12 +18,13 @@ cp "$AP_TOOLS/apquit.c" "$AP_TOOLS/padplaylog.c" "$W/"
 (cd "$W" && gcc -shared -fPIC -O2 -s -I"$AP_AV/include" -o prebuilt/apquit.so apquit.c -ldl)
 # The games it goes into bring their own C library, the oldest 2.27: built against that one (pip install ziglang)
 ZIG=${PAD_ZIG:-"python3 -m ziglang"}
-(cd "$W" && $ZIG cc --target=x86_64-linux-gnu.2.27 -shared -fPIC -O2 -s -o prebuilt/padplaylog.so padplaylog.c -ldl)
+(cd "$W" && $ZIG cc --target=x86_64-linux-gnu.2.27 -shared -fPIC -O2 -s -o prebuilt/padplaylog.so padplaylog.c -ldl
+          $ZIG cc --target=x86_64-linux-gnu.2.27 -shared -fPIC -O2 -s -DPAD_UNITY -o prebuilt/padplaylog_unity.so padplaylog.c -ldl)
 . "$AP_TOOLS/../spike2_emu/prebuilt.sh"
 {
     echo "# The file here was built by build_prebuilt.sh from this source. ../spike2_emu/prebuilt.sh says how a rig uses it."
     pad_prebuilt_record "$W/prebuilt" quit x86_64 "apquit.c" "apquit.so"
-    pad_prebuilt_record "$W/prebuilt" playlog x86_64 "padplaylog.c" "padplaylog.so"
+    pad_prebuilt_record "$W/prebuilt" playlog x86_64 "padplaylog.c" "padplaylog.so padplaylog_unity.so"
     echo "compiler x86_64 $(gcc --version | head -1)"
 } > "$W/prebuilt/SOURCES.sha256"
 cp "$W"/prebuilt/* "$OUT/"

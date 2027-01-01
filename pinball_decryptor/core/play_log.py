@@ -327,7 +327,7 @@ class MakerLog(PlayLog):
         if rel:
             tip.append("%s tab: %s" % ("Video" if kind == "video" else "Audio", rel))
         elif not got.get("tip"):
-            tip.append("Not one of this project's files.")
+            tip.append("The %s tab has no file for it." % ("Video" if kind == "video" else "Audio"))
         row = {"t": float(ev["t"]), "at": at_text(ev["t"]), "kind": kind, "name": name,
                "what": ", ".join(w for w in what if w), "rel": rel, "rels": [rel] if rel else [],
                "secs": secs, "len": length_text(secs), "loop": loop, "ch": ev.get("ch"), "tip": tip}

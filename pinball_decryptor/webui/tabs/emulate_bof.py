@@ -120,6 +120,8 @@ class EmulateBoFTab(BoxSavesMixin, RigTabMixin, BoFMachineReplayMixin, TabServic
     exports = ("bof_emulate_fun_var",)
 
     LOG_PREFIX = "BoF: "
+    #: the Sound and video log (webui/emulate_playlog.py)
+    PLAYLOG = "bof"
     PHASES = bof.PHASES
     POLL_MS = bof.POLL_MS
     POLL_IDLE_MS = bof.POLL_IDLE_MS

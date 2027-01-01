@@ -86,9 +86,10 @@ The **?** in the top bar opens the tips for the tab you are on.
   PAD never switches a machine off while it writes a card, or while it knows a game is being played: the schedule waits for the end.
 - **House rules** (Stern Spike 2 and Spike 3, with remote access on the card): save sets of settings such as Family, Party and
   Tournament, with their own balls per game, extra balls, ball save, tilt warnings and volume. Pick **Switch house rules to** in the
-  row's **More** menu, or tap a set on the phone page. The game starts again, which takes about a minute. High scores and audits stay.
-  PAD refuses the switch during a game it knows of, and asks first when it can't tell. **House rules…** in the same menu changes the
-  sets, and can make the phone page ask for the Play times PIN.
+  row's **More** menu, or tap a set on the phone page.
+- **A house rules switch** starts the game again, which takes about a minute, and keeps high scores and audits.
+  PAD refuses the switch during a game it knows of, and asks first when it can't tell.
+- **Change the sets** with **House rules…** in the same menu. It can also make the phone page ask for the Play times PIN.
 - **Add by name…** adds a machine PAD has no card for, of any age or maker, to switch its power.
 - **Build updates overnight** (off by default) gets a newer
   build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it

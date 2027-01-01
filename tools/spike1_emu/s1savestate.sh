@@ -167,6 +167,12 @@ done
 
 # --- dump ------------------------------------------------------------------
 echo "[s1save] dumping pid $PID to $DDIR"
+# The slot's picture (PAD-2723), outside the stage so that it is not packed.
+PIC=
+if [ -z "${S1_SLOT_DIR:-}" ]; then
+    PIC="$GSAVES/.pic.$SLOT.$$"
+    python3 "$HERE/s1pic.py" "$S1_WORK" "$PIC" >/dev/null 2>&1 &
+fi
 "$CRIU" dump -t "$PID" -D "$STAGE" -v4 -o dump.log --leave-stopped \
     -L "$PLUGDIR" \
     ${DUMP_EXT[@]+"${DUMP_EXT[@]}"} ${TTY_EXT[@]+"${TTY_EXT[@]}"}
@@ -178,7 +184,7 @@ if [ "$RC" != 0 ] || ! [ -f "$STAGE/dump.log" ] || grep -aq 'Dumping FAILED' "$S
     # the verbose log IS the diagnosis: keep it, outside the slot tree
     cp -f "$STAGE/dump.log" "$S1_WORK/s1save.failed.log" 2>/dev/null \
         && echo "[s1save] criu's full log: $S1_WORK/s1save.failed.log"
-    rm -rf "$STAGE"
+    rm -rf "$STAGE"; wait; [ -z "$PIC" ] || rm -f "$PIC"
     [ -d "$DDIR" ] && echo "[s1save] the slot's earlier save is kept"
     echo "[s1save] save failed - the game keeps playing"
     exit 1
@@ -225,6 +231,11 @@ if [ "$PACK" = 1 ]; then
     fi
 elif [ "${S1_SAVE_NOPACK:-0}" = 0 ]; then
     echo "[s1save] NOTE: no zstd here - the slot stays raw ($RAW)"
+fi
+if [ -n "$PIC" ]; then
+    wait
+    bash "$HERE/../spike2_emu/savepic.sh" put "$PIC" "$STAGE"
+    rm -f "$PIC"
 fi
 rm -rf "$DDIR"
 mv "$STAGE" "$DDIR" || { echo "[s1save] could not move the save into $DDIR"; exit 1; }

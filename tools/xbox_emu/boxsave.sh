@@ -54,7 +54,7 @@ PAUSED=
 for p in $(box_procs); do
     [ "$(awk '/^State/ {print $2}' "/proc/$p/status" 2>/dev/null)" = T ] && PAUSED="$PAUSED $p"
 done
-trap 'thaw; rm -rf "$STAGE"' EXIT
+trap 'thaw; rm -rf "$STAGE"; rm -f "${PIC:-}"' EXIT
 # A window's open line into the game reaches out of the box: cut it.  The
 # windows open another at their next request.
 drop() {
@@ -64,6 +64,17 @@ drop() {
         [ "$p" != "$INIT" ] && [ "$(awk '/^PPid/ {print $2}' "/proc/$p/status" 2>/dev/null)" = 0 ] && kill "$p" 2>/dev/null
     done
 }
+# The save's picture (PAD-2723), by the rig's own shot.sh, which knows where on
+# the display the game is. Before the dump: it needs a display that answers.
+PIC=
+if [ -z "${BOX_RAW:-}" ]; then
+    if timeout 5 nsenter -t "$INIT" -m -u -p -n -i env PAD_BOX="$BOX" PAD_SLOT="$BOX_SLOT" \
+            bash "$BOX/pad/tools/$R_DIR/shot.sh" /tmp/padsave.png > /dev/null 2>&1 < /dev/null; then
+        PIC=$TOP/.pic.$SLOT.$$
+        cp "/proc/$INIT/root/tmp/padsave.png" "$PIC" 2>/dev/null
+    fi
+    rm -f "/proc/$INIT/root/tmp/padsave.png"
+fi
 EXT=()
 while IFS=$'\t' read -r at _; do EXT+=(--external "mnt[$at]:$(basename "$at")"); done < "$BOX/mounts"
 OK=0
@@ -114,5 +125,6 @@ fi
 nice -n 10 tar -C "$STAGE" -cf - img files.tar | nice -n 10 zstd -3 -T0 -q -f -o "$STAGE/slot.tar.zst"
 [ "${PIPESTATUS[*]}" = "0 0" ] || { echo "The save could not be packed."; exit 1; }
 rm -rf "$STAGE/img" "$STAGE/files.tar"
+[ -z "$PIC" ] || bash "$XBOX_TOOLS/../spike2_emu/savepic.sh" put "$PIC" "$STAGE"
 rm -rf "$DDIR" && mv "$STAGE" "$DDIR" || { echo "The save could not be put in place."; exit 1; }
 echo "Saved: $TITLE/$SLOT, $(du -sh "$DDIR" | cut -f1)"

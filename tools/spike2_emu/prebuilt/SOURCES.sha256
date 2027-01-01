@@ -17,16 +17,17 @@ src glguest eglshim.c
 src glguest padgl.h
 bin glguest 5a7cebeb7f217c711b4f9d1831f2e0953b88aa299266a89ef2c766681b231296 libGLESv2.so.2
 bin glguest e7150680e739f2c8513e91d75dd9f12081659f223c6dbcc825e1fbbec4c27dce libEGL.so.1
-group glhost x86_64 4630aaf99a2395dadc0e63bb2c4c1ad040006c87efbd52807a3bc473903dce26
+group glhost x86_64 073168ba038361903e61d5101c5344c57cc5278c514c894da19a782289adfdc6
 src glhost buildbridge.sh
 src glhost padglhost.c
 src glhost padgl.h
 src glhost padvid.h
 src glhost padvidhd.h
 src glhost padsw.h
+src glhost padhist.h
 src glhost i420.h
 src glhost padicon.h
-bin glhost 5b64b9cd5d4ca7f2694ae374a3a69908fbd7d6a9de4b21a3f35d5769e0473aee padglhost
+bin glhost effe7e4f72e785535c2cc7c1f4addfa9e4982cd963898b138ad30e7973835569 padglhost
 group rewind x86_64 843a4a533d1741b55dc7037e3a386e1a26a9475cf37a20de06889ba7a3fa9be5
 src rewind buildbridge.sh
 src rewind padrewind.c

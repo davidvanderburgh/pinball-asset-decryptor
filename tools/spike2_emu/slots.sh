@@ -12,6 +12,7 @@
 # Machine-readable output, one record per line, pipe-separated:
 #   root|<rootfs saves dir>
 #   slot|<name>|<bytes>|<game>|<label>|<mtime epoch>
+#   pic|<name>|<jpg|png>|<base64>   the slot above's picture, when it has one
 #   total|<bytes>
 #   free|<bytes free on that filesystem>
 # The label is last-but-one and may contain anything except | and newline
@@ -32,7 +33,8 @@ CMD=${1:-list}
 # THIS rig slot's guest (PAD_SLOT, padslot.sh) - another session's run in
 # another slot has its own saves, and listing or deleting those from here
 # would be reaching into someone else's rig.
-. "$(dirname "$0")/padslot.sh"
+RIG=$(cd "$(dirname "$0")" && pwd)
+. "$RIG/padslot.sh"
 find_root() {
     local pid r d
     pid=$(pad_pids -x game | head -1)
@@ -133,6 +135,7 @@ list)
         printf 'slot|%s|%s|%s|%s|%s\n' \
             "$s" "$bytes" "$(meta "$s" game)" \
             "$(meta "$s" label | tr '|' ' ')" "$mt"
+        bash "$RIG/savepic.sh" record "$SAVES/$s" "$s"
     done
     echo "total|$total"
     echo "free|$(df -B1 --output=avail "$SAVES" 2>/dev/null | tail -1 | tr -d ' ')"

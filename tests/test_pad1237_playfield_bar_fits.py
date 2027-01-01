@@ -52,8 +52,8 @@ def test_save_states_and_messages_left_the_bar():
     assert "stateCluster" not in js
     assert "status.append(states" not in js
     panel = _fn(js, "function statesPanel()")
-    assert '"SAVE STATES"' in panel and 'saveDialog(sel.selectedIndex)' in panel
-    assert 'api("load", sel.selectedIndex)' in panel and "s.msg" in panel
+    assert '"SAVE STATES"' in panel and 'saveDialog(pick)' in panel
+    assert 'api("load", pick)' in panel and "s.msg" in panel
     # folded until opened (David), then as it was left
     assert 'localStorage.getItem("pf-acc-states") === "1"' in panel
     assert "let open = false;" in panel
@@ -82,6 +82,7 @@ def test_save_state_messages_ride_the_slots_event_not_the_status_line():
     ctl._state_busy = False
     assert ctl.slot_msg() == ["", None]
     ctl.slot_say("saving state...", None)
+    ctl.slot_pics = {}
     assert ctl.slots_payload(busy=True)["msg"] == ["saving state...", None]
     assert ctl.slots_payload(busy=True)["busy"] is True
     ctl.slot_say("slot 2 is empty - nothing to load", 5.0)

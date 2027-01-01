@@ -395,6 +395,172 @@ function startMain() {
     return box;
   }
   let view = null;           // the drawn view's live parts
+  const picUrl = (key) => "/blob/" + key + "?t=" + encodeURIComponent(TOKEN);
+  // PAD-2723: everything that moves over the page is a picture nobody can press
+  const fx = el("div", "pf-fx");
+  document.body.append(fx);
+  // where a picture of the game's screen sits over the playfield view
+  function overView(ratio) {
+    const at = document.querySelector(".pf-stagewrap") || document.querySelector(".pf-main") || app;
+    const b = at.getBoundingClientRect();
+    const w = Math.min(b.width * .86, b.height * .7 * ratio, 640), h = w / ratio;
+    return { left: b.left + (b.width - w) / 2, top: b.top + (b.height - h) / 2, width: w, height: h };
+  }
+  const place = (e, r) => {
+    for (const k of ["left", "top", "width", "height"]) e.style[k] = r[k] + "px";
+  };
+  const from = (a, b) => "translate(" + (a.left - b.left) + "px," + (a.top - b.top) + "px) scale("
+    + (a.width / b.width) + "," + (a.height / b.height) + ")";
+  // a loaded picture, or null when it is gone
+  const loadPic = (key) => new Promise((ok) => {
+    const i = new Image();
+    i.onload = () => ok(i);
+    i.onerror = () => ok(null);
+    i.src = picUrl(key);
+  });
+  const EASE = "cubic-bezier(.3,.7,.2,1)";
+
+  // ---- the shelf's moves: a save drops its picture in, a load lifts it off ---
+  const shelf = (() => {
+    let mine = {};             // {slot: key} pictures this page put there before the list says so
+    let saving = null, lifted = null, held = null;
+    const redraw = () => { if (view && view.shelf) view.shelf.paint(); };
+    async function drop(slot, key) {
+      const img = await loadPic(key);
+      if (!img || saving !== slot) return;
+      const land = () => { if (saving === slot) { mine[slot] = key; redraw(); } };
+      const to = !still() && view && view.shelf && view.shelf.spot(slot);
+      if (!to) { land(); return; }
+      const r = overView(img.naturalWidth / img.naturalHeight);
+      img.className = "pic";
+      place(img, r);
+      fx.append(img);
+      const a = img.animate([
+        { transform: "scale(.96)", opacity: 0, offset: 0 },
+        { transform: "none", opacity: 1, offset: .2, easing: EASE },
+        { transform: from(to, r), opacity: 1, offset: 1 },
+      ], { duration: 480 });
+      a.onfinish = a.oncancel = () => { img.remove(); land(); };
+    }
+    async function lift(slot, key) {
+      const img = await loadPic(key);
+      if (!img || lifted !== slot) return;
+      const at = view && view.shelf && view.shelf.spot(slot);
+      if (still() || !at) return;
+      const r = overView(img.naturalWidth / img.naturalHeight);
+      const dim = el("div", "dim");
+      const host = document.querySelector(".pf-stagewrap") || app;
+      place(dim, host.getBoundingClientRect());
+      img.className = "pic";
+      place(img, r);
+      fx.append(dim, img);
+      dim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350 });
+      img.animate([{ transform: from(at, r) }, { transform: "none" }], { duration: 350, easing: EASE });
+      held = { img, dim, r, slot };
+    }
+    function letGo(ok) {
+      const h = held;
+      held = null;
+      if (!h) return;
+      const at = !ok && view && view.shelf && view.shelf.spot(h.slot);
+      h.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });
+      const a = at
+        ? h.img.animate([{ transform: "none" }, { transform: from(at, h.r) }], { duration: 300, easing: EASE, fill: "forwards" })
+        : h.img.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });
+      a.onfinish = a.oncancel = () => { h.img.remove(); h.dim.remove(); };
+    }
+    return {
+      pic: (slot) => mine[slot] || ((S && S.slot_pics) || {})[slot],
+      saving: () => saving, lifted: () => lifted,
+      settle() { if (saving == null) { mine = {}; } },
+      moved(m) {
+        if (m.do === "save") {
+          if (m.at === "start") saving = m.slot;
+          if (m.at === "shot") { drop(m.slot, m.pic); return; }
+          if (m.at === "end") { saving = null; if (!m.ok) delete mine[m.slot]; }
+        } else if (m.at === "start") {
+          letGo(true);
+          lifted = m.slot;
+          if (m.pic) lift(m.slot, m.pic);
+        } else {
+          lifted = null;
+          letGo(m.ok);
+        }
+        redraw();
+      },
+    };
+  })();
+
+  // ---- Rewind: the kept pictures, newest first, while the game goes back -----
+  const tape = (() => {
+    const RUN = 900, HOLD = 1500, FADE = 200;
+    let now = null;            // the one playing
+    let early = null;          // a landing that came before its pictures did
+    const near = (ages, ms) => ages.reduce((b, a, i) => (Math.abs(a - ms) < Math.abs(ages[b] - ms) ? i : b), 0);
+    // two arrows pointing back, in dots
+    function arrows() {
+      const c = el("canvas", "mark");
+      c.width = 60; c.height = 44;
+      const g = c.getContext("2d");
+      g.fillStyle = "#ff9a2e";
+      for (let t = 0; t < 2; t++) {
+        for (let y = 0; y < 7; y++) {
+          for (let x = 3 - Math.min(y, 6 - y); x < 4; x++) {
+            g.beginPath(); g.arc(5 + (t * 5 + x) * 6, 4 + y * 6, 2.4, 0, 7); g.fill();
+          }
+        }
+      }
+      return c;
+    }
+    function end(p) {
+      if (p.over) return;
+      p.over = true;
+      if (now === p) now = null;
+      const a = p.box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, fill: "forwards" });
+      a.onfinish = a.oncancel = () => p.box.remove();
+    }
+    return {
+      async play(d) {
+        if (still()) return;
+        const strip = await loadPic(d.key);
+        if (!strip) return;
+        if (now) { now.over = true; now.box.remove(); now = null; }
+        const first = early && performance.now() - early.t < 1500 ? early : null;
+        early = null;
+        if (first && first.ms === null) return;   // the game had nothing to go back to
+        const box = el("div", "tape"), c = el("canvas", "scr"), far = el("span", "far");
+        c.width = d.w; c.height = d.h;
+        const g = c.getContext("2d");
+        box.append(c, arrows(), far);
+        place(box, overView(d.w / d.h));
+        fx.append(box);
+        const p = now = { box, over: false, stop: near(d.ages, d.back_ms), home: !!d.landed };
+        if (first) { p.stop = near(d.ages, first.ms); p.home = true; }
+        p.land = (ms) => { if (ms === null) { end(p); return; } p.stop = near(d.ages, ms); p.home = true; };
+        const t0 = performance.now();
+        let shown = -1, there = 0;
+        const step = (t) => {
+          if (p.over) return;
+          const i = Math.min(p.stop, Math.floor(Math.max(0, t - t0) / RUN * (p.stop + 1)));
+          if (i !== shown) {
+            shown = i;
+            g.drawImage(strip, 0, i * d.h, d.w, d.h, 0, 0, d.w, d.h);
+            far.textContent = "-" + Math.round(d.ages[i] / 1000) + " s";
+          }
+          if (t - t0 >= RUN) {
+            there = there || t;
+            if ((p.home && t - there > 120) || t - there > HOLD) { end(p); return; }
+          }
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      },
+      landed(ms) {
+        if (now) now.land(ms);
+        else early = { ms, t: performance.now() };
+      },
+    };
+  })();
   // PAD-424: the artwork jiggles while the shaker runs, unless that is unticked
   let shakeArt = true;
   try { shakeArt = localStorage.getItem("pf-shake-art") !== "0"; } catch (e) { /* no storage */ }
@@ -408,7 +574,14 @@ function startMain() {
   }
   on("layout", () => load());
   on("frame", (f) => view && view.frame(f));
-  on("slots", (s) => { if (S) { S.slots = s.values; S.state_busy = s.busy; } if (view) view.slots(s); });
+  on("slots", (s) => {
+    if (S) { S.slots = s.values; S.state_busy = s.busy; S.slot_pics = s.pics || {}; }
+    if (!s.busy) shelf.settle();
+    if (view) view.slots(s);
+  });
+  on("state", (m) => shelf.moved(m));
+  on("rewind", (r) => tape.play(r));
+  on("landed", (r) => tape.landed(r.back_ms));
   on("run", (r) => { if (S) S.run = r; if (view) view.run(r); });
   on("clips", (c) => { if (S) S.clips = c; if (view) view.clips(c); });
   on("play", (p) => { if (S) S.play = p; if (view && view.play) view.play(p); });
@@ -522,6 +695,7 @@ function startMain() {
         if (panel && f.panel) panel.update(f.panel);
       },
       slots(s) { if (states) states.update(s); },
+      shelf: states,
       run(r) { run.update(r); },
       clips(c) { if (clips) clips.update(c); },
       play(p) { if (play) play.update(p); },
@@ -804,17 +978,49 @@ function startMain() {
     });
     acc.title = "Snapshot the running game, mid-ball, into a slot and come back to it later";
     const body = el("div", "body");
-    const sel = el("select", "sel");
-    sel.addEventListener("change", () => sel.blur());
-    const fill = (vals) => {
-      const keep = sel.selectedIndex;
-      sel.textContent = "";
-      vals.forEach((t, i) => { const o = el("option", null, t); o.value = String(i); sel.append(o); });
-      sel.selectedIndex = keep >= 0 ? keep : 0;
+    // PAD-2723: ten places on a shelf, each with the game's screen as it was
+    let pick = 0;
+    const grid = el("div", "pf-shelf");
+    const tiles = [];
+    for (let i = 0; i < (S.slots || []).length; i++) {
+      const t = el("button", "pf-slot"), scr = el("span", "scr"), cap = el("span", "cap");
+      t.type = "button";
+      t.append(scr, cap);
+      // never keep the keyboard: the arrow keys are the flippers
+      t.addEventListener("mousedown", (ev) => ev.preventDefault());
+      t.addEventListener("click", () => { t.blur(); pick = i; paint(); });
+      tipWhenCut(t, cap);
+      grid.append(t);
+      tiles.push({ t, scr, cap, key: null, img: null });
+    }
+    const paint = () => {
+      tiles.forEach((o, i) => {
+        const slot = "slot" + (i + 1), words = (S.slots[i] || "").replace(/^\d+ · /, "");
+        const key = shelf.pic(slot) || null, empty = words === "(empty)" && !key;
+        if (key !== o.key) {
+          o.key = key;
+          if (o.img) o.img.remove();
+          o.img = key ? el("img") : null;
+          if (key) { o.img.alt = ""; o.img.draggable = false; o.img.src = picUrl(key); o.scr.append(o.img); }
+        }
+        o.scr.dataset.n = String(i + 1);
+        o.cap.textContent = (i + 1) + " · " + (words === "(empty)" ? "empty" : words);
+        o.t.classList.toggle("on", i === pick);
+        o.t.classList.toggle("empty", empty);
+        o.t.classList.toggle("saving", shelf.saving() === slot);
+        o.t.classList.toggle("lifted", shelf.lifted() === slot);
+        o.t.setAttribute("aria-pressed", String(i === pick));
+      });
     };
-    fill(S.slots || []);
-    const save = btn("Save state", () => { save.blur(); saveDialog(sel.selectedIndex); }, "sm");
-    const loadB = btn("Load state", () => { loadB.blur(); api("load", sel.selectedIndex); }, "sm");
+    // where a slot's picture is on the page: its place, or the section's header while that is folded
+    const spot = (slot) => {
+      const o = tiles[Number(slot.slice(4)) - 1];
+      const r = (acc.open && o ? o.scr : sum).getBoundingClientRect();
+      const h = Math.min(r.height, 60), w = Math.min(r.width, h * 16 / 9);
+      return r.width ? { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h } : null;
+    };
+    const save = btn("Save state", () => { save.blur(); saveDialog(pick); }, "sm");
+    const loadB = btn("Load state", () => { loadB.blur(); api("load", pick); }, "sm");
     const bs = el("div", "kp-btns");
     bs.append(save, loadB);
     const line = el("div", "pf-msg");
@@ -828,9 +1034,11 @@ function startMain() {
     const setBusy = (b) => { save.disabled = loadB.disabled = !!b; };
     setBusy(S.state_busy);
     say(S.slot_msg);
-    body.append(sel, bs, line);
+    paint();
+    grid.append(bs);           // beside the tenth
+    body.append(grid, line);
     acc.append(sum, body);
-    return { el: acc, update(s) { fill(s.values || []); setBusy(s.busy); say(s.msg); } };
+    return { el: acc, paint, spot, update(s) { paint(); setBusy(s.busy); say(s.msg); } };
   }
   function saveDialog(idx) {
     const scrim = el("div", "pf-scrim");

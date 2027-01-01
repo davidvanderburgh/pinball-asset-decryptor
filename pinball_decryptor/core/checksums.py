@@ -32,7 +32,7 @@ VOICE_PRINTS = ".voiceprints.npz"       # what it heard, so another run is quick
 TRACKING_SIDECARS = frozenset({"callouts.csv", "music_titles.csv",
                                # core.audio_profile (PAD-2486)
                                "audio_profile.csv",
-                               ".hashcache.json", ".probecache.json",
+                               ".hashcache.json", ".probecache.json", ".zipcrc.json",
                                ".picsearch.npz", ".soundsearch.npz",
                                ".film_draft.json",      # core.film_draft (PAD-2468)
                                # core.asset_marks (PAD-2288)
@@ -188,7 +188,7 @@ def pad_entries_at_root(source_dir, extra=()):
 # walk no Start ever found its set current, and a Godzilla project with every
 # picture color-corrected rebuilt 1,243 files on each one.
 FINGERPRINT_SKIP_DIRS = frozenset({"logs", "build", ".write_cache", TIME_MACHINE_DIR})
-FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json",
+FINGERPRINT_SKIP_FILES = frozenset({".hashcache.json", ".probecache.json", ".zipcrc.json",
                                     ".history.log",
                                     # core.extract_feed's: an Extract's own notes
                                     ".extracting.json", ".checksums.prev",

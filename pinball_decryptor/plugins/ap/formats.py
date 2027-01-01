@@ -1,11 +1,13 @@
 """File-format detection + ZIP helpers for American Pinball game files."""
 
 import os
+import time
 import zipfile
 
 from ...core.checksums import CHECKSUMS_FILE
 from ...core.extract_feed import NO_FEED
 from ...core.project_carrier import is_ours
+from ...core.zip_patch import ZipPlan
 from .crypto import looks_like_ap_pkg
 from .games import GAME_DB, PKG_FILENAME_PATTERNS
 
@@ -81,26 +83,13 @@ def extract_zip(zip_path, output_dir, progress_cb=None, feed=NO_FEED):
     return extracted
 
 
-def create_zip(source_dir, out_path, progress_cb=None, replace=None, extras=None):
-    """Create a deflate ZIP from *source_dir*, preserving relative paths.
-
-    Skips the ``.checksums.md5`` baseline so it doesn't end up inside the
-    rebuilt package, and everything else the app keeps in the project folder
-    (``core.checksums.pad_entries_at_root``: the build output, the log, the
-    ``.orig/`` stock snapshots and the caches; PAD-2124).  *replace*
-    (``{relative path: bytes}``, PAD-2140) puts those bytes in the package in
-    place of the folder's own file, so the default settings ride in without
-    the project folder being changed.
-    PAD-2157: *extras* (``[(arcname, bytes, mode)]``, remote access's files,
-    core/ssh_ap.py) are added, each in the place of the tree's file of that
-    name (and of a *replace* of it).
-    """
+def _tree_files(source_dir):
+    """``{relative path: full path}`` of what goes in the package from *source_dir*: all but the ``.checksums.md5``
+    baseline and everything else the app keeps in the project folder (``core.checksums.pad_entries_at_root``: the
+    build output, the log, the ``.orig/`` stock snapshots and the caches; PAD-2124)."""
     from ...core.checksums import pad_entries_at_root
     skip = pad_entries_at_root(source_dir)
-    extra = {name: (data, mode) for name, data, mode in (extras or ())}
-    replace = {k.replace("\\", "/"): v for k, v in (replace or {}).items()
-               if k.replace("\\", "/") not in extra}
-    files = []
+    files = {}
     for root, dirs, names in os.walk(source_dir):
         if os.path.normcase(os.path.abspath(root)) == \
                 os.path.normcase(os.path.abspath(source_dir)):
@@ -110,26 +99,40 @@ def create_zip(source_dir, out_path, progress_cb=None, replace=None, extras=None
             if name == CHECKSUMS_FILE:
                 continue
             full = os.path.join(root, name)
-            rel = os.path.relpath(full, source_dir).replace("\\", "/")
-            if rel not in extra:
-                files.append((full, rel))
-    files += [(None, rel) for rel in extra]
-    files.sort(key=lambda x: x[1])
+            files[os.path.relpath(full, source_dir).replace("\\", "/")] = full
+    return dict(sorted(files.items()))
 
-    total = len(files)
-    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for i, (full, rel) in enumerate(files):
-            if full is None:
-                data, mode = extra[rel]
-                info = zipfile.ZipInfo(rel, date_time=(2026, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = ((0o100000 | mode) & 0xFFFF) << 16
-                zf.writestr(info, data)
-            elif rel in replace:
-                info = zipfile.ZipInfo.from_file(full, rel)
-                info.compress_type = zipfile.ZIP_DEFLATED
-                zf.writestr(info, replace[rel])
-            else:
-                zf.write(full, rel)
-            if progress_cb and (i % 50 == 0 or i == total - 1):
-                progress_cb(i + 1, total, rel)
+
+def plan_tree(source_dir, src=None, same=(), replace=None, extras=None):
+    """The package *source_dir* makes, as a :class:`core.zip_patch.ZipPlan` ready to be written (PAD-2768).
+
+    *src* is the original package's open zip and *same* the names in it whose file in the folder is still that one
+    (``core.zip_patch.unchanged``): those are copied over compressed as they are.  A file gone from the folder is left
+    out; the maker's folder entries stay; a project PAD put in *src* does not go along.  *replace* (``{relative
+    path: bytes}``, PAD-2140) puts those bytes in the package in place of the folder's own file, so the default
+    settings ride in without the project folder being changed.  *extras* (``[(arcname, bytes, mode)]``, remote
+    access's files, PAD-2157, core/ssh_ap.py) are added, each in the place of the tree's file of that name (and of a
+    *replace* of it)."""
+    extra = {name: (data, mode) for name, data, mode in (extras or ())}
+    replace = {k.replace("\\", "/"): v for k, v in (replace or {}).items()}
+    files, same = _tree_files(source_dir), set(same)
+    plan = ZipPlan(src)
+    for name in plan.namelist():
+        if is_ours(name) or not (name.endswith("/") or name in files or name in extra):
+            plan.drop(name)
+    for rel, full in files.items():
+        if rel in extra:
+            continue
+        if rel in replace:
+            plan.put(rel, replace[rel], date=time.localtime(os.path.getmtime(full))[:6])
+        elif rel not in same or rel not in plan:
+            plan.put_file(rel, full)
+    for rel, (data, mode) in extra.items():
+        plan.put(rel, data, mode, date=(2026, 1, 1, 0, 0, 0))
+    return plan
+
+
+def create_zip(source_dir, out_path, progress_cb=None, replace=None, extras=None):
+    """The zip of *source_dir* alone, every file compressed (:func:`plan_tree` with no original)."""
+    with open(out_path, "wb") as out:
+        plan_tree(source_dir, replace=replace, extras=extras).write(out, progress_cb)

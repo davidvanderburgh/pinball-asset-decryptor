@@ -147,86 +147,80 @@ def find_launchers(names):
     return launcher, {launcher} | more
 
 
-def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled=lambda: False, stock=""):
-    """*src_zip* (a game-code ZIP, already decrypted) again as *dst_zip*, with the loader in its launcher(s) and
-    *files* (:func:`pad_files`) in pad/ beside the launcher.  -> {member: (its bytes, its mode)} of what changed."""
-    import zipfile
+def plan_modes(plan, files, port, log=print, stock=""):
+    """The loader into the launcher(s) of *plan* (core/zip_patch.ZipPlan of a game-code ZIP) and *files*
+    (:func:`pad_files`) into pad/ beside the launcher.  -> {member: (its bytes, its mode)} of what changed."""
     PL = procloader()
-    said = os.path.basename(stock or src_zip)
+    said = os.path.basename(stock) or "the update"
     put = {}
-    with zipfile.ZipFile(src_zip) as src, zipfile.ZipFile(dst_zip, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as dst:
-        names = src.namelist()
-        marker = port.get("marker") or ""
-        if marker and marker not in names:
-            raise Refused("%s has no %s: not %s's game code" % (said, marker, port.get("title", "this title")))
-        launcher, launchers = find_launchers(names)
-        if not launcher:
-            raise Refused("%s has no launcher PAD knows: not an American Pinball game-code package" % said)
-        top = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + PAD_DIR + "/"
-        infos = src.infolist()
-        # PAD-2492: a mode's video mode on a title whose screen is apiav's: apiav starts with the runtime preloaded, as
-        # plugins/ap/video_modes.py's own package does; one of those that is there already stays, in pad/vm
-        new = {top + rel for rel, _src, _mode in files}
-        # PAD-2497: themes there start apiav too, through avtheme.sh
-        native = bool({top + "padvm_pbio.so", top + "avtheme.sh"} & new)
-        stale = _ap_video().by_mode_members(src, top + "vm/")
-        names = {i.filename for i in infos}
-        if native and not names & {"apiav", "apiav.pad"}:
-            raise Refused("%s has no apiav (the game's screen program): video modes and themes need it" %
-                          os.path.basename(stock or src_zip))
-        for i, info in enumerate(infos):
-            if cancelled():
-                raise Refused("cancelled")
-            name = info.filename
-            if name in new or name in stale:
-                continue
-            if name.startswith(top) and not name.startswith(top + "vm/") and name != top + "padvm_pbio.so":
-                continue                        # an older modes build's pad/: replaced below
-            if native and name == "apiav":
-                if "apiav.pad" not in names:    # the real program, kept behind the starting script
-                    _renamed(src, dst, info, "apiav.pad")
-                continue
-            if name in launchers:
-                text = src.read(info).decode("utf-8")
-                rel = os.path.relpath(top[:-1], os.path.dirname(name) or ".").replace(os.sep, "/")
-                zi = zipfile.ZipInfo(name, info.date_time)
-                zi.external_attr, zi.compress_type = info.external_attr, zipfile.ZIP_DEFLATED
-                data = PL.add_loader(text, rel).encode("utf-8")
-                dst.writestr(zi, data)
-                put[name] = (data, (info.external_attr >> 16) & 0o7777 or 0o644)
-                log("%s: the PAD loader at its top (it loads %s)" % (name, top[:-1]))
-                continue
-            ms()._raw_copy(src.fp, dst, info)
-            if progress and i % 200 == 0:
-                progress(i, len(infos))
-        now = time.localtime()[:6]
-        if native:
-            data = (_ap_video().APIAV_WRAPPER % {"pad": top[:-1]}).encode("ascii")
-            zi = zipfile.ZipInfo("apiav", now)
-            zi.external_attr, zi.compress_type = 0o100755 << 16, zipfile.ZIP_DEFLATED
-            dst.writestr(zi, data)
-            put["apiav"] = (data, 0o755)
-            log("apiav: starts the game's own (apiav.pad) with PAD's %s" % " and ".join(
-                [w for w, n in (("video mode runtime", "padvm_pbio.so"), ("themes", "avtheme.sh")) if top + n in new]))
-        for rel, srcf, mode in files:
-            if isinstance(srcf, bytes):
-                data = srcf
-            else:
-                with open(srcf, "rb") as f:
-                    data = f.read()
-            zi = zipfile.ZipInfo(top + rel, now)
-            zi.external_attr, zi.compress_type = (0o100000 | mode) << 16, zipfile.ZIP_DEFLATED
-            dst.writestr(zi, data)
-            put[top + rel] = (data, mode)
-        log("added %s: the runtime and %d mode file(s)" % (top[:-1], sum(1 for f in files if f[0].endswith(".mode"))))
+    names = set(plan.namelist())
+    marker = port.get("marker") or ""
+    if marker and marker not in names:
+        raise Refused("%s has no %s: not %s's game code" % (said, marker, port.get("title", "this title")))
+    launcher, launchers = find_launchers(names)
+    if not launcher:
+        raise Refused("%s has no launcher PAD knows: not an American Pinball game-code package" % said)
+    top = (os.path.dirname(launcher) + "/" if "/" in launcher else "") + PAD_DIR + "/"
+    # PAD-2492: a mode's video mode on a title whose screen is apiav's: apiav starts with the runtime preloaded, as
+    # plugins/ap/video_modes.py's own package does; one of those that is there already stays, in pad/vm
+    new = {top + rel for rel, _src, _mode in files}
+    # PAD-2497: themes there start apiav too, through avtheme.sh
+    native = bool({top + "padvm_pbio.so", top + "avtheme.sh"} & new)
+    if native and not names & {"apiav", "apiav.pad"}:
+        raise Refused("%s has no apiav (the game's screen program): video modes and themes need it" % said)
+    # an older modes build's pad/ goes; what a video mode of its own put there stays
+    for name in names:
+        if name.startswith(top) and not name.startswith(top + "vm/") and name != top + "padvm_pbio.so":
+            plan.drop(name)
+    for name in _ap_video().by_mode_members(plan, top + "vm/"):
+        plan.drop(name)
+    for name in sorted(launchers):
+        rel = os.path.relpath(top[:-1], os.path.dirname(name) or ".").replace(os.sep, "/")
+        data = PL.add_loader(plan.read(name).decode("utf-8"), rel).encode("utf-8")
+        plan.put(name, data)
+        put[name] = (data, plan.mode(name) or 0o644)
+        log("%s: the PAD loader at its top (it loads %s)" % (name, top[:-1]))
+    if native:
+        if "apiav.pad" not in names:            # the real program, kept behind the starting script
+            plan.rename("apiav", "apiav.pad", 0o755)
+        data = (_ap_video().APIAV_WRAPPER % {"pad": top[:-1]}).encode("ascii")
+        plan.put("apiav", data, 0o755)
+        put["apiav"] = (data, 0o755)
+        log("apiav: starts the game's own (apiav.pad) with PAD's %s" % " and ".join(
+            [w for w, n in (("video mode runtime", "padvm_pbio.so"), ("themes", "avtheme.sh")) if top + n in new]))
+    for rel, srcf, mode in files:
+        if isinstance(srcf, bytes):
+            data = srcf
+        else:
+            with open(srcf, "rb") as f:
+                data = f.read()
+        plan.put(top + rel, data, mode)
+        put[top + rel] = (data, mode)
+    log("added %s: the runtime and %d mode file(s)" % (top[:-1], sum(1 for f in files if f[0].endswith(".mode"))))
     return put
 
 
-def _renamed(src, dst, info, name):
-    zi = zipfile.ZipInfo(name, info.date_time)
-    zi.external_attr, zi.compress_type = 0o100755 << 16, zipfile.ZIP_DEFLATED
-    with src.open(info) as s, dst.open(zi, "w", force_zip64=True) as d:
-        shutil.copyfileobj(s, d, 1 << 20)
+def _zip_patch():
+    if REPO not in sys.path:
+        sys.path.insert(0, REPO)
+    from pinball_decryptor.core import zip_patch
+    return zip_patch
+
+
+def add_modes(src_zip, dst_zip, files, port, log=print, progress=None, cancelled=lambda: False, stock=""):
+    """*src_zip* (a game-code ZIP, already decrypted) again as *dst_zip*, with the modes in it (:func:`plan_modes`).
+    -> {member: (its bytes, its mode)} of what changed."""
+    import zipfile
+    ZP = _zip_patch()
+    with zipfile.ZipFile(src_zip) as src:
+        plan = ZP.ZipPlan(src)
+        put = plan_modes(plan, files, port, log, stock or src_zip)
+        try:
+            with open(dst_zip, "wb") as dst:
+                plan.write(dst, (lambda d, t, _n: progress(d, t)) if progress else None, cancelled)
+        except ZP.Cancelled:
+            raise Refused("cancelled") from None
+    return put
 
 
 def _ap_video():
@@ -242,33 +236,19 @@ def build_ap(stock, mode_dir, out, port, log=print, progress=None, cancelled=lam
     files = pad_files(mode_dir, port)
     if os.path.abspath(stock) == os.path.abspath(out):
         raise Refused("the new update must not replace the stock one")
-    crypto = _ap_crypto()
-    tmp_in, tmp_zip, tmp_out = out + ".stock.partial", out + ".zip.partial", out + ".partial"
+    import zipfile
+    crypto, ZP = _ap_crypto(), _zip_patch()
     t0 = time.time()
-    total = os.path.getsize(stock)
+    log("adding the modes to %s..." % os.path.basename(stock))
     try:
-        log("decrypting %s..." % os.path.basename(stock))
-        crypto.decrypt_aes_pkg(stock, tmp_in, progress_cb=(lambda d, t: progress(d // 3, total)) if progress else None)
-        if cancelled():
-            raise Refused("cancelled")
-        add_modes(tmp_in, tmp_zip, files, port, log,
-                  (lambda i, n: progress(total // 3 + (total // 3) * i // max(1, n), total)) if progress else None,
-                  cancelled, stock)
-        os.remove(tmp_in)
-        if cancelled():
-            raise Refused("cancelled")
-        log("encrypting it with American Pinball's key...")
-        crypto.encrypt_aes_pkg(tmp_zip, tmp_out,
-                               progress_cb=(lambda d, t: progress(2 * total // 3 + d // 3, total)) if progress else None)
-        os.replace(tmp_out, out)
-    finally:
-        for p in (tmp_in, tmp_zip, tmp_out):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
-    if progress:
-        progress(total, total)
+        # one pass (PAD-2768): decrypted as it is read, encrypted as it is written
+        with crypto.AesPkgWriter(out) as dst, crypto.AesPkgReader(stock) as plain, zipfile.ZipFile(plain) as src:
+            plan = ZP.ZipPlan(src)
+            plan_modes(plan, files, port, log, stock)
+            plan.write(dst, (lambda d, t, _n: progress(d, t)) if progress else None, cancelled,
+                       spool_dir=os.path.dirname(os.path.abspath(out)))
+    except ZP.Cancelled:
+        raise Refused("cancelled") from None
     log("built %s (%.2f GB) in %.0f s" % (out, os.path.getsize(out) / 1e9, time.time() - t0))
     return out
 

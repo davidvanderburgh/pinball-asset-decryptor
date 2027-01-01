@@ -1,5 +1,5 @@
 # The files here were built by build_prebuilt.sh from these sources. ../spike2_emu/prebuilt.sh says how a rig uses them.
-group guest guest 1454c89bb9c3d7dda5bac7c78f837c6da69e5890844a2c39463ee334887fbc16
+group guest guest e97fb2cae14edece49396a5d702fde61f9a33c574c2ae0bb7fe8ed6516df848e
 src guest s3build.sh
 src guest s3gl.c
 src guest s3egl.c
@@ -21,17 +21,18 @@ bin guest 42ba7f1e31816380fed1fc10dd48b109e5db5ee7947c134e7e5b9eb2b54be340 s3dev
 bin guest b38c9ca702445e3c5bd058a18330ae5c48cc9b9454e8c439a28e9226d362a235 s3speed.so
 bin guest 4df9512e960d98241bc676f0700a9573e40a4728b400f4bec9c07db304c9338b s3vid.so
 bin guest 8b64e3bcf3e0978a3103af838f1fad1b12113af5b8cc3f8efd0aec72b751a7a4 pad_nosync.so
-group glhost x86_64 6471ea96d77ed0f1c688486483b9ba8f44bc7d2d309989cc9e87a9c558425cff
+group glhost x86_64 481a6e3d46070afa047680d4c4a0e3c2b27628529748227665259af5c5c36216
 src glhost s3build.sh
 src glhost ../spike2_emu/padglhost.c
 src glhost ../spike2_emu/padgl.h
 src glhost ../spike2_emu/padvid.h
 src glhost ../spike2_emu/padvidhd.h
 src glhost ../spike2_emu/padsw.h
+src glhost ../spike2_emu/padhist.h
 src glhost ../spike2_emu/i420.h
 src glhost ../spike2_emu/padicon.h
-bin glhost 1ec20a91bfd3a5c391495e5d98d64d66d7c0cd18b6f7696b69ad8993a700af52 padglhost
-group spid x86_64 cb5fb0fe87fd25d2d94d7d56c719df4939620f7f6ab04028b5fdff94c0717787
+bin glhost 05b1c51b707caa50c348a9ff9efda13a4d208bd3d6c6a1a4a472aa072ba337ef padglhost
+group spid x86_64 2ee7674517f396a731a1edc6a850b7b0ab9f72c5861474c15ecf60cd59d3b4d9
 src spid s3build.sh
 src spid s3spid.c
 bin spid 9058f364f45c303fd839448bdcd7c4f66902068f7d002f77eb4a8e8e83efd831 s3spid

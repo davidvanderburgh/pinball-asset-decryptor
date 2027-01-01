@@ -123,6 +123,7 @@ enumeration. The strip boards drive the TOPPER and the cabinet, and neither is
 on this picture. 113 channels (53 on node 8, 60 on node 9) join into 81
 fixtures: 13 RGB, 6 red+green (the BUILDING FIRE pairs), 62 single. All covered.
 """
+import base64
 import collections
 import io
 import json
@@ -134,6 +135,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ballmodel
@@ -1908,12 +1910,128 @@ def state_slots():
                            creationflags=_CREATE_NO_WINDOW)
     except Exception:                                       # noqa: BLE001
         return {}
-    out = {}
+    out = Slots()
     for ln in (r.stdout or b"").decode("utf8", "replace").splitlines():
         p = ln.split("|")
         if len(p) >= 6 and p[0] == "slot" and p[3] == GAME:
             out[p[1].rsplit("/", 1)[-1]] = p[4]
+        elif len(p) >= 4 and p[0] == "pic" and p[1].rsplit("/", 1)[0] == GAME:
+            # PAD-2723: the slot's small picture of the screen, on its own line
+            try:
+                out.pics[p[1].rsplit("/", 1)[-1]] = (
+                    base64.b64decode(p[3], validate=True),
+                    "image/png" if p[2] == "png" else "image/jpeg")
+            except ValueError:
+                pass
     return out
+
+
+class Slots(dict):
+    """{slot: label}, and in `pics` {slot: (bytes, mime)} for the slots that
+    kept a picture (PAD-2723). An older save has none."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.pics = {}
+
+
+# ---- the last minute as pictures (PAD-2723) ---------------------------------
+#: padhist.h's header: magic, version, w, h, cap, head, cut_from, cut_to, cut_n
+HIST_MAGIC = 0x54534850
+HIST_HEAD = struct.Struct("<9I")
+HIST_STAMPS = 64
+#: the most pictures one playback shows, and how far past the landing it reaches:
+#: the game lands on the snapshot before the time asked for, not on a set second
+HIST_MAX = 20
+HIST_PAST_MS = 2500
+
+
+def hist_head(f):
+    """padhist's header by name off an open file, or None when it is not one."""
+    f.seek(0)
+    b = f.read(HIST_HEAD.size)
+    if len(b) < HIST_HEAD.size:
+        return None
+    h = dict(zip(("magic", "version", "w", "h", "cap", "head", "cut_from",
+                  "cut_to", "cut_n"), HIST_HEAD.unpack(b)))
+    ok = (h["magic"] == HIST_MAGIC and h["version"] == 1
+          and 0 < h["w"] <= 640 and 0 < h["h"] <= 640 and 0 < h["cap"] <= 4096)
+    return h if ok else None
+
+
+def hist_cuts(path):
+    """How many rewinds have dropped pictures so far, or None with no history."""
+    try:
+        with open(path, "rb") as f:
+            h = hist_head(f)
+    except OSError:
+        return None
+    return h["cut_n"] if h else None
+
+
+def hist_pick(h, stamps, back_ms, cuts=None):
+    """Which kept pictures a rewind of `back_ms` plays, newest first, as
+    [(place in the file, age in ms)].
+
+    The renderer drops what a rewind took back the moment the game is back
+    (cut_from..cut_to). A look taken after that finds those pictures still in
+    place, and `cuts` - cut_n as it was before the press - tells the two apart."""
+    top = h["head"]
+    if cuts is not None and h["cut_n"] != cuts:
+        top = max(top, h["cut_from"])
+    cap = h["cap"]
+    low = max(0, top - (cap - 1))
+    if top <= low:
+        return []
+    newest = stamps[(top - 1) % cap]
+    got = []
+    for i in range(top - 1, low - 1, -1):
+        age = newest - stamps[i % cap]
+        if age < 0 or age > back_ms + HIST_PAST_MS:
+            break
+        got.append((i % cap, int(age)))
+    if len(got) > HIST_MAX:
+        step = (len(got) - 1) / (HIST_MAX - 1.0)
+        got = [got[int(round(k * step))] for k in range(HIST_MAX)]
+    return got
+
+
+def hist_strip(path, back_ms, cuts=None):
+    """A rewind's pictures as one tall PNG, newest at the top: {"png", "n",
+    "w", "h", "ages"}, or None with nothing to show. Reads only the pictures it
+    uses: the file is 12 MB and may be read across the WSL share."""
+    try:
+        with open(path, "rb") as f:
+            h = hist_head(f)
+            if h is None:
+                return None
+            f.seek(HIST_STAMPS)
+            raw = f.read(8 * h["cap"])
+            if len(raw) < 8 * h["cap"]:
+                return None
+            got = hist_pick(h, struct.unpack("<%dd" % h["cap"], raw), back_ms, cuts)
+            size = h["w"] * h["h"] * 3
+            pics = []
+            for at, _age in got:
+                f.seek(HIST_STAMPS + 8 * h["cap"] + at * size)
+                pics.append(f.read(size))
+    except (OSError, struct.error):
+        return None
+    if not pics or min(map(len, pics)) < size:
+        return None
+    row = h["w"] * 3
+    rows = b"".join(b"\0" + p[y:y + row] for p in pics
+                    for y in range(0, size, row))
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", h["w"], h["h"] * len(pics),
+                                        8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+    return {"png": png, "n": len(pics), "w": h["w"], "h": h["h"],
+            "ages": [age for _at, age in got]}
 
 
 #: What a fixture blends toward when there is no artwork behind it, and the
@@ -4659,6 +4777,28 @@ TABLES_EVERY_S = 2.0
 #: so writing it here moves the sound live, and the tab's own slider follows.
 AUDIO_CTL = os.environ.get("PAD_AUDIO_CTL") or None
 RUN_POLL_S = 0.3
+#: What one press of Rewind asks for (padrewind.c), and how long a press of the
+#: button waits to be seen landing before it is taken for one that did nothing
+#: (PAD-2723)
+REWIND_MS = 10000
+TAPE_LANDS_S = 4.0
+#: the game goes back to nothing younger than this (padrewind.c pick())
+REWIND_LEAST_MS = 1000
+
+
+def thumb_path():
+    """The small picture padglhost draws when savepic.sh asks for one."""
+    d = padpath.dump()
+    return os.path.join(d, "glthumb.png") if d else None
+
+
+def thumb_stamp():
+    """When that picture was made, or None without one."""
+    try:
+        st = os.stat(thumb_path())
+        return st.st_mtime_ns, st.st_size
+    except (OSError, TypeError):
+        return None
 
 
 def clip_watch():
@@ -4792,6 +4932,11 @@ class RunCtl:
         self.rewind = None         # PAD-2547: None = this run keeps no history
         self._rw = None            # the rewind's counters as last read
         self.said = None           # a line for the window's status, once
+        # PAD-2723: rewinds just seen: (how many, ms back, `cuts` before them)
+        self.went_back = None
+        self.cuts = None           # the history's cut_n as last read
+        self.refused = False       # a press the game had nothing to go back for
+        self.avail_ms = 0
         self.audio = load_audio_ctl(ctl_path) if ctl_path else None
         self._mtime = self._stat()
         self._next = 0.0
@@ -4825,6 +4970,17 @@ class RunCtl:
         d = None if raw is None else read_block()
         rw = None if d is None else padsw.rewind_state(d)
         self.said = rewind_words(self._rw, rw) or self.said
+        cuts = None
+        if rw and rw["on"]:
+            dump = padpath.dump()
+            cuts = dump and hist_cuts(os.path.join(dump, "padhist"))
+            if self._rw and rw["gen"] != self._rw["gen"]:
+                self.went_back = ((rw["gen"] - self._rw["gen"]) & 0xFFFFFFFF,
+                                  rw["back_ms"], self.cuts)
+        if rw and self._rw and rw["none"] != self._rw["none"]:
+            self.refused = True
+        self.cuts = cuts
+        self.avail_ms = rw["avail_ms"] if rw else 0
         self._rw = rw
         rewind = {"ready": rw["avail_ms"] > 0} if rw and rw["on"] else None
         if rewind != self.rewind:
@@ -4984,7 +5140,9 @@ class Playfield:
         self.holding = None
         self.ripping = None
         self.slot_labels = {}
+        self.slot_pics = {}         # {slot: (blob key, bytes)} (PAD-2723)
         self._state_busy = False
+        self._tapes = []            # when Rewind was pressed, until it lands
         self._state_msg = None
         self._slot_msg = None      # the SAVE STATES section's own line (PAD-1237)
         self._stop = threading.Event()
@@ -5209,13 +5367,28 @@ class Playfield:
     def slots_payload(self, busy=None):
         return {"values": self.slot_values(), "labels": self.slot_labels,
                 "busy": self._state_busy if busy is None else busy,
-                "msg": self.slot_msg()}
+                "pics": self.pic_keys(), "msg": self.slot_msg()}
+
+    def pic_keys(self):
+        return {s: k for s, (k, _data) in self.slot_pics.items()}
+
+    def _take_pics(self, pics):
+        """The slots' pictures from a list just read. One whose bytes are the
+        same keeps its key, so the page does not fetch it again."""
+        now = {}
+        for sid, (data, mime) in pics.items():
+            had = self.slot_pics.get(sid)
+            now[sid] = (had if had and had[1] == data
+                        and BLOBS.get(had[0]) is not None
+                        else (BLOBS.put(data, mime), data))
+        self.slot_pics = now
 
     def slots_refresh(self):
         def work():
             info = state_slots()
             with self.lock:
                 self.slot_labels = {s: info[s] for s in info}
+                self._take_pics(getattr(info, "pics", {}))
                 payload = self.slots_payload()
             self.publish("slots", payload)
         threading.Thread(target=work, daemon=True).start()
@@ -5230,15 +5403,64 @@ class Playfield:
         verb = "saving" if script.startswith("save") else "loading"
         self.slot_say("%s state..." % verb, None)
         self.publish("slots", self.slots_payload(busy=True))
+        # PAD-2723: the page moves the picture while the script works. What it
+        # is told is only that: the script was started first and waits for none
+        # of it, and a press that failed says so and the picture goes back.
+        act = {"do": "save" if verb == "saving" else "load", "slot": slot,
+               "pic": self.pic_keys().get(slot) if verb == "loading" else None}
+        self.publish("state", dict(act, at="start"))
+        if verb == "saving":
+            threading.Thread(target=self._shot_wait, args=(slot, thumb_stamp()),
+                             daemon=True).start()
 
         def work():
             r = state_run(script, slot, label)
             with self.lock:
                 self._state_busy = False
                 self.slot_say(state_reply(script, r))
+            self.publish("state", dict(
+                act, at="end", ok=r is not None and r.returncode == 0))
             self.slots_refresh()
         threading.Thread(target=work, daemon=True).start()
         return True
+
+    def _shot_wait(self, slot, was):
+        """The picture the renderer draws for a save (savepic.sh asks it), sent
+        to the page as soon as it is there; the save goes on meanwhile."""
+        end = time.monotonic() + 20.0
+        while time.monotonic() < end and self._state_busy:
+            now = thumb_stamp()
+            if now is not None and now != was:
+                key = _png_file(thumb_path())
+                if key:
+                    self.publish("state", {"do": "save", "slot": slot,
+                                           "at": "shot", "pic": key})
+                    return
+            time.sleep(0.05)
+
+    def send_tape(self, back_ms, cuts, landed=False):
+        """A rewind's pictures to the page. The press itself has gone to the
+        game already: nothing waits for this."""
+        def work():
+            d = padpath.dump()
+            got = d and hist_strip(os.path.join(d, "padhist"), back_ms, cuts)
+            if got:
+                key = BLOBS.put(got.pop("png"))
+                self.publish("rewind", dict(got, key=key, back_ms=back_ms,
+                                            landed=landed))
+        threading.Thread(target=work, daemon=True).start()
+
+    def rewound(self, times, back_ms, cuts):
+        """The game has gone back. A press of the button sent its pictures
+        already, so the page only hears where it landed; an F8 in the game
+        window is first known of here, and its pictures go now."""
+        now = time.monotonic()
+        self._tapes = [t for t in self._tapes if now - t < TAPE_LANDS_S]
+        if self._tapes:
+            del self._tapes[:times]
+            self.publish("landed", {"back_ms": back_ms})
+        else:
+            self.send_tape(back_ms, cuts, landed=True)
 
     # ---- the loop ------------------------------------------------------------
     def publish(self, etype, data=None):
@@ -5294,6 +5516,16 @@ class Playfield:
             self.publish("lcd", self.lcd.dyn())
         if self.run.poll(now):
             self.publish("run", self.run.dyn())
+        if self.run.went_back is not None:
+            # F8 in the game window, or the button's own press come true
+            back, self.run.went_back = self.run.went_back, None
+            self.rewound(*back)
+        if self.run.refused:
+            # it stays where it is: pictures already playing go at once
+            self.run.refused = False
+            if self._tapes:
+                self._tapes.pop(0)
+                self.publish("landed", {"back_ms": None})
         if self.sounds is not None:
             self.sounds.pause(self.run.paused)
         if self.run.said:
@@ -5444,6 +5676,7 @@ class Playfield:
                   "savestates": SAVESTATES, "slots": self.slot_values(),
                   "state_busy": self._state_busy,
                   "slot_msg": self.slot_msg(),
+                  "slot_pics": self.pic_keys(),
                   "run": self.run.dyn(),
                   "play": self.play_dyn(),
                   "clips": (self.clips.dyn() if self.clips is not None
@@ -5599,7 +5832,13 @@ class Playfield:
         """The status bar's Rewind - the same as F8 (PAD-2547)."""
         if self.keys is None:
             return False
-        return self.keys.pipe.rewind()
+        cuts = self.run.cuts
+        ok = self.keys.pipe.rewind()
+        avail = self.run.avail_ms
+        if ok and avail >= REWIND_LEAST_MS:
+            self._tapes.append(time.monotonic())
+            self.send_tape(min(avail, REWIND_MS), cuts)
+        return ok
 
     def api_restart(self):
         """The status bar's Restart game (PAD-735)."""

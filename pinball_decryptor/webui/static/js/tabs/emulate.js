@@ -10,6 +10,7 @@ import { MachineReplay } from "./emulate_mreplay.js";
 import { SeeInGame } from "./emulate_jjp_shared.js";
 import { BootCard } from "../core/bootsteps.js";
 import { GamepadCard } from "../core/gamepad_card.js";
+import { StateShelf } from "../core/stateshelf.js";
 
 export const css = true;
 
@@ -257,17 +258,9 @@ function CardSource({ s }) {
 }
 
 // -------------------------------------------------------- save states
-// A cell cut short shows the whole of it on hover, and every column but the
-// last can be dragged wider (the Tk Treeviews' headers could).  The widths a
-// drag leaves last for the session, like Tk's; they were never saved.
-const SLOT_COLS = [
-  { key: "slot", label: "Slot", width: "64px", cls: "mono", titleOf: (r) => r.iid },
-  { key: "name", label: "Name", width: "minmax(96px,1fr)", titleOf: (r) => r.name || undefined },
-  { key: "game", label: "Game", width: "minmax(70px,108px)", cls: "mono", titleOf: (r) => r.game || undefined },
-  { key: "size", label: "Size", width: "64px", num: true },
-  { key: "saved", label: "Saved", width: "96px", cls: "dim" },
-];
-const widthsKept = { slots: null, cache: null };
+// The card list's columns can be dragged wider; the widths a drag leaves last
+// for the session.
+const widthsKept = { cache: null };
 function useKeptWidths(key) {
   const [w, setW] = useState(widthsKept[key]);
   return [w, (next) => { widthsKept[key] = next; setW(next); }];
@@ -276,8 +269,11 @@ function useKeptWidths(key) {
 function SaveStates({ s }) {
   const rows = s.slots || [];
   const on = !!s.slots_enabled;
-  const [widths, setWidths] = useKeptWidths("slots");
-  const h = 32 + Math.max(3, Math.min(rows.length, 6)) * 34;
+  const [lift, setLift] = useState(null);
+  const launch = async () => {
+    const id = s.slot_sel;
+    if (await call("emulate.slot_launch") && id) setLift((l) => ({ id, n: (l ? l.n : 0) + 1 }));
+  };
   const head = html`<span class="h2">Save states</span><${InfoBadge} text=${s.states_tip} />
     <span class="sp"></span><span class="small muted">saved and loaded from the virtual playfield window</span>`;
   // "No save states" only once the slots were read: before that (and while
@@ -288,15 +284,14 @@ function SaveStates({ s }) {
   return html`<${Card} head=${head} cls="emu-states" bodyCls="emu-states-bd">
     <div class="emu-states-row">
       <div class="stack emu-states-tbl">
-        <${Table} columns=${SLOT_COLS} rows=${rows} rowKey=${(r) => r.iid} selected=${s.slot_sel}
-          style=${`height:${h}px`} resizable widths=${widths} onResize=${setWidths}
-          onSelect=${(r) => call("emulate.select_slot", r.iid)}
-          empty=${empty} />
+        <${StateShelf} rows=${rows} idOf=${(r) => r.iid} selected=${s.slot_sel} showGame=${!s.game}
+          onSelect=${(r) => call("emulate.select_slot", r.iid)} read=${!!s.slots_read} lift=${lift}
+          label="Save states" empty=${empty} />
         <span class="small muted emu-sum">${s.slots_sum}</span>
       </div>
       <div class="stack emu-states-btns">
         <${Button} kind="primary" size="sm" disabled=${!on} title=${s.launch_tip}
-          onClick=${() => call("emulate.slot_launch")}>Launch<//>
+          onClick=${launch}>Launch<//>
         <${Button} size="sm" disabled=${!on} onClick=${() => call("emulate.slots_refresh")}>Refresh<//>
         <${Button} size="sm" disabled=${!on} onClick=${() => call("emulate.slot_rename_begin")}>Rename…<//>
         <${Button} kind="ghost" size="sm" disabled=${!on} onClick=${() => call("emulate.slot_delete")}>Delete<//>

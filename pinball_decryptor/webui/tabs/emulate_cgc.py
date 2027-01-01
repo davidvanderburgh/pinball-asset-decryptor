@@ -173,7 +173,6 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                  setup_enabled=True,
                  tips={"states": STATES_TIP}, slots=[], save_states=self.SAVE_STATES,
                  slots_enabled=ok and self.SAVE_STATES and not self.core.in_box(),
-                 slots_game_width="130px",
                  slots_sum="" if not ok else NO_STATES_MAC if self.core.in_box()
                  else "The saves appear once the app's Linux answers.")
         self._start_polling()

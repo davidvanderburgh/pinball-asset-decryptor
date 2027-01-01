@@ -26,7 +26,7 @@ from .network_speaker import SpeakerPage
 from .network_room import RoomPage
 from .. import compat
 from ..phone_host import PhoneHost
-from ...core import card_extras, live_pages, machine_check, machine_health, machine_scores, machine_screen, pad_ssh_key, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
+from ...core import card_extras, live_pages, machine_check, machine_health, machine_scores, machine_screen, pad_ssh_key, phone_page, remote_buttons, ssh_card, trophies, twitch_votes, wifi_card
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
@@ -45,8 +45,12 @@ CGC_INTRO = "For a machine connected to your home network, by a cable from its c
 #: PAD-2575: a Stern Spike 1 machine's kernel has no networking
 SPIKE1_INTRO = ("This machine has no networking. After each game it can send the scores through a USB serial adapter to "
                 "a server of yours.")
+WHITESTAR_INTRO = ("This machine has no networking. After each game it can send the scores through an unused pin of its "
+                   "driver board to a server of yours.")
 SAM_INTRO = ("This machine has no networking. After each game it can send the scores through the serial plug on its CPU "
              "board to a server of yours.")
+PED_INTRO = ("What the machine sends over your network while it is played. Join your Wi-Fi in the machine's own 2026 Remake "
+             "menu first, or plug in a network cable.")
 #: PAD-1587: a JJP machine's Send: the build's changed files go over, no USB stick
 #: PAD-2513: under the remote-buttons tick with no project open (these buttons go on with a build or a Send only)
 BUTTONS_HINT = 'No project is open. Open one to save this for the installs you build.'
@@ -105,13 +109,23 @@ def _maker(mfr):
 
 
 def _spike1(mfr):
-    # parity: Spike 1's kernel has no networking, so the score feed over USB serial is all its tab has
+    # parity: Spike 1's kernel has no networking, so its tab has what the score feed over USB serial carries
     return bool(getattr(getattr(mfr, 'capabilities', None), 'spike1_modes', False))
 
 
 def _sam(mfr):
     # parity: a SAM machine has no networking, so the score feed over its serial plug is all its tab has (PAD-2756)
     return bool(getattr(getattr(mfr, 'capabilities', None), 'sam_feed', False))
+
+
+def _pedretti(mfr):
+    # parity: dispatch. Pedretti's game sends its scores by the machine's own network, with no remote access (PAD-2736)
+    return bool(getattr(getattr(mfr, 'capabilities', None), 'ped_feed', False))
+
+
+def _whitestar(mfr):
+    # parity: a Whitestar machine has no networking, so the score feed over its driver board is all its tab has (PAD-2756)
+    return bool(getattr(getattr(mfr, 'capabilities', None), 'whitestar_feed', False))
 
 
 def _game_name(game):
@@ -466,7 +480,7 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                 if not trophies.offered(self.mfr):
                     continue
                 row.update(on=bool((self.get('trophies') or {}).get('items')), note='')
-            elif not ssh_card.offered(self.mfr):
+            elif not (phone_page if key in ('phone', 'league') else twitch_votes if key == 'twitch' else ssh_card).offered(self.mfr):
                 continue
             elif key == 'remote':
                 # PAD-1531: Build for sharing leaves remote access off, whatever this project's own tick says
@@ -484,8 +498,6 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             elif key == 'league':
                 row.update(on=bool((self.get('league') or {}).get('on')), note='')
             elif key == 'twitch':                           # PAD-2555
-                if not twitch_votes.offered(self.mfr):
-                    continue
                 row.update(on=bool((self.get('twitch') or {}).get('on')), note='')
             out.append(row)
         return out
@@ -600,9 +612,13 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                  known=self._known(), maker=_maker(self.mfr), check_offered=machine_check.offered(_maker(self.mfr)),
                  health_offered=machine_health.offered(_maker(self.mfr)),
                  screen_small=machine_screen.small_live(self.mfr), pad_key=pad_ssh_key.public_line(),
-                 spike1=_spike1(self.mfr), sam=_sam(self.mfr), relay=_spike1(self.mfr) or _sam(self.mfr),
+                 spike1=_spike1(self.mfr), sam=_sam(self.mfr), whitestar=_whitestar(self.mfr),
+                 relay=_spike1(self.mfr) or _sam(self.mfr) or _whitestar(self.mfr),
+                 # no remote access: the scores only
+                 alone=_spike1(self.mfr) or _sam(self.mfr) or _whitestar(self.mfr) or _pedretti(self.mfr),
                  intro=CGC_INTRO if _maker(self.mfr) == 'cgc' else SPIKE1_INTRO if _spike1(self.mfr) else
-                 SAM_INTRO if _sam(self.mfr) else INTRO,
+                 SAM_INTRO if _sam(self.mfr) else WHITESTAR_INTRO if _whitestar(self.mfr) else
+                 PED_INTRO if _pedretti(self.mfr) else INTRO,
                  send_intro=SEND_INTROS.get(_maker(self.mfr), SEND_INTRO))
         self._publish_subs()
 
@@ -617,6 +633,10 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                       'set it up here.')
     MISSING_SAM = ('The score feed is saved with a project. Extract this game file on the Extract tab to make one, then '
                    'set it up here.')
+    MISSING_PED = ('The score feed is saved with a project. Extract this update on the Extract tab to make one, then '
+                   'set it up here.')
+    MISSING_WHITESTAR = ('The score feed is saved with a project. Extract this ROM zip on the Extract tab to make one, then '
+                         'set it up here.')
     MISSING_TITLE = 'Score feed and Online co-op cannot be put on cards from this project: %s'
     #: PAD-2185: a game build the app has no port for yet (sandro's Godzilla 1.17, new from Stern): the card is read
     #: here and a port worked out, as the Modes tab does, so the boxes show once it is done
@@ -641,6 +661,16 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             if not project or not os.path.isdir(project):
                 return self.MISSING_SAM
             return SMF.title_refusal(SMF.project_title(project))
+        if _pedretti(self.mfr):                             # PAD-2736
+            from ...plugins.pedretti import score_feed as PF
+            if not project or not os.path.isdir(project):
+                return self.MISSING_PED
+            return PF.title_refusal(PF.project_title(project))
+        if _whitestar(self.mfr):                            # PAD-2756
+            from ...plugins.stern import whitestar_score_feed as WSF
+            if not project or not os.path.isdir(project):
+                return self.MISSING_WHITESTAR
+            return WSF.title_refusal(WSF.project_title(project))
         if not wifi_card.offered(self.mfr):
             return ''
         if not project:
@@ -759,15 +789,15 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         return True
 
     # ---- PAD-2600: Duel, two machines of one game racing each other over the network ------------------------------
-    def _publish_duel(self):
-        """The Duel card: ``{on, name, max, row}``; None where the platform or the page has none."""
+    def _publish_duel(self, note=''):
+        """The Duel card: ``{on, name, max, code, relay, note}``; None where the platform or the page has none."""
         from ...plugins.stern import duel, service_menu
         project = self._project()
         if not (project and os.path.isdir(project) and duel.offered(self.mfr)):
             self.set(duel=None)
             return
-        self.set(duel=dict(on=duel.KEY in service_menu.load(project)['on'], name=duel.load_name(project),
-                           max=duel.NAME_MAX))
+        self.set(duel=dict(duel.load(project), on=duel.KEY in service_menu.load(project)['on'], max=duel.NAME_MAX,
+                           note=note))
 
     @rpc
     def duel_on(self, on):
@@ -778,22 +808,48 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         self.publish()
         return ok
 
-    @rpc
-    def duel_name(self, name):
-        """PAD-2600: what the other machine calls this one."""
+    def _duel_save(self, key, value, what, said):
         from ...core import history_log
         from ...plugins.stern import duel
         project = self._project()
         if not (project and os.path.isdir(project) and duel.offered(self.mfr)):
             return False
-        was = duel.save_name(project, name)
-        now = duel.load_name(project)
+        try:
+            was = duel.save(project, **{key: value})[key]
+        except ValueError as exc:
+            self._publish_duel(str(exc))
+            return False
+        now = duel.load(project)[key]
         if was != now:
-            hist = history_log.diff_scalar("duel: this machine's name", was, now)
+            hist = history_log.diff_scalar(what, was, now)
             history_log.record(project, [hist] if hist else [])
-            self.log('[duel] this machine is called %s - the card gets it at the next Write' % (now or 'by its title'))
+            self.log('[duel] %s - the card gets it at the next Write' % said(now))
         self.publish()
         return True
+
+    @rpc
+    def duel_name(self, name):
+        """PAD-2600: what the other machine calls this one."""
+        return self._duel_save('name', name, "duel: this machine's name",
+                               lambda now: 'this machine is called %s' % (now or 'by its title'))
+
+    @rpc
+    def duel_code(self, code):
+        """PAD-2717: the code this machine shares with one on another network, "" none."""
+        return self._duel_save('code', code, 'duel: the code', lambda now: 'the duel code is %s' % now if now
+                               else 'no duel code: this machine duels on its own network only')
+
+    @rpc
+    def duel_new_code(self):
+        """PAD-2717: a fresh code, in place of the one there is."""
+        from ...plugins.stern import duel
+        return self.duel_code(duel.new_code())
+
+    @rpc
+    def duel_relay(self, relay):
+        """PAD-2717: a relay of the owner's own in place of PAD's, "" PAD's."""
+        return self._duel_save('relay', relay, 'duel: the relay', lambda now: 'machines with the code meet on %s'
+                               % (now or "PAD's relay"))
 
     @rpc
     def online_on(self, on):

@@ -36,10 +36,10 @@ export function isBusy(now = performance.now()) {
   return [...document.querySelectorAll(OVERLAYS + ", .menu")].some((x) => !inPanel(x) && x.getClientRects().length);
 }
 
-// Tells the app when that changes (it holds the agent's own tab switches back), while an agent is at work.
-function useBusy(on) {
+// Tells the app when that changes (it holds the agent's own tab switches back). Always, not only once an agent is at work:
+// its first call may be the one that changes the tab, and by then it is too late to ask.
+function useBusy() {
   useEffect(() => {
-    if (!on) return undefined;
     let told = false, at = 0;
     const tell = () => {
       const busy = isBusy(), now = performance.now();
@@ -67,7 +67,7 @@ function useBusy(on) {
       held = false;
       if (told) call("agentpanel.busy", false);
     };
-  }, [on]);
+  }, []);
 }
 
 // ---------------------------------------------------------------- what waits on a tab's button
@@ -294,7 +294,7 @@ function flip(row, was, now) {
 export function AgentMotion() {
   const a = useNs("agentpanel"), shell = useNs("shell");
   const mark = a.mark || { seq: 0 };
-  useBusy(!!a.watching);
+  useBusy();
   useEvent("agent_deed", (m) => heardOf(m.deed), []);
   const last = useRef(null);
   useEffect(() => {

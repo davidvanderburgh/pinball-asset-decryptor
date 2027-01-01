@@ -144,10 +144,35 @@ class Keys:
         self.held = {}                 # code -> switch numbers held for it
         self.paused = False
         self.say = say
+        self.rewind = self.hands = None    # rewinds(): the last minute is kept, F8 goes back
+
+    def rewinds(self, path):
+        """This run's Rewind control file, for a window that calls look() once a frame."""
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rewind"))
+        import rwlink
+        self.hands, self.rewind = rwlink.Hands(), rwlink.Near(path, self._rewound)
+
+    def look(self):
+        if self.rewind:
+            self.rewind.look()
+
+    def _rewound(self, v):
+        for line in self.hands.again():
+            self.board.ask(line)
+        self.say("back %.1f s" % (v["back_ms"] / 1000.0))
+
+    def _ask(self, line):
+        if self.hands:
+            self.hands.sent(line)
+        self.board.ask(line)
 
     def key(self, code, down):
         if not code or code in self.skip:
             return False
+        if code == "F8" and self.rewind:
+            if down:
+                self.rewind.press()
+            return True
         for k in self.keymap:
             if code not in k.get("codes", ()):
                 continue
@@ -157,9 +182,9 @@ class Keys:
                     self.held[code] = []
                     if act == "pause":
                         self.paused = not self.paused
-                        self.board.ask("pause %d" % (1 if self.paused else 0))
+                        self._ask("pause %d" % (1 if self.paused else 0))
                     elif act in ("plunge", "drain", "reset"):
-                        self.board.ask(act)
+                        self._ask(act)
                     self.say("key %s -> %s" % (code, act))
                 elif not down:
                     self.held.pop(code, None)
@@ -170,11 +195,11 @@ class Keys:
                     return True
                 self.held[code] = ns
                 for n in ns:
-                    self.board.ask("sw %d 1" % n)
+                    self._ask("sw %d 1" % n)
                 self.say("key %s down -> sw %s" % (code, ns))
             else:
                 for n in self.held.pop(code, ns):
-                    self.board.ask("sw %d 0" % n)
+                    self._ask("sw %d 0" % n)
             return True
         return False
 

@@ -27,6 +27,7 @@ echo "pid=$P"
 echo "rss_kb=$(awk '/^VmRSS/ {print $2}' "/proc/$P/status" 2>/dev/null)"
 echo "uptime_s=$(ps -o etimes= -p "$P" 2>/dev/null | tr -d ' ')"
 echo "slot=$CGC_SLOT"
+rig_rewind_line "$CGC_RIG"
 A=0
 grep -q '^lamps ' "$CGC_RIG/state" 2>/dev/null && ! grep -q '^lamps 0000000000000000$' "$CGC_RIG/state" && A=1
 echo "attract=$A"

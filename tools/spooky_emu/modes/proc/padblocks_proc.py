@@ -28,7 +28,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
          "drop",                              # PAD-2691
          "saver", "saveoff", "saved", "saveon",       # PAD-2743
-         "dhit")                              # PAD-2789
+         "dhit",                              # PAD-2789
+         "dst")                               # PAD-2748
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -54,7 +55,7 @@ class Watched(object):
 
     HOLD_S = 2.0
 
-    def __init__(self, folder, m):
+    def __init__(self, folder, m, frozen=0):
         b = m["blocks"]
         self.n, key = b.watch
         self.nv, self.nt = len(b.var), len(b.t_end)
@@ -71,6 +72,7 @@ class Watched(object):
         self.hits, self.seq = [0] * self.n, 0
         self.put("<4I", 4, 1, self.n, self.nv, self.nt)
         self.say(m, 0, -1, 0.0)
+        self.put("<I", 56, frozen)
         self.put("<I", 0, 0x424c4b57)
 
     def put(self, fmt, at, *v):
@@ -346,6 +348,10 @@ def _cond(x):
         return (w,)
     if w == "pl":
         return ("pl", x.int())
+    if w == "dst":                            # PAD-2748: are drop targets up (0), partly down (1) or down (2):
+        # which, how many switches, then each: switch, made = down?
+        want, n = x.int(), x.int()
+        return (w, want, [(x.int(), x.int()) for _ in range(n)])
     raise BadProgram("not a condition: %r" % w)
 
 
@@ -776,9 +782,83 @@ class Player(object):
                     self.watched.append((m, Watched(folder, m)))
                 except (OSError, IOError, ValueError) as e:
                     host.log("%s: its blocks cannot be watched: %s" % (m["name"], e))
+        self.live_at, self.live_had, self.live_said = 0.0, {}, {}      # PAD-2746
+        self.live_look(True)
         if self.watched:
             global time
             self.clock = time = WatchClock(getattr(time, "real", time), self.watched[0][1])
+
+    # ------------------------------------------------------------ PAD-2746: a changed mode, while the game runs
+    # In a run Try it watches, blkwatch_core.py puts a mode's changed program in the watch files' folder as
+    # live_<key>.swap: a number on the first line, then the .blk's lines. It is taken when the mode is not running, and
+    # live_<key>.done says what became of it: "<number> ok", "<number> wait" (after its run) or "<number> no <why>".
+    def live_look(self, first=False):
+        """*first*: a game begins: what an earlier one took goes in again, before the switches are wired."""
+        real = getattr(time, "real", time).time()
+        if not self.watched or 0 <= real - self.live_at < 0.4:
+            return
+        self.live_at = real
+        for m, _w in list(self.watched):
+            key = m["blocks"].watch[1]
+            at = os.path.join(os.environ["PAD_BLK_DIR"], "live_" + key)
+            if not os.path.exists(at + ".swap"):
+                continue
+            try:
+                with open(at + ".swap", "rb") as f:
+                    n = f.readline().decode("ascii", "replace").strip()
+                    if not n or self.live_had.get(key) == n:
+                        continue
+                    text = f.read()
+                    text = text if isinstance(text, str) else text.decode("utf-8", "replace")
+                said = n + " wait"
+                if not m.get("running"):
+                    why = self.live_take(m, text, first)
+                    said = n + (" no " + why if why else " ok")
+                    self.live_had[key] = n
+                    self.host.log("%s: %s" % (m["name"], "its changed rules not taken: " + why if why else
+                                              "its changed rules are in"))
+                if self.live_said.get(key) != said:
+                    self.live_said[key] = said
+                    with open(at + ".done", "wb") as f:
+                        f.write((said + "\n").encode("utf-8"))
+            except (OSError, IOError) as e:
+                self.host.log("%s: its changed rules cannot be read: %s" % (m["name"], e))
+
+    def live_take(self, m, text, first=False):
+        """The mode's program for *text*'s -> "", or why it keeps the one it has. Its variables start again; saved
+        ones stay."""
+        try:
+            b = Program(text, m["name"])
+        except Exception as e:
+            return "its blocks cannot be read: %s" % e
+        old = m["blocks"]
+        if not b.watch or b.watch[1] != old.watch[1]:
+            return "it is another mode's"
+        if not first:
+            if b.skey and self.store is None:
+                return "it saves a variable between games now"
+            why = self.host.live_switches(m, b)
+            if why:
+                return why
+            self.saved(self.host.player_up())
+            self.game_shows_off(m)
+            self.fx_stop(m)
+            self.let_go(m)
+            for k in list(old.painted):
+                self.host.paint(old.name_of("blamp", k), None)
+        for i, (o, w) in enumerate(self.watched):
+            if o is m:
+                m["blocks"] = b
+                stood = w.word(14)
+                w.map.close()                   # its file is made again
+                new = Watched(os.environ["PAD_BLK_DIR"], m, stood)
+                self.watched[i] = (m, new)
+                if self.clock is not None and self.clock.first is w:
+                    self.clock.first = new
+        if not first:
+            self.saved(self.host.player_up())
+            self.host.redraw()
+        return ""
 
     # ------------------------------------------------------------ PAD-2579: the Modes tab's bot
     # In a run Try it watches, the folder of the watch files has two things more: mode.log, each start, end and refusal as
@@ -934,6 +1014,8 @@ class Player(object):
             return b.lit is not None
         if w == "saveon":                     # PAD-2743
             return self.saver.lit()
+        if w == "dst":                        # PAD-2748
+            return self.drops.state([(b.name_of("bsw", s), d) for s, d in c[2]], m["name"]) == c[1]
         if w == "vplay":                      # PAD-2369
             return self.host.video_playing()
         if w == "stock":
@@ -1743,6 +1825,7 @@ class Player(object):
             self.fx_tick(m, now)               # PAD-2369
             for k, v in list(b.held.items()):
                 self.paint_one(m, k, v, now)
+        self.live_look()
         for m, w in self.watched:             # PAD-2392
             self.watch_say(m, w)
 
@@ -1979,6 +2062,7 @@ class Drops(object):
 
     def __init__(self, host):
         self.h, self.q, self.last, self.gap = host, [], {}, 0.0
+        self.said = False                     # PAD-2748: a switch not known yet was logged
 
     def ask(self, m, up, coil, down_is, sw):
         # the newest word on a target is the one that counts
@@ -1988,6 +2072,17 @@ class Drops(object):
     def knocking(self, name):
         """PAD-2789: a mode's own coil is knocking this target down: its switch is no ball's hit."""
         return any(not d["up"] and d["tries"] and name in d["sw"] for d in self.q)
+
+    def state(self, sw, who):
+        """PAD-2748: 0 every one of these targets is up, 2 every one is down, 1 some are; None: not known (said once)."""
+        on = [(self.h.switch_on(n) if n else None, d) for n, d in sw]
+        if not on or any(v is None for v, _d in on):
+            if not self.said:
+                self.said = True
+                self.h.log("%s: a drop target's switch is not known yet: it is neither up nor down" % who)
+            return None
+        down = sum(bool(v) == bool(d) for v, d in on)
+        return 2 if down == len(on) else 1 if down else 0
 
     def there(self, d):
         """True: its targets are where they were asked to be; None: nothing can tell."""
@@ -2229,6 +2324,9 @@ class Host(object):
 
     def game_modes(self):
         return set(self.fn["running"](self.rt.game, self.rt))
+
+    def live_switches(self, m, program):      # PAD-2746: a changed mode's switches and places, "" or why not
+        return self.rt.pad_live_switches(m, program)
 
     def redraw(self):
         self.rt.panel_key = None

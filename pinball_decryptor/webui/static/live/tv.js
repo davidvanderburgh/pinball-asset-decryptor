@@ -1,6 +1,7 @@
 // PAD-2608: the scoreboard for a TV: the games being played, today's best and the champions.
 import { $, t, say, node, digits, countScore, nameOf, follow, LANG } from "./live.js";
 import { places, glide } from "./listmove.js";
+import { attractShow, quiet, showPages } from "./attractshow.js";
 import { AFTER, arrives, champion, crowning, goesOn, leaves, onScreen, ranked, watcher } from "./moments.js";
 import { finished, raceBoard } from "./duelrace.js";
 import { cupUrl, earned, trophyNews } from "./trophymoment.js";
@@ -174,8 +175,11 @@ function drawChampions(champions) {
 }
 
 // one moment at a time has the page
-let turn = Promise.resolve();
-const inTurn = (go) => (turn = turn.then(go, go));
+let turn = Promise.resolve(), moments = 0;                               // how many there are, the waiting ones too
+const inTurn = (go) => {
+  moments++;
+  return (turn = turn.then(go, go).finally(() => { moments--; }));
+};
 
 // a title keeps its old champion until the new one's moment is over
 const crowns = crowning({
@@ -334,11 +338,28 @@ function fitSide() {
   biggest(side, least * 0.5, innerHeight * 0.034);
 }
 
-let last = null;
+// ---------------------------------------------------------------- PAD-2760: a minute without a game, and the page runs a show
+const rest = quiet(), show = attractShow({ still: () => STILL.matches });
+const SHOW = { start: t("Press Start"), champion: t("Grand champion"), today: t("Today's best"), trophy: t("Latest trophies"), player: (n) => t("Player {}", n), digits };
+let last = null, away = false;
+
+// Gives the ms until the page is seen whole again.
+function attract() {
+  if (!last || away) return show.stop(false);
+  const pages = rest.look(last, performance.now()) ? showPages(last, SHOW) : [];
+  if (!pages.length) return show.stop(true);
+  if (show.on) show.update(pages); else if (!moments && !document.hidden) show.start(pages);
+  return 0;
+}
+setInterval(attract, 1000);
+// somebody reads the page
+for (const what of ["keydown", "pointerdown", "wheel", "touchstart"]) addEventListener(what, () => { rest.touch(performance.now()); show.stop(true); }, { passive: true });
 
 function draw(state) {
   const fresh = state === last ? { landed: [], crowned: [] } : news(state, performance.now()), was = last;
   last = state;
+  away = false;
+  const hidden = attract();                                              // a game's start ends the show before anything moves
   if (state !== was) takeTrophies(state.trophies);
   say($("note"), "");
   $("main").classList.remove("away");
@@ -372,12 +393,14 @@ function draw(state) {
   say($("empty"), $("main").hidden ? t("No scores yet. They show here once a machine sends its first game to this computer.") : "");
   drawRaces(state.duels, list.length);
   if (!$("main").hidden) fit(list);
-  landed.forEach(([p, from], n) => arrives(games.get(p.key)?.lines.get(p.id), digits(p.score), from || cardScore(p), n * 160));        // measured before anything glides
+  landed.forEach(([p, from], n) => arrives(games.get(p.key)?.lines.get(p.id), digits(p.score), from || cardScore(p), hidden + n * 160));        // measured before anything glides
   for (const [box, from] of slides) glide(from, box, SLIDE);
 }
 
 function lost(seconds) {
   if (seconds < 5) return;
+  away = true;
+  show.stop(false);
   say($("empty"), "");
   say($("note"), t("Can't reach the app. The page comes back when the app is open and this screen is on the same network."));
   $("main").classList.add("away");
@@ -387,7 +410,7 @@ say($("today-title"), t("Today's best"));
 say($("champions-title"), t("Champions"));
 say($("trophies-title"), t("Latest trophies"));
 document.title = t("Live scores");
-addEventListener("resize", () => last && draw(last));
+addEventListener("resize", () => { if (last) draw(last); show.resize(); });
 // a TV that shows the page all evening must not go to sleep
 async function stayOn() {
   try { if (!document.hidden) await navigator.wakeLock.request("screen"); } catch { /* not on this browser */ }

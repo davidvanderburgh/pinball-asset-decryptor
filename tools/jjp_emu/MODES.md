@@ -43,6 +43,15 @@ Proven on Wonka 03.03 (`proof/pad1515`, 2026-11-23): a mode screen, a menu and a
 out with every new key, drawn by the runtime in a hidden muted run; `compare.py` measures the same
 boxes in the editor's preview and in the game's frames.
 
+**Play** (PAD-2762) runs the screen in the editor as the runtime does, and **Stop** brings the boxes back. A mode's
+screen: its video plays, the timer counts its `seconds` down (and stays at 0 for one more, as the games' own Mode
+timer does; the Wizard of Oz, on the runtime's clock, ends at 0), a made-up scoring shot every 2 seconds adds `points`
+(`points_ladder` and `complete` too), and at the end its `video_end` plays. The progress board: one more pane lit each
+second over the `progress_picture`, then the full board for its `progress_seconds`. The game type menu: the flippers go
+through every line, then its 30 seconds run out. A drag, an arrow key or a changed setting stops it. What a mode's own
+code draws is not in it: **Show it in the game** is. The clock is `webui/static/js/tabs/modes_layout_play.js`, its facts
+`core/screen_layout.py` (`mode_play`), held to the runtimes' source by `tests/test_pad2762_layout_play.py`.
+
 On a Jersey Jack game the app's **Modes** tab is this SDK's editor. It lists every
 title whose port report is in `modes/ports/`, the ones that can run modes first
 (the others greyed, with why). Picking one opens the person's own mode folder for
@@ -1580,7 +1589,9 @@ Calls: `jm_score`, `jm_total`, `jm_hits`, `jm_switch_hits`, `jm_seconds_left`,
 (the mode's own lamp layer), `jm_coil` (the coils a mode may fire, with the
 form's limits), `jm_drop(1, "coil_...", "switch_...")` (API 20, PAD-2691: stands drop targets up, or with `0` knocks them
 down; the switches are the ones made while they are down), `jm_drop_moving(sw)` (API 22, PAD-2789: 1 while a mode's own
-`jm_drop` is knocking down the target on that switch, so `shot()` can tell it from a ball's hit), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
+`jm_drop` is knocking down the target on that switch, so `shot()` can tell it from a ball's hit), `jm_drop_state(switches)`
+(API 23, PAD-2748: whether the drop targets on those switches are `JM_DROP_UP`, `JM_DROP_SOME` or `JM_DROP_DOWN` right now,
+whoever moved them; -1 when the game has no such switch), `jm_multiball`, `jm_ball_save`, `jm_log`, and (API 6, PAD-1971)
 `jm_game_sounds("fx")` (which of the game's own sounds are heard from now on, as
 `game_sounds`; `""` is back to the form's) and `jm_hold_ball(0|1)` (as `hold_ball`), and (API 8, PAD-1982) `jm_music_duck(70)` (how much of the music a callout keeps, as `music_duck`; `-1` is back to the form's). Each acts on the mode
 whose callback is running, on the game's proc thread.
@@ -1609,6 +1620,7 @@ one sentence for each). The lists themselves are `OPS`/`HATS` (`plugins/jjp/bloc
 |---|---|---|---|---|---|---|
 | When a variable changes | yes | yes | yes | yes | yes | yes |
 | When a drop target is hit (any, or any of one bank) | yes, where PAD knows the game's drop targets | same | same | same | same | no: PAD knows no drop target coils on these games |
+| A drop target, or a whole bank, is up or down (a condition) | yes, where PAD knows the game's drop targets | same | same | same | same | no: PAD knows no drop target coils on these games |
 | Gauge (1 to 12 pips, one at a time, gone at the mode's end) | yes | yes | yes | yes | yes | yes, as a line of text |
 | Progress number | yes | yes | yes | yes | yes | yes |
 | Menus and the item picked | yes | yes | yes | yes | yes | no: a separate board reads the flipper buttons |
@@ -1910,6 +1922,28 @@ The same header and calls as on Pinball Brothers, with these limits:
 A function that fails is left there, logged, and the mode goes on. After five failures the code is switched off until the
 next power-up, and the mode goes on by its form. A function that does not return in time is switched off at once. The two
 exceptions are GDScript, above, and Pinball Brothers' C, where the code runs inside the game's own program.
+
+## Changing a Blocks mode while the game runs (PAD-2746)
+
+Save a Blocks mode while Try it's game is up and its new rules go into that game: JJP, Spooky, BoF, Pinball
+Brothers, American Pinball and Dutch Pinball. A mode that is running takes them when its run is over. A mode
+saved while the game starts goes in once the game is up.
+
+Only the emulator does this. The switch is the `PAD_BLK_DIR` folder (or `live <key> <serial> <base64>` for the watch
+helper, `tools/blkwatch_core.py`), which only Try it sets. The runtime on a machine has the same code, but without that
+folder it never looks for a change.
+
+1. The app stages the saved mode again and compares it with what the game was started with (`core/live_blocks.py`). If
+   anything but the rules differs (name, shots, clip, screen, sound), the page says what, and Try it starts the game again.
+2. The helper writes the new rules to `live_<key>.swap` in that folder.
+3. The runtime loads them between two ticks and answers in `live_<key>.done`: `ok`, `wait` (the mode is running) or
+   `no <why>`. Rules that do not load leave the old ones in.
+
+The mode's own variables and timers start again. Shared and saved variables keep their values.
+
+Jetsons, Domino's and Rob Zombie hold all their modes in one program, so the whole program is changed, at a moment when
+no mode runs and no ball save is on (`tools/pinheck_emu/blockwatch.py`). Modes whose rules did not change keep their
+variables. With a mode written in C in the same project, a change needs Try it again.
 
 ## A mode's own sounds, music, picture and video (PAD-1352)
 

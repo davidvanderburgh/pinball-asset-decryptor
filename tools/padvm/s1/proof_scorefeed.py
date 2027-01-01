@@ -13,6 +13,12 @@ PROOF_LIVE=1 (PAD-2669): the program has the "Also during the game" tick. What c
 timed against the lines of the game's log, and the topper screen's moments are made from it. PROOF_START="node:idx" is a
 switch that starts a custom mode, pressed on every ball; "a,b" presses b once a's mode has had 11 seconds. PROOF_SKIP_TWO=1 leaves the second game out.
 
+PROOF_HITS=3 and PROOF_BALLS=4 are for WWE LE, PROOF_GAMES=2 plays the names' game alone.
+PROOF_NAMES=1 (PAD-2736, with PROOF_START; the program live, with a mode on that switch and `handicap = 1 -1`): the posts go to
+the app's own phone server, and three games of two players are played instead: without the wire back; with it and two names at
++3 and -3; and with the names at no handicap and noise on the wire. <prefix>_name<n>.gif are the names as they come up.
+
+
 stop.sh ends every Spike 1 run in this WSL, so nothing else may be using the rig."""
 import http.server
 import json
@@ -88,7 +94,29 @@ class Server(http.server.BaseHTTPRequestHandler):
         pass
 
 
-server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+NAMES, wire = os.environ.get("PROOF_NAMES") == "1", threading.Event()
+if NAMES:
+    import types
+    sys.path.insert(0, REPO)
+    from pinball_decryptor.core import phone_page, player_names, players
+    book, people, asks = player_names.Book(speak=lambda names: {}), players.Players(os.path.join(OUT, PFX + "_players.json")), []
+
+    def names_for(_address, _game, plain=False, levels=False):
+        asks.append((plain, levels))
+        return book.answer(book.typed, plain, people.levels(book.typed) if levels else ()) if book.typed else None
+
+    def type_names(**levels):
+        for name, level in levels.items():
+            people.keep([name])
+            people.set_level(next(p["id"] for p in people.all() if p["name"] == name), level)
+        book.type(list(levels))
+
+    server = phone_page.PhoneServer(types.SimpleNamespace(
+        watch=lambda *a: None, unwatch=lambda *a: None, ticked=lambda *a: None, names_for=names_for, chat_on=lambda: False, phone_on=lambda: False,
+        score_posted=lambda _a, doc: (during if doc.get("event") else posts).append((time.time() - T0, doc))),
+        port=0, bind="127.0.0.1", home=phone_page._Home(read=lambda: {}))
+else:
+    server = http.server.HTTPServer(("127.0.0.1", 0), Server)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 usb_m, usb_s = os.openpty()
 rel_m, rel_s = os.openpty()
@@ -112,7 +140,26 @@ def adapter():
         os.write(rel_m, got)
 
 
+def wire_back():
+    """The relay's TX to the adapter's RX, when that wire is there."""
+    while True:
+        got = os.read(rel_m, 4096)
+        if wire.is_set():
+            os.write(usb_m, got)
+
+
+def noise(stop):
+    """What a loose wire may bring: bytes of every kind, lines cut short, and a whole line with one letter wrong."""
+    import random
+    rnd = random.Random(2736)
+    while not stop.wait(0.15):
+        os.write(usb_m, rnd.choice((bytes(rnd.randrange(256) for _ in range(40)), b"\nPAD1|77|3,3,3,3|X\n", b"A" * 300 + b"\n",
+                                    b"\nPAD1|78|3,3,0,0|Bad|Line|||0000\n")))
+
+
 threading.Thread(target=adapter, daemon=True).start()
+if NAMES:
+    threading.Thread(target=wire_back, daemon=True).start()
 with open(os.path.join(REPO, "pinball_decryptor", "resources", "score_relay", "score_relay.py"), encoding="utf-8") as f:
     prog = f.read()
 prog = re.sub(r'(?m)^URL = "[^"]*"', 'URL = "http://127.0.0.1:%d/scores"' % server.server_port, prog)
@@ -158,7 +205,7 @@ def shots():
     return good[:10]
 
 
-def keeper():
+def _keeper():
     """The rig's ball keeper: balls in the trough, how many there are, one waiting in the shooter lane."""
     for _ in range(20):
         try:
@@ -168,12 +215,55 @@ def keeper():
     raise SystemExit("no ball keeper")
 
 
+def keeper():
+    got = _keeper()                                       # WWE LE: six trough switches, four balls (PROOF_BALLS=4)
+    return dict(got, nballs=int(os.environ.get("PROOF_BALLS") or got["nballs"]))
+
+
+shown = []                                                            # where in the dots each name came up
+
+
+def name_clips():
+    """Each name as it came up: a second before it, the three and a half it stands, and a second after."""
+    from PIL import Image
+    for i, at in enumerate(shown[:6]):
+        with open(CAP, "rb") as f:
+            f.seek(max(0, at - at % 2048 - 2048 * 60))
+            data = f.read(2048 * 60 * 6)
+        frames = [s1dmd.render_frame_png(data[k:k + 2048], scale=4).convert("P", palette=Image.ADAPTIVE)
+                  for k in range(0, len(data) - 2047, 2048 * 6)]
+        frames[0].save(os.path.join(OUT, "%s_name%d.gif" % (PFX, i + 1)), save_all=True, append_images=frames[1:], duration=100, loop=0)
+
+
+def names_games():
+    for number, what in enumerate(("no wire", "Ann +3, Bob -3", "no handicaps, noise on the wire"), 1):
+        if str(number) not in os.environ.get("PROOF_GAMES", "123"):
+            continue
+        stop, a, b = threading.Event(), len(log()), len(during)
+        asked = len(asks)
+        if number > 1:
+            wire.set()
+            type_names(**({"Ann": 3, "Bob": -3} if number == 2 else {"Ann": 0, "Bob": 0}))
+        if number == 3:
+            threading.Thread(target=noise, args=(stop,), daemon=True).start()
+        say("--- game %d: %s" % (number, what))
+        play(number, 2)
+        time.sleep(4)
+        stop.set()
+        say("\n".join(x for x in log()[a:].splitlines() if re.search(r"names|handicap| started \(|score feed", x)))
+        say("hears: %s; the app was asked %s; dots a second %.1f" % (sorted({str(d.get("hears")) for _t, d in during[b:]}),
+                                                                      sorted({str(x) for x in asks[asked:]}), dmd_rate()))
+    name_clips()
+
+
 def watch():
     """When each line about a game came into the game's log."""
     n = 0
     while True:
         got = log().splitlines()
         lines.extend((time.time() - T0, x) for x in got[n:] if re.search("game|KAIJU|score feed", x))
+        if NAMES:
+            shown.extend(os.path.getsize(CAP) for x in got[n:] if "names: player" in x)
         n = len(got)
         time.sleep(0.03)
 
@@ -212,7 +302,7 @@ def play(number, players, before_end=None):
                 time.sleep(11 if k else 0)                            # the mode before it has run out
                 ball("press", w, "0.15")
                 time.sleep(1)
-        for w in hit[turn % 3:][:5 + turn % 4]:
+        for w in hit[turn % 3:][:5 + turn % 4] * int(os.environ.get("PROOF_HITS", "1")):
             ball("press", w, "0.15")
             time.sleep(0.45)
         time.sleep(1)
@@ -263,6 +353,10 @@ try:
     say("dots a second, before any game: %.1f" % dmd_rate())
 
     first = 0
+    if NAMES:
+        names_games()
+        ok = True
+        raise SystemExit
     if not os.environ.get("PROOF_ONLY_TWO"):
         at = play(1, 1)
         pictures("game1", at)

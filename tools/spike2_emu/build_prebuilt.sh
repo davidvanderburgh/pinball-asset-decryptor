@@ -31,7 +31,7 @@ mkdir -p "$W/root/usr/local" "$W/home"
 cp -a "$SYSROOT/lib" "$W/root/lib"
 cp -a "$SYSROOT/usr/lib" "$W/root/usr/lib"
 cp -a "$SYSROOT/usr/include" "$W/root/usr/include"
-rm -f "$W/root/lib/hwshim.so" "$W/root/lib/padgst.so" "$W/root/lib/hwshim.srcs" "$W/root/usr/lib/glbridge.srcs"
+rm -f "$W/root/lib/hwshim.so" "$W/root/lib/padgst.so" "$W/root/lib/padtimer.so" "$W/root/lib/hwshim.srcs" "$W/root/usr/lib/glbridge.srcs"
 
 rig() { env -u PAD_SLOTDIR PAD_NO_PREBUILT=1 PAD_SLOT=0 HOME="$W/home" PAD_HOME="$W/home" PAD_ROOT="$W/root" \
             PAD_STAGE="$W/stage" PAD_LOGDIR="$W/home" bash "$HERE/$1" "${@:2}"; }
@@ -44,6 +44,7 @@ rig buildselect.sh
 put() { cp -- "$1" "$OUT/$(basename "$1").new"; chmod 755 "$OUT/$(basename "$1").new"; mv -f -- "$OUT/$(basename "$1").new" "$OUT/$(basename "$1")"; }
 put "$W/root/lib/hwshim.so"
 put "$W/root/lib/padgst.so"
+put "$W/root/lib/padtimer.so"
 put "$W/root/usr/lib/libGLESv2.so.2"
 put "$W/root/usr/lib/libEGL.so.1"
 put "$W/home/padglhost"
@@ -58,7 +59,7 @@ put "$W/root/usr/local/codeselect/padmenu.so"
 REC=$OUT; [ "$OUT" = "$HERE/prebuilt" ] || REC=$W/rig/prebuilt
 {
     echo "# The files here were built by build_prebuilt.sh from these sources. prebuilt.sh says how a rig uses them."
-    pad_prebuilt_record "$REC" shim    guest  "build.sh $PAD_SHIM_SRCS"          "hwshim.so padgst.so"
+    pad_prebuilt_record "$REC" shim    guest  "build.sh $PAD_SHIM_SRCS"          "hwshim.so padgst.so padtimer.so"
     pad_prebuilt_record "$REC" glguest guest  "buildbridge.sh $PAD_GLGUEST_SRCS" "libGLESv2.so.2 libEGL.so.1"
     pad_prebuilt_record "$REC" glhost  x86_64 "buildbridge.sh $PAD_GLHOST_SRCS"  "padglhost"
     pad_prebuilt_record "$REC" rewind  x86_64 "buildbridge.sh $PAD_REWIND_SRCS"  "padrewind"

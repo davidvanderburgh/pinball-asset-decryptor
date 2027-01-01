@@ -35,6 +35,7 @@ start of the mode, or read back as saved, is not a change).
 PAD-2743 (API 20): ball_saved {when} (once for each ball a ball save gave back). ball_save's options
 are core/ball_save.py's; ball_save_stop; condition ball_save_on.
 PAD-2789 (API 22): drop_hit {what: a bank of block_drops.py or "*", when} (once for each drop target hit).
+PAD-2748 (API 23): condition drops {what: a bank or "*", target: 1 and up, 0 = the whole bank, state: down | some | up}.
 statements: start_mode (from a script that runs while it is not running), end_mode, add_time {seconds},
 set_time {seconds, at_least}, multiball {balls, save}, ball_save {seconds}, score {points},
 set {var, value}, change {var, by}, if {cond, then, else}, jjp_sound {sound}, jjp_lamp {lamp,
@@ -135,7 +136,8 @@ VALUES = ("num", "var", "hits", "scored", "total", "secs_left", "all_played", "b
           "weapon_mult", "setting")
 CONDS = ("cmp", "and", "or", "not", "running",
          "can_start", "lit", "stock", "played", "lamp_fitted", "video_playing",
-         "ball_save_on")      # PAD-2743: a ball that drains now is given back
+         "ball_save_on",      # PAD-2743: a ball that drains now is given back
+         "drops")             # PAD-2748: a drop target, a bank or every one is down, partly down or up (API 23)
 RESETS = ("mode", "kept", "saved", "saved_all")
 #: PAD-2133: the resets kept on the machine over games and power cycles (Stern's PAD-1402 saved progress)
 SAVED_RESETS = ("saved", "saved_all")
@@ -440,6 +442,7 @@ def catalogue(port):
     if not DR.drops(port):                              # PAD-2691
         drop("ops", "drop")
         drop("hats", "drop_hit")                        # PAD-2789
+        drop("conds", "drops")                          # PAD-2748
     played = st.get("objects") or pl.get("names") or port.get("proc_modes")
     if not played:
         drop("hats", "played")
@@ -469,7 +472,7 @@ def _problems(program, names, marks):
     menu_names = [m["name"].lower() for m in prog.get("menus") or []]
     combo_names = {str(s["hat"].get("name") or "").strip().lower() for s in prog["scripts"] if s["hat"]["kind"] == "combo"}
     known = {k: set(names.get(k) or ()) for k in ("switches", "lamps", "sound", "coil_pulse")}
-    drop_names = None if names.get("drops") is None else {d["name"]: (d["label"], d["knock"]) for d in names["drops"]}
+    drop_names = DR.known(names.get("drops"))
     files = set(names["files"]) if names.get("files") is not None else None
     if not prog["scripts"]:
         out.append("No scripts yet: start with a When block.")
@@ -650,6 +653,10 @@ def _problems(program, names, marks):
                     name_ok("switches", v.get("shot"), where)
                 if v.get("k") == "lamp_fitted":
                     name_ok("lamps", v.get("lamp"), where)
+                if v.get("k") == "drops":                            # PAD-2748
+                    bad = DR.cond_problem(v, where, drop_names)
+                    if bad:
+                        out.append(bad)
                 if v.get("k") == "timer_left":
                     named(v.get("timer"), timer_names, where, "timer")
                 if v.get("k") == "menu_pick":
@@ -949,6 +956,10 @@ class _Gen:
             return "(jm_video_playing() != 0)"
         if k == "ball_save_on":                         # PAD-2743: a mode's or the game's own
             return "(jm_ball_save_on() != 0)"
+        if k == "drops" and c.get("state") in DR.STATES:         # PAD-2748
+            sw = DR.state_switches(self.port, c)
+            return "(jm_drop_state(%s) == JM_DROP_%s)" % (_str(" ".join(s for s, _down in sw)),
+                                                          c["state"].upper()) if sw else "false"
         return "false"
 
     #: PAD-2392: a watched build's block numbers, by id(block); None in everything a machine gets

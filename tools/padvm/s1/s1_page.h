@@ -39,6 +39,27 @@ static int pgh_write(const char *b, int n)
 #if S1_COLOUR
 #define PG_RECOLOURS                    /* pad_led_data recolors our lamps along with the game's */
 #endif
+#if S1_NAMES
+#define PG_NAMED                        /* PAD-2736: a player's name may bring a handicap (s1_names.h) */
+#endif
 #include "padpage.h"
+
+#if S1_NAMES
+/* mode i's values when the player up has a handicap with their name, by it and the game's difficulty; 0: they have none, and
+ * the operator's hold. As the Chicago Gaming remakes' (plugins/cgc/padrules_votes.h). */
+static const struct pr_lrow *prh_named(int i)
+{
+    static struct pr_lrow row[PR_MAX_MODES];
+    const struct pr_mode *m = &PR_DATA.mode[i];
+    struct pr_lrow *r = &row[i];
+    int h = hear_level(prh_player()), d = prh_difficulty();
+    if (!h || !(PR_PAGE.takes >> i & 1)) return 0;
+    r->seconds = (uint16_t)pg_scale(m->seconds, h, d, 0, 0xFFFF);
+    r->complete = (uint16_t)pg_scale(m->complete, h, d, 1, 0xFFFF);
+    r->start_count = m->start_count <= 1 ? m->start_count : (uint16_t)pg_scale(m->start_count, h, d, 1, 0xFFFF);
+    r->ball_save = (uint8_t)pg_scale(m->ball_save, h, d, 0, 120);
+    return r;
+}
+#endif
 
 #endif

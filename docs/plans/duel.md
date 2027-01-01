@@ -1,6 +1,7 @@
 # Duel: two machines race the same game, live (PAD-2600)
 
-Two Stern Spike 2 machines of one title, on one network, each with the DUEL row On. No computer takes part.
+Two Stern Spike 2 machines of one title, each with the DUEL row On. On one network no computer takes part. On two
+networks they meet on a relay (PAD-2717, below).
 
 ## Where it lives
 
@@ -15,10 +16,33 @@ Two Stern Spike 2 machines of one title, on one network, each with the DUEL row 
 
 One UDP packet of 96 bytes, port 28526. It is sent to the multicast group 239.255.80.68 and to 255.255.255.255 once a
 second while a game is open to a rival, and straight to the rival every half second during a duel. Nothing is sent or
-listened for while the row is Off. Nothing leaves the local network: the multicast is sent with a time to live of 1.
+listened for while the row is Off. Without a duel code nothing leaves the local network: the multicast is sent with a time
+to live of 1.
 
 A packet carries the title's family, the machine's id for this power-up and its name, the game's number, its state,
 ball and score, and the id and game of the rival it names.
+
+## Over the internet (PAD-2717)
+
+`duel.cfg` has `code <CODE>` and `relay <host> <port>`. `sdk/duel_far.h` then keeps one WebSocket to the relay,
+`ws://<host>/v1/duel/<CODE>?m=<machine id>`, and sends the same 96-byte packets through it. The relay passes each packet to
+the others with that code and does nothing else, so pairing, scores and the winner are `duel.h`'s as at home.
+
+| | At home | Through the relay |
+|---|---|---|
+| Called | once a second, always | once a second on ball 1, and once when the state changes |
+| The score told | every 0.5 s | every 0.5 s while it changes, else every 2 s |
+| The rival is gone after | 10 s | 45 s |
+
+- After 4 s without a word from a far rival the line on the screen says "NO LINE" with its last score.
+- A dead line is found by a ping (2 s of silence in a game, then 4 s for the answer) and opened again, 1 to 4 s apart.
+- A machine heard both ways is talked to at home.
+- No TLS in the runtime: what goes through is a machine's name and its scores. The code is the only key to a room.
+- An idle machine sends only a ping each 50 s. Cloudflare's free plan counts messages (100,000 requests a day for the
+  account) and answers pings for nothing.
+- Two relays with the same rules: `tools/duel_worker` (PAD's own, a Cloudflare Worker with a Durable Object a code) and
+  `pinball_decryptor/duel_relay.py` (Python, to run anywhere). `tests/test_pad2717_duel_internet.py` checks they agree.
+- A code never goes into a shared project or settings bundle (`project_bundle.CONNECTION_KEYS`). It is on the card.
 
 ## Pairing
 

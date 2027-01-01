@@ -83,7 +83,7 @@ _PINHECK = dict(_PROC, hats=_PROC["hats"] + ("var_changed", "ball_saved"),
 _PROC_MORE = {"hats": ("var_changed", "menu_pick", "video_done", "drop_hit"),          # PAD-2789: the last
               "ops": ("online_add", "menu_open", "menu_close", "hud_gauge", "clip", "flippers", "drop",
                       "show", "game_show"),
-              "values": ("menu_pick", "video_result"), "conds": ("video_playing",)}
+              "values": ("menu_pick", "video_result"), "conds": ("video_playing", "drops")}         # PAD-2748: the last
 #: Unity and Godot: the same but "show": the games' lamps have no places in anything they carry
 _UNITY_MORE = dict(_PROC_MORE, ops=tuple(o for o in _PROC_MORE["ops"] if o != "show"))
 #: PAD-2743: the full ball save, its stop, When a ball is saved and "ball save is on".  Who launches a saved ball is
@@ -181,7 +181,7 @@ def catalogue(port):
     if not port.get("coils") and not port.get("coil_holds"):
         out["ops"] = [o for o in out["ops"] if o != "jjp_coil"]
     if not jb().DR.drops(port):                                                  # PAD-2691
-        _without(out, ops=("drop",), hats=("drop_hit",))
+        _without(out, ops=("drop",), hats=("drop_hit",), conds=("drops",))           # PAD-2789, PAD-2748
     if not port.get("lamps"):
         out["ops"] = [o for o in out["ops"] if o not in ("jjp_lamp", "jjp_lamp_fade", "jjp_lamp_off", "lights_off",
                                                         "light_show", "light_show_off", "light_mode",

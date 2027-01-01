@@ -154,14 +154,14 @@ function ScoreFeed({ s, n }) {
         <span class="small muted">For a server of your own. The TV and topper page needs no files</span></div>` : null}
     </div>` : null}
     <${FeedContract} c=${s.feed_contract} />
-    ${s.feed_modes || s.feed_serial ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
+    ${s.feed_modes || s.feed_serial || isPed(n || {}) ? null : html`<${Ways} n=${n || {}} panel="score_feed" />`}
   <//>`;
 }
 
 // PAD-1479: online co-op - machines in different places playing toward one shared goal (plugins/stern/online_coop.py).
 // The campaign's design (teams, what counts, regions) is edited here and saved with the project; the campaign file
 // is what its server runs and what the other machines' owners load to join.
-function OnlineCoop({ n }) {
+function OnlineCoop({ n, s }) {
   const o = n.online;
   const [d, setD] = useState(o ? o.design : null);
   const [dirty, setDirty] = useState(false);
@@ -247,7 +247,7 @@ function OnlineCoop({ n }) {
       <p class="small muted">The webhook is a Discord channel's (Edit Channel, Integrations, Webhooks). The server posts
         the map there as a region is taken and when the campaign is won; its own page shows the map at any time.</p>
     <//>
-    <${Ways} n=${n} panel="score_feed" />
+    ${s.feed_modes ? null : html`<${Ways} n=${n} panel="score_feed" />`}
   <//>`;
 }
 
@@ -286,7 +286,7 @@ function WeeklyBoard({ w, url }) {
 }
 
 // PAD-2293: score boards for shared custom modes (webui/tabs/network_boards.py). A machine's key never reaches the page.
-function ModeBoards({ n }) {
+function ModeBoards({ n, s }) {
   const b = n.boards;
   const [mode, setMode] = useState("");
   const [url, setUrl] = useState("");
@@ -357,7 +357,7 @@ function ModeBoards({ n }) {
           <${Button} size="sm" onClick=${() => call("network.boards_open")}>Open a board file…<//>
         </div>`}
     <//>
-    <${Ways} n=${n} panel="score_feed" />
+    ${s.feed_modes ? null : html`<${Ways} n=${n} panel="score_feed" />`}
   <//>`;
 }
 
@@ -905,8 +905,8 @@ function PhonePage({ n, s }) {
       </div>` : null}
       ${p.on ? html`<${Said} text=${p.why} kind="err" />` : null}
       ${p.on ? html`<${LetIn} p=${p} />` : null}
-      <span class="small muted">Anyone with the code can see the page and press the buttons while they are on your
-        network, so share it like a key.</span>
+      <span class="small muted">${n.alone ? "Anyone with the code can see the page and type names while they are on your network, so share it like a key."
+        : "Anyone with the code can see the page and press the buttons while they are on your network, so share it like a key."}</span>
     <//>
     <${PhoneNeeds} n=${n} s=${s} p=${p} />
     <${PhoneAlerts} n=${n} s=${s} p=${p} />
@@ -1008,7 +1008,7 @@ function Players({ n, on }) {
     if (!why) setNaming(null);
   };
   return html`<${Card} cls="net-opt goto-net-players" title="Players">
-      <p class="net-does">${n.players_levels && n.maker !== "stern"
+      <p class="net-does">${n.players_levels && (n.maker !== "stern" || n.spike1)
         ? "The people who play here. Each one's handicap goes to the machine with their name. It makes your custom modes easier or harder for that player. Tick Handicap on the Play options tab first."
         : n.players_levels
         ? "The people who play here. Each one's handicap goes to the machine with their name, so they don't have to pick it. The machine needs Handicap per player on its card."
@@ -1051,6 +1051,8 @@ function PhoneNeeds({ n, s, p }) {
     <p class="net-does">The machine sends its scores to this computer during a game, and the page shows them.</p>
     <${ScoresHere} n=${n} s=${s} p=${p} off="Turn on the phone page first."
       missing="This game has no score feed yet, so the page shows no scores." />
+    ${n.spike1 ? html`<div class="lbl">Names and handicaps</div>
+      <p class="net-does">They need one more wire, from the relay back to the machine. The README saved with the relay program shows where it goes.</p>` : null}
     ${parts.screen || parts.buttons ? html`<div class="lbl">${!parts.screen ? "Buttons" : parts.buttons ? "Screen and buttons" : "Screen"}</div>
       ${n.address ? null : html`<p class="net-does">Find your machine on the Remote access page first.</p>`}
       <p class="net-does">${parts.screen
@@ -1090,16 +1092,28 @@ const CGC_DOES = {
 const SETTINGS = ["feed", "lights", "speaker", "wifi"];          // saved and put on with the card; the rest is done over the network
 
 const S1_DOES = {
+  phone: "The machine's scores on a phone in your home, and the names and handicaps of who is playing.",
+  league: SUB_DOES.league,
+  twitch: SUB_DOES.twitch,
   feed: "Sends every game's scores to a server of yours, through a USB serial adapter.",
   live: "A scoreboard for a TV, an overlay for your stream, and your own clips on a screen on top of the machine.",
   trophies: "Goals of your own, with a name and a picture. Players earn them on the machine.",
 };
 
+// PAD-2736: Pedretti's game sends its scores by itself and has no remote access
+const isPed = (n) => n.maker === "pedretti";
+const PED_DOES = {
+  ...S1_DOES,
+  feed: "Sends every game's scores to a server of yours.",
+};
 // PAD-2756: a SAM game sends its scores out of its CPU board's own serial plug
 const SAM_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through the serial plug on the machine's CPU board." };
+// and a Whitestar game out of a spare pin of its driver board
+const WHITESTAR_DOES = { ...S1_DOES, feed: "Sends every game's scores to a server of yours, through an unused pin of the machine's driver board." };
 
-const settingsSub = (s, n) => n.sam ? "Saved with this project and put in the game file when you write it"
-  : n.relay ? "Saved with this project and put on the card when you write it" : s.feed_modes
+const settingsSub = (s, n) => n.whitestar ? "Saved with this project and put in the CPU chip's file when you write it" : n.sam ? "Saved with this project and put in the game file when you write it"
+  : isPed(n) ? "Saved with this project and put in the update when you write it"
+  : n.alone ? "Saved with this project and put on the card when you write it" : s.feed_modes
   ? "What the machine does on your network by itself. Saved with this game's modes and put on the machine with them"
   : "What the machine does on your network by itself. Saved with this project and put on the card when you write it";
 const remoteSub = (n) => byInstall(n)
@@ -1110,6 +1124,8 @@ const remoteSub = (n) => byInstall(n)
 const SUB_HEAD = {
   feed: ["Score feed", (n, s) => s.feed_modes
     ? "Where the machine sends its scores. Saved with this game's modes and put on the machine with them."
+    : n.whitestar ? "Where the machine sends its scores. Saved with this project and put in the CPU chip's file when you write it."
+    : isPed(n) ? "Where the machine sends its scores. Saved with this project and put in the update when you write it."
     : n.sam ? "Where the machine sends its scores. Saved with this project and put in the game file when you write it."
     : "Where the machine sends its scores. Saved with this project and put on the card when you write it."],
   lights: ["Room lights", (n, s) => s.feed_modes
@@ -1137,12 +1153,12 @@ function Overview({ n, s }) {
   const remote = subs.filter((x) => !SETTINGS.includes(x.key));
   const group = (title, sub, list) => list.length ? html`<section class="net-group" aria-label=${title}>
     <div class="net-group-hd"><b>${title}</b><span class="muted small">${sub}</span></div>
-    <${SubTiles} tab="network" subs=${list} does=${n.sam ? SAM_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
+    <${SubTiles} tab="network" subs=${list} does=${n.whitestar ? WHITESTAR_DOES : n.sam ? SAM_DOES : isPed(n) ? PED_DOES : n.relay ? S1_DOES : isCgc(n) ? CGC_DOES : SUB_DOES} />
   </section>` : null;
   return html`
-    ${n.offered === false && !n.relay ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
+    ${n.offered === false && !n.alone ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
     ${group("Network settings", settingsSub(s, n), settings)}
-    ${group(n.relay ? "On your screens" : "Remote access", n.relay ? "What this computer shows of the scores it gets" : remoteSub(n), remote)}`;
+    ${group(n.sam || n.whitestar ? "On your screens" : n.alone ? "With the scores" : "Remote access", n.sam || n.whitestar ? "What this computer shows of the scores it gets" : n.alone ? "What this computer does with the scores it gets" : remoteSub(n), remote)}`;
 }
 
 // PAD-2725: the duel being played, drawn as on the TV page (core/duelrace.js); the winner takes this display, not the window
@@ -1176,12 +1192,22 @@ function Duel({ n }) {
   const d = n.duel;
   if (!d) return null;
   return html`<${Card} cls="net-opt goto-net-duel" title="Duel">
-    <p class="net-does">Two machines of the same game on your network race each other. Both screens show who is ahead
-      during the game, and name the winner at the end. A Pro can play a Premium or an LE.</p>
+    <p class="net-does">Two machines of the same game race each other, at home or over the internet. Both screens show who is
+      ahead during the game, and name the winner at the end. A Pro can play a Premium or an LE.</p>
     <${Check} checked=${d.on} wrap label="Put Duel on the card" onChange=${(v) => call("network.duel_on", v)} />
     ${d.on ? html`<div class="net-field"><span class="lbl">This machine's name</span>
       <${Field} value=${d.name} maxLength=${d.max} placeholder="GARAGE" title="What the other machine's screen calls this one."
         onChange=${() => {}} onCommit=${(v) => call("network.duel_name", v)} /></div>
+    <div class="net-field"><span class="lbl">Duel code, for a friend's machine on another network</span>
+      <div class="net-duel-code"><${Field} value=${d.code} mono maxLength=${12} placeholder="(none)" title="Two machines with the same code can duel over the internet. Type the code your friend made, or make one and send it to them."
+        onChange=${() => {}} onCommit=${(v) => call("network.duel_code", v)} />
+      <${Button} onClick=${() => call("network.duel_new_code")} title=${d.code ? "Replaces the code with a new one. Your friend's machine needs the new one too." : "Makes a code to send to your friend."}>Make a code<//></div></div>
+    ${d.code ? html`<div class="net-field"><span class="lbl">Relay</span>
+      <${Field} value=${d.relay} mono maxLength=${80} placeholder="PAD's own relay" title="The server the two machines meet on. Leave it empty to use PAD's. To use your own, type its address here and on your friend's computer."
+        onChange=${() => {}} onCommit=${(v) => call("network.duel_relay", v)} /></div>
+    <p class="small muted">During a duel over the internet, this machine's name and its scores go through the relay, which keeps neither.
+      Write both cards after you set the code.</p>` : null}
+    ${d.note ? html`<${Note} kind="warn">${d.note}<//>` : null}
     <p class="small muted">On both machines, set Duel to On in the operator menu. Then start a game on one, and a game on
       the other while the first is still on ball 1.</p>` : null}
     ${n.duel_race ? html`<${DuelRace} race=${n.duel_race} />` : d.on ? html`<p class="small muted">While two machines play,
@@ -1226,15 +1252,15 @@ function SpeakerPage({ n }) {
 function FeedPage({ n, s }) {
   const feed = !!s.feed_shown && !!(n.project || s.feed_modes);   // PAD-2101: a JJP game's goes with its modes
   if (!feed) {
-    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.relay ? "Score feed" : "Score feed and Online co-op"}>
+    return n.online_missing ? html`<${Card} cls="net-opt goto-score-feed" title=${n.alone ? "Score feed" : "Score feed and Online co-op"}>
       <${Note}>${n.online_missing}<//>
       ${n.online_reading && s.reading && s.reading.state === "reading"
         ? html`<${Progress} pct=${s.reading.pct || 0} />` : null}
     <//>` : null;
   }
-  if (isCgc(n) || n.relay) return html`<${ScoreFeed} s=${s} n=${n} />`;
-  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} n=${n} /><${Duel} n=${n} /></div>
-    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} n=${n} />` : null}`;
+  if (isCgc(n) || n.alone) return html`<${ScoreFeed} s=${s} n=${n} />`;
+  return html`<div class="net-stack"><${ScoreFeed} s=${s} n=${n} /><${ModeBoards} s=${s} n=${n} /><${Duel} n=${n} /></div>
+    ${!s.feed_modes || (n.online && n.online.title) ? html`<${OnlineCoop} s=${s} n=${n} />` : null}`;
 }
 
 export default function NetworkTab() {

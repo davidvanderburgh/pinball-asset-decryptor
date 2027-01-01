@@ -144,7 +144,8 @@ def test_which_machines_give_the_handicap():
     mfr = lambda key, era="": types.SimpleNamespace(key=key, current_era=era)       # noqa: E731
     assert P.offered(mfr("stern", "spike2")) and P.offered(mfr("stern", "spike3"))
     assert all(P.offered(mfr(key)) for key in ("jjp", "pb", "bof", "spooky", "ap", "dp", "cgc"))        # PAD-2690
-    assert not P.offered(mfr("stern", "spike1")) and not P.offered(mfr("pedretti")) and not P.offered(None)
+    assert P.offered(mfr("stern", "spike1")) and P.offered(mfr("pedretti"))                             # PAD-2736
+    assert not P.offered(mfr("stern", "sam")) and not P.offered(mfr("williams")) and not P.offered(None)
 
 
 # ------------------------------------------------------------------------------------------------ the app's side

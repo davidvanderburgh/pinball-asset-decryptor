@@ -7,6 +7,7 @@ keeps both as files in one temporary folder for the session:
 * :func:`spectrogram_file` - the strip ``core.audio.render_spectrogram_png``
   draws, written once per (file, size, loudness offset);
 * :func:`sound_levels` - the waveform and levels drawn while it plays;
+* :func:`eq_tone` - the shape of a sound's tone the EQ window draws;
 * :func:`playable_copy` - a plain 16-bit WAV of a file the page's player
   cannot decode (WMA, AIFF...), made with the same ffmpeg the app converts
   replacements with.
@@ -114,13 +115,28 @@ def sound_levels(path):
     from ..core import audio_levels
     if not path or not os.path.isfile(path):
         return None
-    out = os.path.join(cache_dir(), "levels-%s.json" % _key(path))
+    return _kept_json("levels", path, audio_levels.levels)
+
+
+def eq_tone(path):
+    """How loud *path* is in each band the EQ window draws (PAD-2758,
+    :func:`core.audio_eq.tone`), read once per file; ``None`` when it is
+    silent or cannot be read."""
+    from ..core import audio_eq
+    if not path or not os.path.isfile(path):
+        return None
+    return _kept_json("tone", path, audio_eq.tone)
+
+
+def _kept_json(kind, path, make):
+    """``make(path)``, kept in the session's folder until *path* changes."""
+    out = os.path.join(cache_dir(), "%s-%s.json" % (kind, _key(path)))
     try:
         with open(out, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         pass
-    got = audio_levels.levels(path)
+    got = make(path)
     if got:
         tmp = out + ".%d.tmp" % threading.get_ident()
         try:

@@ -9,6 +9,7 @@ them) and takes one command a line on stdin:
     pause          freeze the whole game
     step <slug>    let it go on to the next block of that mode, and freeze it there
     resume         let it go on
+    live <slug> <number> <base64>     PAD-2746: that mode's changed program for the running game
 
 A mode that stops at a block waits by itself for up to two seconds; by then the game is frozen. Its ``held`` stays set
 for as long as the game is frozen, and is cleared as it is let go - by Step, by Resume, or by the game window's own
@@ -19,13 +20,21 @@ processes and the clock runs on, so a :class:`SigRig` keeps word 14 of each file
 in ms, and the mode runtime takes that off its clock (when it watches: a machine's never does). It is kept while the
 game stands still, whoever froze it, so it is right at the moment the game goes on.
 
+A CHANGED MODE (PAD-2746). ``live`` writes ``live_<slug>.swap`` beside the watch files: the number on the first line,
+then the program as that maker's runtime reads it. The runtime takes it when the mode is not running and says so in
+``live_<slug>.done`` (``<number> ok``, ``wait`` or ``no <why>``), which is told as
+``{"took": slug, "serial": number, "said": "ok"}``. The swap file stays, so a game started again in this run has it too.
+
 When stdin ends (the app closed, or the run is over) nothing is left behind: no stop is asked for, and a game this
 paused goes on.
 
 Every read and write is a plain pread / pwrite: a mapping of a file that is made again would end this with SIGBUS.
 """
+import base64
+import binascii
 import glob
 import json
+import re
 import os
 import select
 import signal
@@ -101,6 +110,26 @@ class Files:
 
     def read(self, slug):
         return parse(_pread(self.paths.get(slug, ""), 1 << 20))
+
+    def put_live(self, slug, serial, data):
+        """A changed program beside the watch files, whole or not at all."""
+        at = os.path.join(self.dump, "live_" + slug)
+        try:
+            with open(at + ".new", "wb") as f:
+                f.write(b"%d\n" % serial + data)
+            os.chmod(at + ".new", 0o644)            # the game may be another user's
+            os.replace(at + ".new", at + ".swap")
+        except OSError as e:
+            return e.strerror or str(e)
+        return ""
+
+    def said_live(self, slug):
+        """``(number, what)`` of the last answer, None while there is none."""
+        line = _pread(os.path.join(self.dump, "live_%s.done" % slug), 1024)
+        if not line.endswith(b"\n"):
+            return None
+        words = line.decode("utf-8", "replace").strip().split(" ", 1)
+        return (int(words[0]), words[1]) if len(words) == 2 and words[0].isdigit() else None
 
     def control(self, slug, cmd):
         _pwrite(self.paths.get(slug, ""), struct.pack("<II", cmd, 0), CTL)
@@ -181,6 +210,7 @@ class Watcher:
         self.froze = set()          # the modes held in a game that is frozen
         self.armed = ""             # the mode that was told to stop at its next block
         self.mine = False           # the pause is this watcher's
+        self.live = {}              # slug -> (the number of its change on the way in, what was last told of it)
 
     def ask(self, line):
         words = line.split()
@@ -191,6 +221,16 @@ class Watcher:
             self._let_go(slug)
             self.armed = slug
             self.want = False
+        elif words[0] == "live" and len(words) in (3, 4) and re.match(r"[A-Za-z0-9_-]+$", slug) and words[2].isdigit():
+            serial = int(words[2])
+            try:
+                why = self.rig.put_live(slug, serial, base64.b64decode(words[3] if words[3:] else ""))
+            except binascii.Error:
+                why = "the change did not arrive whole"
+            if why:
+                self.say({"took": slug, "serial": serial, "said": "fail " + why})
+            else:
+                self.live[slug] = (serial, None)
         elif words[0] in ("pause", "resume"):
             pause = words[0] == "pause"
             if not (pause and (self.froze or self.want)):        # stopped at a block already: it stays there
@@ -220,6 +260,16 @@ class Watcher:
             self.paused = paused
             self.say({"paused": paused})
         self._drive(now)
+        for slug, (serial, was) in list(self.live.items()):
+            got = self.rig.said_live(slug)
+            if got is None or got[0] != serial or got[1] == was:
+                continue
+            self.live[slug] = (serial, got[1])
+            if got[1] != "wait":
+                del self.live[slug]
+            if got[1] == "ok":
+                self.said.pop(slug, None)           # its new blocks are told from the start
+            self.say({"took": slug, "serial": serial, "said": got[1]})
         paths = self.rig.files(now)
         for slug in [s for s in self.said if s not in paths]:
             del self.said[slug]

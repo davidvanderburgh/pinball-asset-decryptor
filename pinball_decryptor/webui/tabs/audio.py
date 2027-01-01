@@ -3457,6 +3457,20 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
         from .. import audio_media
         return audio_media.sound_levels(path)
 
+    @rpc(loop=False)
+    def eq_tone(self, rel):
+        """PAD-2758: the two shapes behind the EQ window's curve, the stock
+        sound's tone and the replacement's own before any EQ: ``{"stock",
+        "rep"}``, each None when there is no such sound or it is silent."""
+        from .. import audio_media
+        stock = rep = None
+        hit = self._eq_extra(rel)
+        if hit:
+            rep = self._extra_file(*hit)
+        elif self._eq_target(rel):
+            stock, rep = self._stock_path(rel), self._eq_src(rel, self._pane_mode(rel))
+        return {"stock": audio_media.eq_tone(stock), "rep": audio_media.eq_tone(rep)}
+
     @rpc
     def cant_preview(self, path=""):
         from ...core import audio as _audio
@@ -3652,6 +3666,10 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                 "defaults": dict(audio_eq.DEFAULTS),
                 "presets": [{"name": n, "eq": audio_eq.normalize(v)}
                             for n, v in audio_eq.PRESETS],
+                "draw": audio_eq.drawing(),
+                # what the Replacement pane is called while it holds this file
+                "pane": (self._mode_label_of(m, f) if f
+                         else os.path.basename(self._eq_src(rel) or "")),
                 "can_match": bool(self._stock_path(rel)),
                 "shown": len(shown),
                 "own": own, "modes": modes,
@@ -3754,6 +3772,7 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                 "eq": audio_eq.normalize(eq), "desc": audio_eq.describe(eq),
                 "defaults": dict(audio_eq.DEFAULTS),
                 "presets": [{"name": n, "eq": audio_eq.normalize(v)} for n, v in audio_eq.PRESETS],
+                "draw": audio_eq.drawing(), "pane": self._extra_label(kind, k),
                 "can_match": False, "shown": 0, "busy": self._eq_busy}
 
     def _extra_eq_set(self, rel, eq):

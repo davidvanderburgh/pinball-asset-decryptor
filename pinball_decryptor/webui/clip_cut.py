@@ -189,10 +189,21 @@ class ClipCutMixin:
                 if cut["own"] and vh.same_dir(cut["source"], cut["own"]):
                     cut["own"] = ""                             # its part is used: kept, so that the part can be changed
                 self.clipcut_close()
-                self._cc_assign(cut["rel"], path)
+                self._cc_land(cut["rel"], path)
             self.ctx.loop.post(_done)
         threading.Thread(target=_run, daemon=True, name="pad-clip-cut-save").start()
         return True
+
+    def _cc_land(self, rel, path):
+        """Make *path* the replacement of *rel* and tell the page, which flies the clip to its row (PAD-2727).  The window
+        it was made in is closed by now."""
+        self._notice_wait = 1.6                 # seconds: the notice about its size would cover the landing
+        try:
+            self._cc_assign(rel, path)
+        finally:
+            self._notice_wait = 0
+        if self._assign.get(rel) == path:
+            self.ctx.bus.publish("clip_kept", rel=rel)
 
     @undoable("the pick for %s")
     def _cc_assign(self, rel, path):

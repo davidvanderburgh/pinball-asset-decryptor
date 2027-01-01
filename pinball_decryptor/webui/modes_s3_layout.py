@@ -108,6 +108,20 @@ def elements(project, slug, form, spec, prof, tmp=""):
     return out, hint
 
 
+def play(project, slug, form, spec):
+    """What the editor's Play needs to run the mode's screen as the runtime does (PAD-2762, mode_file.c): a form mode's
+    value line says what a shot pays, what the last one paid, then the total; a mode with code of its own says what its
+    code says, so only its clock runs."""
+    clock = MX.has_clock(project, slug, spec)
+    if not form:
+        secs = int(BM.normalize(BM.load(project, slug)).get("seconds") or 0) if clock else 0
+        return {"kind": "mode", "says": "own", "seconds": secs, "points": 0, "code": True}
+    own = [int(r[1]) for r in spec.shot_award or ()]
+    return {"kind": "mode", "says": "award", "award": int(spec.award), "seconds": int(spec.seconds or 0) if clock else 0,
+            "points": int(spec.award) if spec.scoring_shots or not own else own[0],
+            "rising": spec.award_ladder != "fixed", "after": int(spec.restore_after or 4)}
+
+
 def moved(project, slug, form, spec, key, box):
     """*spec* with element *key* at *box* (percent of its parent), or at its default place for None."""
     if key not in ELEMENTS:
@@ -158,12 +172,13 @@ class S3LayoutMixin:
         try:
             form, spec = load(project, slug)
             els, hint = elements(project, slug, form, spec, self._profile, self._s3_tmp)
+            runs = play(project, slug, form, spec)
         except (OSError, ValueError, MP.ModeProjectError) as e:
             self._say("Lay out on the screen: %s" % e)
             self.set(s3_layout=None)
             return
         self.set(s3_layout={"slug": slug, "name": spec.name, "hint": hint, "screen": "spike3", "scope": "mode",
-                            "size": [MX.STAGE_W, MX.STAGE_H], "elements": els,
+                            "size": [MX.STAGE_W, MX.STAGE_H], "elements": els, "play": runs,
                             "backdrops": SL.backdrops(MP.mode_folder(project, slug), self._s3_backdrops)})
 
     def _s3_move(self, items):

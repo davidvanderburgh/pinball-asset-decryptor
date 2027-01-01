@@ -31,8 +31,7 @@ _HDR = 4 + 5 * 4 + 8 + 16 * 4
 
 
 def _long(path):
-    import sys
-    return ("\\\\?\\" if sys.platform == "win32" else "") + os.path.abspath(path)
+    return pck_directory._long_path(path)
 
 
 def engine(binary, pckdir):

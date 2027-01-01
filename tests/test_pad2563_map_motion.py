@@ -22,7 +22,7 @@ async () => {
   const c = (replaced, total) => ({ replaced, total, left: total - replaced, needs: 0, checked: 0, unused: 0 });
   // the state as Python sends it: *music* songs replaced of 10, 20 clips of 40, and one mode's songs
   window.put = (music, project = "P") => { const m = c(music, 10), v = c(20, 40); state.retheme = { project, busy: false, error: "",
-    blind: [], mode_note: "", reel: false, all: c(music + 20, 50), kinds: [{ kind: "music", label: "Music", ...m },
+    blind: [], mode_note: "", reel: true, all: c(music + 20, 50), kinds: [{ kind: "music", label: "Music", ...m },
       { kind: "clips", label: "Clips", ...v }], modes: [{ mode: "a", label: "A", ...m, kinds: { music: m } },
       { mode: "b", label: "B", ...v, kinds: { clips: v } }] }; if (again) again(); };
   window.none = () => { state.retheme = { ...state.retheme, project: "", all: null, kinds: [], modes: [] }; if (again) again(); };
@@ -82,10 +82,10 @@ def test_a_first_count_shows_the_page_itself_with_bones_only_for_what_is_counted
       tops: [...document.querySelectorAll(".card, .rt-fact, tr")].slice(0, 13).map((e) => Math.round(e.getBoundingClientRect().top)) })"""
     tab.evaluate("() => { count(); open_(); }")
     was = tab.evaluate(look)
-    for word in ("Retheme map", "Click a number to see those rows.", "Counting…", "Share reel…", "Count again", "Replaced", "Left to do",
+    for word in ("Retheme map", "Click a number to see those rows.", "Counting…", "Share reel…", "Apron cards…", "Translite…", "Count again", "Replaced", "Left to do",
                  "Needs work", "Checked", "All", "By kind", "Kind", "Music", "Clips", "By mode", "Mode"):
         assert word in was["words"], word
-    assert was["off"] == [True, True, True] and was["bones"] and not was["bars"]
+    assert was["off"] == [True] * 4 and was["bones"] and not was["bars"]
     assert "0" not in was["words"]                      # a number not known yet is never a nought
     frames = tab.evaluate("async () => { put(4); return film(1500); }")
     now = tab.evaluate(look)

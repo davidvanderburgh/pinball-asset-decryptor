@@ -134,6 +134,21 @@ def rig_cmd_root(*args, **kw):
     return _rig.rig_cmd_root(rig_dir(), *args, **kw)
 
 
+def rewind_link(**told):
+    """Rewind's link to the running game (tools/rewind/rwlink.py, PAD-2735), started; None where there is none."""
+    path = os.path.join(os.path.dirname(rig_dir()), "rewind", "rwlink.py")
+    # parity: a Mac's emulator runs in an arm64 Linux, and Rewind copies an x86 program's registers
+    if in_box() or not os.path.isfile(path):
+        return None
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pad_rwlink", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    link = mod.Link(mod.command(rig_cmd_root("status.sh")), **told)
+    link.words, link.nothing_words = mod.words, mod.NOTHING
+    return link.start()
+
+
 def _load_rig_module(name):
     """Import a rig module (``s1dmd``, ``s1alpha``) from the rig dir — it is a
     script tree next to the rig, not an installed package, so load by path."""

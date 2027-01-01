@@ -54,6 +54,10 @@ def maker(key):
 
 
 _FEEDS = {}
+ALICE_NOTE = ("After each game the machine posts the final scores here. It goes on the machine with the next update you "
+              "build for it. Connect the machine to your network with a cable.")
+# parity: her runtime is the rules library, which starts no mode, award or handicap from outside the game
+ALICE_NO_VOTES = "Chat can't vote on Alice's Adventures in Wonderland. Its custom modes can't be started from outside the game."
 
 
 def score_feed(key):
@@ -72,6 +76,10 @@ def score_feed(key):
             f.online_load, f.online_save, f.online_wanted, f.online_counts)     # PAD-2293: not Spooky's folders
         mod.NO_TITLE = ("Pick the %s game's update first: the feed goes on the machine with that game's modes."
                         % MAKERS[key]["name"])
+        if key == "dp":                                     # PAD-2755: Alice's has a runtime of its own, in C
+            mod.note = lambda label: ALICE_NOTE if rules_title(key, label) else mod.NOTE
+            f.seeds = lambda label: not rules_title(key, label)
+            mod.no_votes = lambda label: ALICE_NO_VOTES if rules_title(key, label) else ""
         _FEEDS[key] = mod
     return _FEEDS[key]
 

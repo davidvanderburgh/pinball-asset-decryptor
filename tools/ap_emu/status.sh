@@ -18,7 +18,7 @@ if ap_game_alive; then
     echo "title=$(cat "$AP_RIG/title" 2>/dev/null)"
     echo "build=$(basename "$B")"
     # houdini_21.10.25 -> 21.10.25
-    echo "version=$(basename "$B" | sed -n 's/^[^_]*_//p')"
+    echo "version=$(basename "$B" | sed -n 's/~project.*//; s/^[^_]*_//p')"
     echo "pid=$P"
     # the game and (A/V titles) apiav
     # Rewind's copies (padsnap) share the game's memory, so they are not added.

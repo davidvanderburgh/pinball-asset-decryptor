@@ -5,10 +5,10 @@ installer ``.img`` (see :mod:`.aaiw`).  Neither is encrypted.
 """
 
 import os
-import time
 import zipfile
 import zlib
 
+from ...core import zip_patch
 from ...core.checksums import (generate_checksums, modified_files,
                                note_extract_files, read_checksums)
 from ...core.executor import CommandError, create_executor
@@ -423,6 +423,9 @@ class TblWritePipeline(BasePipeline):
 
     _apply_text = _apply_text
 
+    #: PAD-2770: a core.lay_over.LayOver when the changes are for the emulator: nothing is packed
+    lay_over = None
+
     def __init__(self, original_zip, assets_dir, output_zip,
                  log_cb, phase_cb, progress_cb, done_cb):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb)
@@ -525,6 +528,8 @@ class TblWritePipeline(BasePipeline):
         else:
             self._log("  No modified files — output will rebuild the original.",
                       "info")
+        if self.lay_over is not None:
+            return self._hand_over(changed)
         # PAD-2157: the project's remote access setting rides the update (plugins/dp/remote_access.py)
         from . import remote_access as dp_remote
         try:
@@ -583,6 +588,35 @@ class TblWritePipeline(BasePipeline):
             f"{name_tip}Copy it (do not unzip) to the root of a USB stick and "
             f"install from Service -> Software -> USB Update.")
 
+    def _hand_over(self, changed):
+        """PAD-2770: what :meth:`_rebuild` would put in the update that the original has not, into ``self.lay_over``;
+        under the original's own version, which is the one the emulator has."""
+        from ...core import pad_temp
+        from .formats import top_version
+        import shutil
+        lay = self.lay_over
+        with zipfile.ZipFile(self.original_zip) as src:
+            names = {n.replace("\\", "/") for n in src.namelist()}
+        skip = "%s/delta" % top_version(names)
+        for rel, path in changed.items():
+            if rel in names and rel != skip and not is_ours(rel):
+                lay.put(rel, path)
+        for rel, path in self._find_extra_files(names):
+            lay.put(rel, path)
+        for rel, data in self._baked.items():
+            lay.put(rel, data)
+        lay.changed = len(changed)
+        scratch = pad_temp.mkdtemp(prefix="pad_play_modes_")
+        lay.at_end.append(lambda: shutil.rmtree(scratch, ignore_errors=True))
+        self.output_zip = os.path.join(scratch, "project.zip")          # the modes' folder is made beside it
+        said = self._modes_folder()
+        made = os.path.join(scratch, "project modes")
+        if os.path.isdir(made):
+            lay.modes_dir = os.path.join(made, "modes") if os.path.isdir(os.path.join(made, "modes")) else made
+        elif said:
+            lay.notes.append(said.strip())
+        self._done(True, "")
+
     def _rebuild(self, changed, base_version, target_version, compatible, pad_files=None):
         # Remap the base version prefix to the (newer) target version so the
         # machine treats the build as a fresh update, and write a fresh delta
@@ -599,60 +633,51 @@ class TblWritePipeline(BasePipeline):
         pad_files = pad_files or []
         replaced = {rel for rel, _data, _mode in pad_files}
         top = target_version or base_version
-        with zipfile.ZipFile(self.original_zip) as src:
-            members = src.infolist()
-            total = len(members)
-            orig_names = {m.filename.replace("\\", "/") for m in members}
-            with zipfile.ZipFile(self.output_zip, "w",
-                                 zipfile.ZIP_DEFLATED) as dst:
-                for i, m in enumerate(members):
-                    self._check_cancel()
-                    rel = m.filename.replace("\\", "/")
-                    # Drop the original delta marker — we write a fresh one.
-                    if rel == delta_marker or is_ours(rel):
+        # PAD-2769: what did not change goes over compressed as it is, only its name is new.  Made beside the
+        # output, which it becomes once it is whole.
+        partial = self.output_zip + ".partial"
+        try:
+            with zipfile.ZipFile(self.original_zip) as src, open(partial, "wb") as out:
+                plan = zip_patch.ZipPlan(src)
+                members = plan.namelist()
+                for name in members:
+                    rel, info = name.replace("\\", "/"), plan.source(name)
+                    # Drop the original delta marker: a fresh one is written.
+                    if rel == delta_marker or is_ours(rel) or (
+                            "/" in rel and rel.split("/", 1)[1] in replaced):
+                        plan.drop(name)
                         continue
-                    if pad_files and "/" in rel and rel.split("/", 1)[1] in replaced:
-                        continue
-                    out_name = remap(rel)
-                    # Preserve the original member's mode/mtime under the
-                    # remapped name (writestr with a copied ZipInfo).
-                    zi = zipfile.ZipInfo(out_name, date_time=m.date_time)
-                    zi.external_attr = m.external_attr
-                    zi.internal_attr = m.internal_attr
-                    zi.create_system = m.create_system
-                    zi.compress_type = zipfile.ZIP_DEFLATED
-                    if m.is_dir():
-                        dst.writestr(zi, b"")
-                    elif rel in self._baked:
-                        dst.writestr(zi, self._baked[rel])
-                    elif rel in changed:
-                        with open(changed[rel], "rb") as f:
-                            dst.writestr(zi, f.read())
-                    else:
-                        dst.writestr(zi, src.read(m.filename))
-                    if i % 25 == 0 or i == total - 1:
-                        self._progress(i + 1, total, out_name)
+                    if rel in self._baked:
+                        plan.put(name, self._baked[rel], date=info.date_time)
+                    elif rel in changed and not info.is_dir():
+                        plan.put_file(name, changed[rel], date=info.date_time)
+                    if remap(rel) != name:
+                        plan.rename(name, remap(rel))
 
                 # Fresh delta marker so the machine knows which installed
                 # versions this build can be applied on top of.
                 if target_version and compatible:
-                    dst.writestr(f"{target_version}/delta", ",".join(compatible))
-
+                    plan.put(f"{target_version}/delta", ",".join(compatible).encode())
                 for rel, data, mode in pad_files:
-                    zi = zipfile.ZipInfo(f"{top}/{rel}", date_time=time.localtime()[:6])
-                    zi.create_system = 3
-                    zi.external_attr = (0o100000 | mode) << 16
-                    zi.compress_type = zipfile.ZIP_DEFLATED
-                    dst.writestr(zi, data)
-
-                extras = self._find_extra_files(orig_names)
+                    plan.put(f"{top}/{rel}", data, mode)
+                extras = self._find_extra_files({n.replace("\\", "/") for n in members})
                 if extras:
                     self._log(f"  Appending {len(extras)} new file(s).", "info")
-                    for j, (rel, abs_path) in enumerate(extras):
-                        self._check_cancel()
-                        dst.write(abs_path, arcname=remap(rel))
-                        if j % 25 == 0 or j == len(extras) - 1:
-                            self._progress(j + 1, len(extras), f"append: {rel}")
+                for rel, abs_path in extras:
+                    plan.put_file(remap(rel), abs_path)
+
+                self._log(f"  {plan.copied()} unchanged file(s) copied as they are, {plan.packed()} packed.", "info")
+                plan.write(out, self._progress, lambda: self._cancelled,
+                           spool_dir=os.path.dirname(os.path.abspath(self.output_zip)), check=True)
+            os.replace(partial, self.output_zip)
+        except zip_patch.Cancelled:
+            self._check_cancel()
+            raise
+        except zip_patch.SourceError as e:
+            raise PipelineError("Repack", f"The original update is damaged ({e}). Download it again.") from e
+        finally:
+            if os.path.exists(partial):
+                os.remove(partial)
         if self.carry is not None:
             self.carry.member(self.output_zip, f"{top}/{NAME}" if top else NAME)
 

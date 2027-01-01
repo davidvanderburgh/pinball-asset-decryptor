@@ -17,7 +17,8 @@
 #   == Prepare ==, == Game ==, == Ready ==   (and `progress N` while copying)
 # Exit: 0 ready, 2 bad args / not root, 3 no disk space, 4 no Dutch Pinball
 # game on the image, 5 an update that does not install onto it, 6 the game
-# did not start, 8 the game exited during start-up.
+# did not start, 8 the game exited during start-up, 16 the project could
+# not be laid over.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/dppath.sh"
@@ -53,6 +54,15 @@ if [ $# -gt 0 ]; then
     BUILD=$DP_CACHE/$ZNAME
 fi
 echo "build=$BUILD"
+
+if [ -n "${PAD_PROJECT:-}" ]; then      # the open project's changes over it (PAD-2770)
+    . "$HERE/../xbox_emu/project.sh"
+    project_build "$DP_SLOT" || exit $?
+    if [ -f "$BUILD/root.ext4" ]; then  # Alice: a layer over the machine's disk (run_aaiw.sh)
+        mkdir "$BUILD/project" || exit 16
+        for d in "$BUILD"/*/; do [ "$d" = "$BUILD/project/" ] || mv "$d" "$BUILD/project/" || exit 16; done
+    fi
+fi
 
 echo "== Game =="
 ARGS=()

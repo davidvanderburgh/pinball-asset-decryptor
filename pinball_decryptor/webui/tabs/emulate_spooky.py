@@ -41,6 +41,7 @@ from ..emulate_jjp_common import (RigTabMixin, rig_off, audio_ctl_file,
                                   windows_python,
                                   share_distro)
 from ..box_saves import BoxSavesMixin
+from ..emulate_project import PlayProjectMixin
 from ..emulate_playlog import Keep
 from ..save_slots import REWIND_TIP
 from .base import TabService, rpc
@@ -84,7 +85,7 @@ CELLS = (
 )
 
 
-class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, TabService):
+class EmulateSpookyTab(PlayProjectMixin, BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, TabService):
     ns = "emulate_spooky"
     key = "Emulate Spooky"
     label = "Emulate"
@@ -131,6 +132,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         self._ph_proc = None
         self._ph_coils = collections.deque(maxlen=40)   # fired since the controller last looked
         self._ph_title = ""
+        self._ph_waits = False          # the project's changes are being prepared for one
         self._ph_t0 = 0.0
         #: the Cache window: open?, its entries by name, the selection
         self._cache_open = False
@@ -147,6 +149,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         else:
             note = ""
         self._init_box_saves()
+        self._init_project(self.spooky_emulate_file_var)    # PAD-2770
         self.set(intro=INTRO, file_tip=FILE_TIP, volume_tip=VOLUME_TIP,
                  switches_tip=SWITCHES_TIP, supported=spk.supported_names(),
                  platform=sys.platform, rig_ok=ok,
@@ -156,6 +159,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                  cells=[{"label": lbl, "key": k, "value": "—"}
                         for lbl, k in CELLS],
                  note=note, up=False, ready=False, game="", cache=None)
+        self._project_show()
         self._start_polling()
 
     # ------------------------------------------------------------------
@@ -172,6 +176,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
             self._restore_default_phases()
 
     def on_show(self):
+        self._project_show()
         self._show_own_phases()
         self._reload_volume()
         if self._polled_once and not self._busy:
@@ -242,8 +247,11 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         if not self._starting or self._cancelling:
             return False
         self._cancelling = True
+        self._project_cancel()
         self._set_go("Canceling…", False)
         self._log("Spooky: canceling the start…")
+        if self._ph_waits:              # a DMD game's: no rig has anything to end
+            return True
 
         def work():
             try:
@@ -547,7 +555,13 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         self.set(**kw)
 
     def _start_async(self):
-        path = self.file_path()
+        if self._refuse_off():
+            return
+        # PAD-2770: the open project's changes over its original, unless the Modes tab's Try it is what starts
+        job = None if getattr(self, "_pad_overlay", "") else self._project_job()
+        if job is False:
+            return
+        path = job.original if job else self.file_path()
         if not path:
             compat.messagebox.showinfo(
                 "Emulate",
@@ -567,9 +581,10 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
             compat.messagebox.showinfo("Emulate", "There is no file at\n%s"
                                        % path)
             return
-        if self._refuse_off():
-            return
         if spk.is_pinheck(path):
+            if job and not spk.in_box():
+                self._start_pinheck_project(path, job)
+                return
             # PAD-1422: a Try it from the Modes tab is the modes PRG, for this start only
             prg = getattr(self, "_pad_overlay", "") or ""
             self._pad_overlay = ""
@@ -603,6 +618,10 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                               "container; the very first start also builds "
                               "it and downloads the games' Python.")
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
+                project = self._project_env(job)
+                if project is None:
+                    self._project_stopped()
+                    return
                 rc = self._run_streaming(
                     spk.rig_cmd_root(
                         "watch.sh", _rig.wsl_path(path),
@@ -614,7 +633,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                         env=["PAD_VISIBLE=1", "PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=%s" % _rig.wsl_path(audio_ctl_file()),
                              "PAD_TITLE=%s" % spk.title_of(path)]
-                        + overlay + self._saves_env() + self._plog_env()
+                        + overlay + self._saves_env() + project + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 if self._cancelling:
@@ -627,6 +646,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
+                self._project_end(job)
                 self._release()
 
         threading.Thread(target=work, daemon=True,
@@ -636,7 +656,36 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
     # the pinHeck DMD games (PAD-320): no WSL, no rig - the game runs in a
     # window of its own on this PC's Python (tools/pinheck_emu/window.py)
     # ------------------------------------------------------------------
-    def _start_pinheck(self, path, prg=""):
+    def _start_pinheck_project(self, path, job):
+        """PAD-2770: a DMD game with the open project's changes: they are prepared first, then its window opens."""
+        self._busy = self._starting = self._ph_waits = True
+        self._cancelling = False
+        self._boot_begin(PinheckBoot)
+        self._set_go("Cancel", True)
+
+        def work():
+            project = None
+            try:
+                project = self._project_env(job, here=True)
+                if project is None:
+                    self._project_stopped()
+            except Exception as exc:                       # noqa: BLE001
+                self._start_broke(exc)
+            self._post(ready, project)
+
+        def ready(project):
+            self._ph_waits = self._busy = self._starting = False
+            go = project is not None and not self._cancelling
+            self._cancelling = False
+            folder = project[0].split("=", 1)[1] if project else ""
+            if not (go and self._start_pinheck(path, project=folder, job=job)):
+                self._project_end(job)
+            self._set_go(enabled=spk.can_run())
+            self._poll_now()
+
+        threading.Thread(target=work, daemon=True, name="pad-spooky-project").start()
+
+    def _start_pinheck(self, path, prg="", project="", job=None):
         if spk.in_box():
             # Their window runs on a Python of this computer's own, which
             # the Mac app does not have (it is one frozen program).
@@ -658,7 +707,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         self._plog_new_run()
         try:
             self._ph_proc = subprocess.Popen(
-                spk.pinheck_cmd(py, path, audio_ctl_file(), prg, bool(self.PLAYLOG)),
+                spk.pinheck_cmd(py, path, audio_ctl_file(), prg, bool(self.PLAYLOG), project),
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, creationflags=_rig.CREATE_FLAGS,
                 env=dict(os.environ, **dict(e.split("=") for e in self._rewind_env())))
@@ -669,8 +718,9 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
         self._ph_title = spk.title_of(path)
         self._ph_t0 = time.time()
         self._started_here = True
-        self._boot_begin(PinheckBoot)
-        threading.Thread(target=self._read_pinheck, args=(self._ph_proc,), daemon=True,
+        if job is None:
+            self._boot_begin(PinheckBoot)
+        threading.Thread(target=self._read_pinheck, args=(self._ph_proc, job), daemon=True,
                          name="pad-spooky-pinheck-out").start()
         if prg:
             self._log("Spooky: with your custom modes (Modes tab, Try it): %s" % prg)
@@ -689,7 +739,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
     def _pinheck_up(self):
         return self._ph_proc is not None and self._ph_proc.poll() is None
 
-    def _read_pinheck(self, proc):
+    def _read_pinheck(self, proc, job=None):
         """Read what the window prints until it closes: its first lines are
         the start's steps, and a pipe nobody empties would stop the game."""
         last, heard = "", Keep(None, self._plog_file())
@@ -705,6 +755,7 @@ class EmulateSpookyTab(BoxSavesMixin, RigTabMixin, SpookyMachineReplayMixin, Tab
                 continue
             last = line or last
             self._post(self._pinheck_line, proc, last)
+        self._project_end(job)              # the window read the changes when it opened
         self._post(self._pinheck_ended, proc, last)
 
     def _pinheck_line(self, proc, line):

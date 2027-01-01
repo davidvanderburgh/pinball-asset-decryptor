@@ -9,11 +9,12 @@ Exports ``pedretti_emulate_file_var`` (the run logic persists it per project).
 from .. import emulate_pedretti_core as core
 from ...plugins.pedretti.boot_steps import PedrettiBoot
 from ..box_saves import BoxSavesMixin
+from ..emulate_project import PlayProjectMixin
 from ..save_slots import REWIND_TIP
 from .emulate_cgc import EmulateCGCTab
 
 
-class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
+class EmulatePedrettiTab(PlayProjectMixin, BoxSavesMixin, EmulateCGCTab):
     ns = "emulate_pedretti"
     key = "Emulate Pedretti"
     exports = ("pedretti_emulate_file_var",)
@@ -51,6 +52,15 @@ class EmulatePedrettiTab(BoxSavesMixin, EmulateCGCTab):
     def __init__(self, window):
         super().__init__(window)
         self._init_box_saves()
+        self._init_project(self.pedretti_emulate_file_var)    # PAD-2770
+
+    def on_show(self):
+        super().on_show()
+        self._project_show()
+
+    def cancel(self):
+        self._project_cancel()
+        return super().cancel()
 
     def _status_of(self, kind):
         info = self._box_status(kind=kind)

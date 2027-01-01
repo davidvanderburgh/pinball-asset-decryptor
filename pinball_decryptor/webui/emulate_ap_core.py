@@ -26,6 +26,7 @@ import pathlib
 from pinball_decryptor.core import rigslot, runtime
 from pinball_decryptor.webui import macbox, rig as _rig
 from ..core import wsl_up as _wsl_up
+from .emulate_project import PROJECT_EXIT, PROJECT_EXIT_TEXT
 
 #: The rig ships next to this package.  ``PAD_AP_EMU_DIR`` moves it.
 DEFAULT_RIG_DIR = str(
@@ -52,6 +53,7 @@ EXIT_TEXT = {
     8: "The game started, then exited during start-up.",
     9: "Hot Wheels, Galactic Tank Force and Barry-O's BBQ Challenge run one "
        "at a time, and another one is already running.",
+    PROJECT_EXIT: PROJECT_EXIT_TEXT,
     macbox.UNSEEN: macbox.UNSEEN_TEXT,
 }
 

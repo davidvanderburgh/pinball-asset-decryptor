@@ -15,6 +15,7 @@ from . import macbox
 from ..core import rigslot, runtime
 from ..plugins.pedretti import formats
 from . import emulate_cgc_core as _cgc
+from .emulate_project import PROJECT_EXIT, PROJECT_EXIT_TEXT
 from .emulate_cgc_core import (  # noqa: F401 - the tab reads them here
     PHASES, POLL_FIRST_MS, POLL_IDLE_MS, POLL_MS, SETUP_BUSY, SETUP_LABEL,
     in_box, mem_text, parse_cache, playfield_script, setup_notice,
@@ -30,6 +31,7 @@ FUNHOUSE = ("Funhouse 2.0 can't be played in the emulator. Its program needs "
             "the PinSound board's own Linux, which is not in its updates.")
 #: watch.sh's exit codes that mean something a user can act on.
 EXIT_TEXT = {
+    PROJECT_EXIT: PROJECT_EXIT_TEXT,
     3: "There is not enough free space in the app's Linux to unpack this game "
        "(it needs about 500 MB). The Cache button lets you delete games "
        "unpacked earlier.",

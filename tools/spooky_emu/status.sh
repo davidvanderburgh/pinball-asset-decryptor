@@ -22,7 +22,7 @@ if spk_game_alive; then
     echo "build=$(basename "$B")"
     # Halloween and Ultraman have no version.txt: the build's name has it
     V=$(head -1 "$B/version.txt" 2>/dev/null | tr -d '')
-    echo "version=${V:-$(basename "$B" | sed 's/^[^_]*_//')}"
+    echo "version=${V:-$(basename "$B" | sed 's/~project.*//; s/^[^_]*_//')}"
     echo "pid=$P"
     echo "rss_kb=$(awk '/^VmRSS/ {print $2}' "/proc/$P/status" 2>/dev/null)"
     echo "uptime_s=$(ps -o etimes= -p "$P" 2>/dev/null | tr -d ' ')"

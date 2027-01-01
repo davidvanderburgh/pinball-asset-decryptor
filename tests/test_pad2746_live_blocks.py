@@ -139,7 +139,7 @@ def test_the_helper_hands_it_over_and_says_what_became_of_it(tmp_path):
     assert files.said_live("w-1") == (7, "no it has a menu now")
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("gcc") or not shutil.which("g++"),
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc") or not shutil.which("g++"),
                     reason="Jersey Jack's runtime is built with gcc, on Linux")
 def test_jersey_jack_takes_a_modes_new_code(tmp_path):
     """The mode runtime's own source around a fake game: the new library waits for the run, goes in, and plays."""

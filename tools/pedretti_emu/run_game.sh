@@ -29,7 +29,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 AUDIO=$(rigboard_audio "$VISIBLE" "$AUDIO")
-[ -z "$BUILD" ] && BUILD=$(ls -1td "$PED_CACHE"/*/ 2>/dev/null | head -1)
+[ -z "$BUILD" ] && BUILD=$(ls -1td "$PED_CACHE"/*/ 2>/dev/null | grep -v '~project' | head -1)
 case "$BUILD" in /*) ;; "") ;; *) BUILD=$PED_CACHE/$BUILD ;; esac
 BUILD=${BUILD%/}
 [ -n "$BUILD" ] && [ -f "$BUILD/.complete" ] ||

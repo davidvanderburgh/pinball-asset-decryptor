@@ -383,17 +383,17 @@ input[type=range] { accent-color: var(--accent); }
 .sharp-cell { position: relative; flex: 1 1 0; min-width: 0; max-width: 130px; aspect-ratio: var(--ar, 1.78); background: #0a0c10; border-radius: 4px; overflow: hidden; }
 .sharp-old { position: absolute; inset: 0; background-size: 2400% 100%; background-repeat: no-repeat; opacity: .38; }
 img.sharp-got { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; clip-path: inset(0 0 0 100%);
-  transition: clip-path 420ms var(--ease-out); }
+  transition: clip-path calc(var(--dur-slow) * 1.75) var(--ease-out); }
 img.sharp-got.on { clip-path: inset(0); }
-.sharp-got + .sharp-line { width: 2px; animation: sharp-pass 420ms var(--ease-out) both; }
+.sharp-got + .sharp-line { width: 2px; animation: sharp-pass calc(var(--dur-slow) * 1.75) var(--ease-out) both; }
 @keyframes sharp-pass { from { left: 100%; opacity: 1; } 80% { opacity: 1; } to { left: 0; opacity: 0; } }
 /* the emulator's job: the clip being made, and the ones done */
 .sharp-job { display: flex; gap: 12px; align-items: stretch; min-width: 0; }
 .sharp-now { position: relative; flex: 0 0 200px; aspect-ratio: 16 / 9; background: #0a0c10; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .sharp-pair { position: absolute; inset: 0; }
 .sharp-pair img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-.sharp-pair .sharp-cut { background: #0a0c10; clip-path: inset(0 calc(100% - var(--split)) 0 0); transition: clip-path 400ms linear; }
-.sharp-pair .sharp-line { transition: left 400ms linear; }
+.sharp-pair .sharp-cut { background: #0a0c10; clip-path: inset(0 calc(100% - var(--split)) 0 0); transition: clip-path calc(var(--dur-slow) * 5 / 3) linear; }
+.sharp-pair .sharp-line { transition: left calc(var(--dur-slow) * 5 / 3) linear; }
 .sharp-side { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
 .sharp-slots { display: flex; flex-wrap: wrap; gap: 4px; overflow: hidden; }
 .sharp-slot { position: relative; flex: 0 0 56px; height: 32px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }

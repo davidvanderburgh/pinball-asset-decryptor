@@ -184,7 +184,7 @@ def test_the_page_shows_it_read_only_and_never_sets_it():
 
 # ---- against the machine's own rules
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("gcc"), reason="needs gcc")
+@pytest.mark.skipif(not sys.platform.startswith("linux") or not shutil.which("gcc"), reason="the machine's modes build with gcc on Linux")
 def test_the_machines_rules_agree(tmp_path):
     env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "scripts"))
     r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "check_pad2801.py"), "his tour", "ability shield",

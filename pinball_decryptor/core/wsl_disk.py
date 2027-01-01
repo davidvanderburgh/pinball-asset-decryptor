@@ -586,7 +586,7 @@ _RIG_MIN_BYTES = 1 << 20
 #: Pinball's ``TBL_justin_113_v10+TBL-v1.15`` (a 3.8 GB game) and the PB I/O
 #: board's ``build-pbap141+pbap145`` were never listed without it (PAD-613).
 _RIG_PATH_RE = re.compile(
-    r"^/var/tmp/(pad_[a-z0-9_]+)/(cache/)?([A-Za-z0-9_.+\- ]+)$")
+    r"^/var/tmp/(pad_[a-z0-9_]+)/(cache/)?([A-Za-z0-9_.+~\- ]+)$")
 
 # One pass as root: for each rig root, whether a game of it is running (a
 # live pid in any of its *.pid files, or a process whose command line names

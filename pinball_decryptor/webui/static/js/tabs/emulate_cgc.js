@@ -9,7 +9,7 @@ import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
 import { GamepadCard } from "../core/gamepad_card.js";
 import { SaveStates } from "../core/savestates.js";
-import { VolumeControl, StateChip, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, PlayProject, SeeInGame, LogCard, introLines, WindowNote } from "./emulate_jjp_shared.js";
 import { CacheModal } from "./emulate_ap.js";
 
 export const css = true;
@@ -61,6 +61,7 @@ export function RigPage({ ns, fileKey, fileLabel, placeholder, cacheTitle }) {
             extra=${html`<${Button} kind="ghost" disabled=${!s.rig_ok} onClick=${() => call(`${ns}.open_cache`)}
               title="Shows the games the emulator keeps unpacked in the app's Linux. Deleting one frees the space now, and it is unpacked again on its next Start.">Cache…<//>`} />
           <span class="small muted">${s.file_tip}</span>
+          <${PlayProject} ns=${ns} s=${s} />
         <//>
         ${s.title_note ? html`<${Note} kind="info">${s.title_note}<//>` : null}
         ${s.note ? html`<${Note} kind="warn">${s.note}<//>` : null}

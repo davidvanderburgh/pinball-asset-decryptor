@@ -106,7 +106,7 @@ done
 
 : > "$BOX/mounts"
 if [ "$R_RIG" = dp ] && [ -f "${ARGS[0]:-}/root.ext4" ]; then       # Alice (run_aaiw.sh)
-    at=$R_ROOT/lower/$(basename "${ARGS[0]}"); mkdir -p "$at"
+    at=$(basename "${ARGS[0]}"); at=$R_ROOT/lower/${at%%~project*}; mkdir -p "$at"
     printf '%s\t%s\n' "$at" "${ARGS[0]}/root.ext4" > "$BOX/mounts"
 fi
 

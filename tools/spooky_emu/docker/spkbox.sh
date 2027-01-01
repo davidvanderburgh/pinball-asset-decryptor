@@ -79,12 +79,14 @@ box_up() { docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$NAME"; }
 # ctl_sync below), which the volume keeper and the playfield window share.
 BOX_CTL_DIR=/tmp/pad_ctl
 BOX_CTL=$BOX_CTL_DIR/audio_ctl.json
+BOX_PROJECT=/pad/in/PAD_PROJECT
 box_env() {
     local v
     for v in PAD_SLOT PAD_LABEL PAD_PLAYLOG PAD_VISIBLE PAD_HIDDEN PAD_AUDIO PAD_AUDIO_ASKED \
              PAD_TITLE PAD_GAMEKEYS SPK_GL SPK_FRESH; do
         [ -n "${!v:-}" ] && printf '%s\n' "-e" "$v=${!v}"
     done
+    [ -n "${PAD_PROJECT:-}" ] && printf '%s\n' "-e" "PAD_PROJECT=$BOX_PROJECT"
     [ -n "${PAD_AUDIO_CTL:-}" ] && printf '%s\n' "-e" "PAD_AUDIO_CTL=$BOX_CTL"
 }
 box_exec() {            # <script> [args...]: as root, stdin passed through
@@ -156,6 +158,8 @@ if [ "$(uname -s)" = Darwin ] && ! under_home "$APP"; then
     mkdir -p "$STAGE/tools/spike2_emu/docker" "$STAGE/pinball_decryptor/plugins/spooky" || exit 1
     # over the top, never rm -rf first: a live box has this folder mounted
     cp -R "$T/spooky_emu" "$T/proc_emu" "$T/ap_emu" "$T/replay" "$STAGE/tools"/ \
+        && mkdir -p "$STAGE/tools/xbox_emu" \
+        && cp "$T"/xbox_emu/project*.sh "$T/xbox_emu/lay_over.py" "$STAGE/tools/xbox_emu"/ \
         && cp -R "$T/spike2_emu/pfweb.py" "$T/spike2_emu/prebuilt.sh" "$T/spike2_emu/rig_room.sh" "$T/spike2_emu/room_follow.py" "$T/spike2_emu/pfpage" "$STAGE/tools/spike2_emu"/ \
         && cp "$T/blkwatch_core.py" "$T/modebot_core.py" "$STAGE/tools"/ \
         && cp "$T/spike2_emu/docker/boxctl.py" "$STAGE/tools/spike2_emu/docker"/ \
@@ -250,6 +254,15 @@ docker exec "$NAME" test -f "/pad/files/$UPD_BASE" || {
     echo "[box] read the update file. Move it under your home folder (Downloads is" >&2
     echo "[box] fine) and Start again." >&2
     docker rm -f "$NAME" >/dev/null 2>&1; exit 4; }
+
+# The open project's changes (PAD-2770) are COPIED in: the app makes them in macOS's temp folder, which the engine does
+# not share.
+if [ -n "${PAD_PROJECT:-}" ]; then
+    COPYFILE_DISABLE=1 tar -C "$PAD_PROJECT" -cf - . | docker exec -i -u 0 "$NAME" sh -c \
+        "mkdir -p $BOX_PROJECT && tar --no-same-owner -xf - -C $BOX_PROJECT" || {
+        echo "[box] your project's changes could not be copied into the container" >&2
+        docker rm -f "$NAME" >/dev/null 2>&1; exit 16; }
+fi
 
 echo "[box] the picture is at vnc://:$PAD_VNC_PASSWD@localhost:$PORT (Screen Sharing)"
 

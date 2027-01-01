@@ -18,7 +18,7 @@
 # and `progress <pct>` lines while unpacking.
 # Exit: 0 ready, 2 bad args / not root, 3 no disk space, 4 not a game this
 # emulator runs, 5 unpack failed / no game in it, 6 the game did not reach
-# attract mode, 7 the one-time setup failed.
+# attract mode, 7 the one-time setup failed, 16 the project could not be laid over.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/pbpath.sh"
@@ -45,6 +45,12 @@ rc=${PIPESTATUS[0]}
 [ "$rc" = 0 ] || exit "$rc"
 BUILD=$(sed -n 's/^build=//p' "$PREP" | tail -1)
 [ -n "$BUILD" ] || exit 5
+
+if [ -n "${PAD_PROJECT:-}" ]; then      # the open project's changes over it (PAD-2770)
+    . "$HERE/../xbox_emu/project.sh"
+    project_build "$PB_SLOT" opt/game || exit $?      # the part prepare.sh unpacks
+    pb_loader "$BUILD" || exit 16
+fi
 
 echo "== Board =="
 ARGS=()

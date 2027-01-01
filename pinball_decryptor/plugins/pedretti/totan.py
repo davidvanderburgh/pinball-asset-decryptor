@@ -164,6 +164,9 @@ class TotanExtractPipeline(BasePipeline):
 
 
 class TotanWritePipeline(BasePipeline):
+    #: PAD-2770: a core.lay_over.LayOver when the changes are for the emulator: nothing is packed
+    lay_over = None
+
     PLAN_KIND = "pedretti-totan-write"
     PLAN_BEFORE = WRITE_STEPS
     PLAN_PHASES = (
@@ -249,6 +252,13 @@ class TotanWritePipeline(BasePipeline):
             self._log("  The score feed put into the game program", "success")
         return n
 
+    def _hand_over(self, new, changed):
+        """PAD-2770: what the update built otherwise would have that the original has not, into ``self.lay_over``."""
+        for rel, path in new.items():
+            self.lay_over.put(rel, path)
+        self.lay_over.changed = changed
+        self._done(True, "")
+
     def _run(self):
         self._set_phase(0)
         root = totan_root(self.original_zip)
@@ -288,7 +298,7 @@ class TotanWritePipeline(BasePipeline):
                     self._log(f"    {r}", "info")
         modes = self._modes()
         settings = not DS.is_empty(self.default_settings)
-        if not (sounds or pictures or loose or modes or settings):
+        if self.lay_over is None and not (sounds or pictures or loose or modes or settings):
             raise PipelineError("Scan",
                 "Nothing has been changed, so there is nothing to put in an "
                 "update. Swap a sound or a picture, edit a line of text, "
@@ -303,6 +313,8 @@ class TotanWritePipeline(BasePipeline):
                 new.setdefault(rel, self._path(rel))
             n_modes = self._put_modes(modes, new, work) if modes else 0
             n_set = self._put_settings(new, work) if settings else 0
+            if self.lay_over is not None:
+                return self._hand_over(new, len(changed))
             if not new:
                 raise PipelineError("Scan",
                     "No default setting was changed, so there is nothing to "
@@ -323,7 +335,10 @@ class TotanWritePipeline(BasePipeline):
                 if os.path.exists(tmp):
                     os.remove(tmp)
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            if self.lay_over is None:
+                shutil.rmtree(work, ignore_errors=True)
+            else:                               # the rig reads the files in it: gone when the start is over
+                self.lay_over.at_end.append(lambda: shutil.rmtree(work, ignore_errors=True))
 
         self._set_phase(3)
         size = os.path.getsize(self.output_zip)

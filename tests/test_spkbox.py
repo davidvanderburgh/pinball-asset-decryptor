@@ -33,6 +33,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
              "$a/tools/spike2_emu/pfpage" "$a/tools/spike2_emu/docker" \
              "$a/pinball_decryptor/plugins/spooky"
     echo x > "$a/tools/spooky_emu/watch.sh"
+    mkdir -p "$a/tools/xbox_emu"; echo x > "$a/tools/xbox_emu/project.sh"; echo x > "$a/tools/xbox_emu/lay_over.py"
     echo x > "$a/tools/spike2_emu/pfweb.py"; echo x > "$a/tools/spike2_emu/prebuilt.sh"
     echo x > "$a/tools/spike2_emu/rig_room.sh"; echo x > "$a/tools/spike2_emu/room_follow.py"
     echo x > "$a/tools/spike2_emu/docker/boxctl.py"
@@ -143,6 +144,18 @@ def test_try_its_folder_is_copied_into_the_box():
 
 
 @needs_bash
+def test_the_projects_changes_are_copied_into_the_box():
+    """PAD-2770: the app makes them in macOS's temp folder, which colima does not share."""
+    rc, text = _box("home/dev", 'watch.sh "$W/home/games/ac-gamecode.pkg"', env='PAD_PROJECT="$W/home/games"')
+    assert rc == 0, text
+    log = text.split("--LOG--", 1)[1]
+    copy = [ln for ln in _lines(log, "DOCKER exec ") if "tar --no-same" in ln]
+    watch = [ln for ln in _lines(log, "DOCKER exec ") if "watch.sh" in ln]
+    assert len(copy) == 1 and "/pad/in/PAD_PROJECT" in copy[0]
+    assert "-e PAD_PROJECT=/pad/in/PAD_PROJECT" in watch[0]
+
+
+@needs_bash
 def test_a_failed_start_removes_the_box():
     rc, text = _box("home/dev", 'watch.sh "$W/home/games/ac-gamecode.pkg"',
                     env="FAKE_RC=6")
@@ -172,7 +185,8 @@ def test_an_installed_app_is_copied_under_home_with_the_games_keys():
     assert stage + ":/pad/app:ro" in run
     assert "/apps/app:/pad/app" not in run
     listing = text.split("--LOG--", 1)[1]
-    for f in ("games.py", "watch.sh", "pfweb.py", "prebuilt.sh", "rigboard.sh", "boxctl.py", "blkwatch_core.py", "modebot_core.py"):
+    for f in ("games.py", "watch.sh", "pfweb.py", "prebuilt.sh", "rigboard.sh", "boxctl.py", "blkwatch_core.py", "modebot_core.py",
+              "project.sh", "lay_over.py"):
         assert f in listing, listing
 
 

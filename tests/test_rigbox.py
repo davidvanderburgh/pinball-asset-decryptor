@@ -41,6 +41,7 @@ for a in "$W/apps/app" "$W/home/dev/app"; do
              spooky_emu jjp_emu padvm proc_modes replay rigbox; do
         mkdir -p "$t/$r"; echo x > "$t/$r/watch.sh"; echo x > "$t/$r/start.sh"
     done
+    mkdir -p "$t/xbox_emu"; for f in project.sh project_kept.sh lay_over.py boxrigs.sh; do echo x > "$t/xbox_emu/$f"; done
     mkdir -p "$t/spike2_emu/docker" "$t/spike2_emu/pfpage" "$t/spike2_emu/codeselect" \
              "$p/core/video_mode/engine" "$p/plugins/ap" "$p/plugins/bof" "$p/plugins/cgc" \
              "$p/plugins/stern" "$p/plugins/pinball2000"
@@ -271,13 +272,13 @@ def test_an_installed_app_is_copied_under_home():
               "tools/spike2_emu/docker/boxctl.py", "tools/spike2_emu/pfweb.py", "tools/spike2_emu/prebuilt.sh",
               "plugins/ap/games.py", "plugins/bof/pck.py", "plugins/cgc/mods.py",
               "tools/spike1_emu/start.sh", "plugins/stern/spike1.py",
-              "plugins/pinball2000/chips.py"):
+              "plugins/pinball2000/chips.py", "tools/xbox_emu/project.sh", "tools/xbox_emu/lay_over.py"):
         assert stage + "/" in staged and f in staged, f
 
 
 @needs_bash
 @pytest.mark.parametrize("var", ["PADMODES_DIR", "PADVM_DIR", "BOF_PAD_OVERLAY",
-                                 "PAD_MODS"])
+                                 "PAD_MODS", "PAD_PROJECT"])
 def test_try_its_folder_is_copied_in(var):
     """It can sit in macOS's temp folder, which colima does not share."""
     rc, said, log = _box("ap watch.sh %s" % GAME, env='%s="$W/try"' % var)
@@ -285,6 +286,18 @@ def test_try_its_folder_is_copied_in(var):
     assert "COPIED ./mode.so" in log
     (watch,) = _calls(log, "DOCKER exec ", "watch.sh")
     assert "-e %s=/pad/in/%s" % (var, var) in watch
+
+
+@needs_bash
+def test_the_game_kept_from_the_last_start_is_asked_for_by_its_key():
+    """PAD-2770: no folder to copy in, and the question is asked before there is a box."""
+    rc, said, log = _box("bof watch.sh %s" % GAME, env="PAD_PROJECT=kept:abc")
+    assert rc == 0, said
+    (watch,) = _calls(log, "DOCKER exec ", "watch.sh")
+    assert "-e PAD_PROJECT=kept:abc" in watch and not [ln for ln in log if "/pad/in/" in ln]
+    rc, said, log = _box("bof ../xbox_emu/project_kept.sh bof abc")
+    (ask,) = _calls(log, "DOCKER run ", "project_kept.sh")
+    assert "--rm" in ask
 
 
 @needs_bash

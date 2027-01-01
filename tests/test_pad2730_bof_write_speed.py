@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 
 import pytest
@@ -232,8 +233,8 @@ def _update(tmp_path, monkeypatch, tree=None, **env):
         (tree / ".from_card").mkdir()
     for k, v in env.items():
         monkeypatch.setenv(k, v)
-    monkeypatch.setenv("GNUPGHOME", str(tmp_path / "gnupg"))
-    os.makedirs(tmp_path / "gnupg", mode=0o700, exist_ok=True)
+    # not in tmp_path: a Mac's is too long for the socket of gpg's agent (104 characters); conftest's temp folder is short
+    monkeypatch.setenv("GNUPGHOME", tempfile.mkdtemp())
     p = _pipe(X.MacExecutor(), monkeypatch, "darwin")
     p.executor._EXTRA_PATH = env.get("PATH", "/usr/bin")
     p.carry = None

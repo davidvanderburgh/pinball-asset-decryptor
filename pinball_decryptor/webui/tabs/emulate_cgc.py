@@ -693,11 +693,30 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         threading.Thread(target=work, daemon=True,
                          name="pad-cgc-load").start()
 
+    # PAD-2770: playing the open project.  Chicago Gaming's Write goes into a card image in place, so only a tab on
+    # this one with webui/emulate_project.py's mixin (Pedretti Gaming) does anything here.
+    def _project_job(self):
+        return None
+
+    def _project_env(self, job):
+        return []
+
+    def _project_stopped(self):
+        pass
+
+    def _project_end(self, job):
+        pass
+
     def _start_async(self):
         # for this start only, also when it is refused below
         mods, self._mods_dir = self._mods_dir, ""
         room, self._room = self._room, False
-        path = self.file_path()
+        if self._refuse_off():
+            return
+        job = None if mods or room else self._project_job()
+        if job is False:
+            return
+        path = job.original if job else self.file_path()
         if not path:
             compat.messagebox.showinfo(
                 "Emulate",
@@ -710,8 +729,6 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
         kinds = self.core.kinds_to_try(path)
         if not kinds:
             compat.messagebox.showinfo("Emulate", self.core.refusal(path))
-            return
-        if self._refuse_off():
             return
         self._kind = kinds[0]
         title = self.core.title_of(path) or self.MAKER
@@ -745,6 +762,11 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
                 if self.core.in_box():
                     self._log(self.LOG_PREFIX + macbox.FIRST_START)
                 timesync.quiet_clocks_async(self._log)   # PAD-1307: the clock
+                project = self._project_env(job)
+                if project is None:
+                    self._project_stopped()
+                    return
+                env.extend(project)
                 mark = wslg_windows.new_mark()
                 env.append("%s=%s" % (wslg_windows.RUN_MARK, mark))
                 for kind in kinds:
@@ -768,6 +790,7 @@ class EmulateCGCTab(SaveSlotsMixin, RigTabMixin, TabService):
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
+                self._project_end(job)
                 self._release()
 
         threading.Thread(target=work, daemon=True,

@@ -5084,7 +5084,7 @@ def _runtime_class(base):
             if AV.on(self.game):                                       # PAD-2375: game_sounds
                 AV.on(self.game).sound.refuse = self.mix.refused
             self.co_cur, self.co_banner_until, self.co_sc, self.co_n = None, 0.0, [0, 0, 0, 0], 0   # PAD-2137
-            seen = []
+            seen = self.pad_seen = []
             self.blocks = PBK.Player(PBK.Host(self, {"log": log, "award": pad_award, "balls": _balls_in_play,
                                                      "player": _player_index, "item": _item, "priority": PRIORITY,
                                                      "save_left": own_save_left, "save_set": own_save_set,
@@ -5150,6 +5150,22 @@ def _runtime_class(base):
             self.holds.install()
             if any(m.get("in_place_of") for m in modes) or self.blocks.claims() or self.holds.on:
                 self.pad_hook_queue()
+
+        def pad_live_switches(self, m, b):
+            """PAD-2746: what a mode changed while the game runs hears and takes the place of -> "", or why that needs
+            the game to start again."""
+            menu = [b.name_of("bsw", i) for i in b.buttons] if b.menus else []
+            if [n for n in menu if n and n not in self.pad_keys.names]:
+                return "it has a menu now"
+            names = b.switch_names() + (list(_switch_names(self.game).values()) if b.any_switch() else [])
+            for n in names:
+                if n not in self.pad_seen:
+                    self.pad_seen.append(n)
+                    self.add_switch_handler(name=n, event_type="active", delay=None, handler=self.pad_switch)
+            if any(h[0] == "place" for h, _b in b.scripts) and not getattr(
+                    getattr(getattr(self.game, "modes", None), "add", None), "pad_hooked", False):
+                self.pad_hook_queue()
+            return ""
 
         def pad_hook_queue(self):
             """in_place_of (PAD-1508): every mode the game starts goes through game.modes.add

@@ -72,6 +72,7 @@ NV=$CGCPF_ROOT/nv$CGCPF_SLOT/$NVNAME
 [ "${CGCPF_FRESH:-0}" = 1 ] && rm -rf "$NV"
 mkdir -p "$NV"
 cp "$CGCPF_SHIM" "$CGCPF_RIG/io/pfshim.so"
+rig_clock "$CGCPF_RIG" padspeed_arm.so || exit 1    # the game's clock, which Rewind takes back with it
 python3 "$CGCPF_TOOLS/sw.py" home               # balls home, the coin door shut
 python3 "$CGC/cgcswitches.py" --rig cgcpf "$CGCPF_RIG" || echo "run_game.sh: no switch table" >&2
 [ "$AUDIO" = 1 ] && mkfifo "$CGCPF_RIG/io/audio.fifo"
@@ -92,7 +93,7 @@ chown -R "$UID_:$GID_" "$CGCPF_RIG/io" "$CGCPF_RIG/tmp" "$NV"
 echo "$BUILD" > "$CGCPF_RIG/build"
 
 ENVS="PATH=/usr/bin:/bin HOME=/home/ubuntu PF_RIG=/pfrig/io PF_NV=/pfnv PF_MODES=${CGCPF_MODES:-} \
-PF_SHIMLOG=/pfrig/io/shim.log LD_PRELOAD=/pfrig/io/pfshim.so\$OWN$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
+PF_SHIMLOG=/pfrig/io/shim.log PAD_SPEED=/pfrig/padspeed LD_PRELOAD=/pfrig/padspeed.so:/pfrig/io/pfshim.so\$OWN$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
 SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG"
 # The disk driver writes inside the chroot: the io folder is /pfrig/io there.
 if [ "$AUDIO" = 1 ]; then
@@ -161,6 +162,7 @@ for i in $(seq 1 ${CGCPF_BOOT_S:-600}); do
     if grep -q "Starting pin_gameloop" "$LOG" 2>/dev/null && [ "$(cgcpf_state)" = 1 ]; then
         echo "Ready: $NAME, slot $CGCPF_SLOT (attract)"
         [ -n "${CGCPF_AUDIO_FILE:-}" ] && ln -sf "$CGCPF_RIG/io/audio.raw" "$CGCPF_AUDIO_FILE"
+        cgcpf_rewind_on
         rigboard_post cgcpf "$CGCPF_SLOT" "$(cgcpf_game_pid)" "$NAME" "$TITLE" "$VISIBLE" "$AUDIO"
         exit 0
     fi

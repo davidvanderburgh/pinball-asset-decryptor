@@ -1911,6 +1911,28 @@ A function that fails is left there, logged, and the mode goes on. After five fa
 next power-up, and the mode goes on by its form. A function that does not return in time is switched off at once. The two
 exceptions are GDScript, above, and Pinball Brothers' C, where the code runs inside the game's own program.
 
+## Changing a Blocks mode while the game runs (PAD-2746)
+
+Save a Blocks mode while Try it's game is up and its new rules go into that game: JJP, Spooky, BoF, Pinball
+Brothers, American Pinball and Dutch Pinball. A mode that is running takes them when its run is over. A mode
+saved while the game starts goes in once the game is up.
+
+Only the emulator does this. The switch is the `PAD_BLK_DIR` folder (or `live <key> <serial> <base64>` for the watch
+helper, `tools/blkwatch_core.py`), which only Try it sets. The runtime on a machine has the same code, but without that
+folder it never looks for a change.
+
+1. The app stages the saved mode again and compares it with what the game was started with (`core/live_blocks.py`). If
+   anything but the rules differs (name, shots, clip, screen, sound), the page says what, and Try it starts the game again.
+2. The helper writes the new rules to `live_<key>.swap` in that folder.
+3. The runtime loads them between two ticks and answers in `live_<key>.done`: `ok`, `wait` (the mode is running) or
+   `no <why>`. Rules that do not load leave the old ones in.
+
+The mode's own variables and timers start again. Shared and saved variables keep their values.
+
+Jetsons, Domino's and Rob Zombie hold all their modes in one program, so the whole program is changed, at a moment when
+no mode runs and no ball save is on (`tools/pinheck_emu/blockwatch.py`). Modes whose rules did not change keep their
+variables. With a mode written in C in the same project, a change needs Try it again.
+
 ## A mode's own sounds, music, picture and video (PAD-1352)
 
 The files sit in the mode folder beside the `.mode` files and travel with them

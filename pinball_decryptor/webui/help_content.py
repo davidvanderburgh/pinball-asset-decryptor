@@ -746,9 +746,10 @@ HELP_CONTENT = {
             "**Record a clip…** films a replacement with your webcam, or records the screen. "
             "Right-click a video and pick it, or press **Record…** above the replacement.",
             "- Pick **Webcam** or **Screen**. The outline on the picture is the slot's shape.\n"
-            "- **Record** counts down from 3, then records for up to 2 minutes. **Stop** ends it.\n"
+            "- **Record** counts down from 3, then records. **Stop** ends it. The longest recording is 2 minutes.\n"
+            "- **Stop at the original's length** ends the recording by itself when it is as long as the clip it replaces. It is on by default for the webcam and off for the screen.\n"
             "- To record the screen, press **Record**, switch to what you want to show, then come back and press **Stop**.\n"
-            "- Pick a **Microphone** to record sound too. It is off by default.\n"
+            "- Pick a **Microphone** to record sound too. The bar beside it shows how loud it is. It is off by default.\n"
             "- After **Stop**, **Use part of a clip** opens on the recording, so you can trim and crop it.\n"
             "- The recording you use is saved in the project's **Recorded clips** folder. One you do not use is deleted. "
             "Recordings stay on this computer.",
@@ -2113,7 +2114,8 @@ HELP_CONTENT = {
             "(hardest) to **+3** (easiest). Pick saved names on the phone before a game, and each player gets their own "
             "level on their turns. A new name starts at 0. After five or more games the app can suggest a level, and you "
             "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
-            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player.",
+            "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player. On Alice's "
+            "Adventures in Wonderland the players pick their handicap at the machine instead.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "
@@ -2127,7 +2129,8 @@ HELP_CONTENT = {
             "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
-            "They stay until you change or clear them. The machine needs its score feed set to this computer.",
+            "They stay until you change or clear them. The machine needs its score feed set to this computer. Alice's "
+            "Adventures in Wonderland sends the names with its scores, but does not show or speak them.",
             "- **Champion photos**: after a high score, the phone page offers to take a photo, and the machine "
             "shows it between games. Not on Chicago Gaming machines.\n"
             "- **League night** draws the matches for a night with friends. Scores fill in from each machine's score "
@@ -2153,7 +2156,7 @@ HELP_CONTENT = {
             "**Let chat vote**. You choose what chat can pick. While a vote is open, the page shows the time left and marks the "
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
-            "and Pedretti machines can't take votes.",
+            "machines, Pedretti machines and Alice's Adventures in Wonderland can't take votes.",
             "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
             "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
             "backed up first, and **Undo the last change** puts it back.",
@@ -2251,6 +2254,25 @@ HELP_CONTENT = {
             "page closes by itself after about 45 seconds when nobody types.",
             {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
                      "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
+        ]),
+        ("Score feed on Stern Whitestar", [
+            "A Whitestar machine (Stern's games from 1999 to 2006, like The Lord of the Rings and Terminator 3) has no "
+            "networking and no serial plug. The score feed sends the scores out of an unused pin of its driver board. A "
+            "small board or a computer beside the machine posts them to your server.\n\n"
+            "- **In the app:** tick **Score feed**, type your server's address, then build the ROM zip on the Write tab. "
+            "Click **Save the relay program...** and follow the README in the folder.\n"
+            "- **Chip:** the zip has a new file for the CPU chip. Burn it to a 1 Mbit EPROM (27C010 or 27C1001) and fit it "
+            "in U210. Keep the original chip.\n"
+            "- **Pin:** **J3 pin 11** on the I/O power driver board. GND is the test loop near CN7 on the CPU/Sound board.\n"
+            "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a 1 kOhm and a 2 kOhm resistor, or a PC with a 5 V USB "
+            "serial adapter.\n"
+            "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
+            "default.\n\n"
+            "It does not fit in Ripley's Believe It or Not! 3.20, whose chip is full, or in Monopoly, "
+            "which uses that pin itself. Players are not asked for initials.",
+            {"note": "If anything is plugged into J3, do not use the score feed on that machine: some UK machines drive a "
+                     "coil from this pin. Never wire it straight to an ESP32, an ESP8266 or a Raspberry Pi: it gives 5 V, "
+                     "which can damage a 3.3 V pin.", "kind": "warn"},
         ]),
         ("Mode boards", [
             "**Mode boards** compares scores on a custom mode you share with other owners. Each machine sends its best "
@@ -2634,15 +2656,25 @@ HELP_CONTENT = {
             "handicap can race the best game but does not replace it. The line is hidden while one of your modes is running.",
         ]),
         ("Duel: two machines race the same game (Stern Spike 2)", [
-            "**Duel** lets two machines of the same game on your network race each other. On the Network tab's Score feed "
+            "**Duel** lets two machines of the same game race each other, on your network or over the internet. On the Network tab's Score feed "
             "page, tick **Put Duel on the card**, give the machine a name, then Write. Do the same for the other machine. "
             "On both, set **DUEL** to On in the operator menu (it is Off by default).\n\n"
             "Start a game on one machine, then start one on the other while the first is still on ball 1. A small line "
             "on both screens shows who is ahead and by how much. When both games are over, both screens name the winner.\n\n"
             "Each game has one player, and it must be a standard game. If a second player joins, or a machine is switched "
             "off or leaves the network, the duel ends with no winner and the other game carries on.\n\n"
-            "A Pro can play a Premium or an LE of the same game. Both machines must be on the same home network, and that "
+            "A Pro can play a Premium or an LE of the same game. At home, both machines must be on the same network, and that "
             "network must let its devices talk to each other: many guest networks do not.",
+            "**Over the internet:** two machines with the same duel code race each other from anywhere. In the Duel card, click "
+            "**Make a code** and send the code to your friend, who types it in the Duel card on their computer. Both write their "
+            "cards and set **DUEL** to On. Then start a game on one machine, and one on the other while the first is still on "
+            "ball 1.\n\n"
+            "If a line is slow or drops, the game goes on and the screen shows the rival's last score until the line is back. "
+            "After 45 seconds without it the duel ends with no winner.\n\n"
+            "The machine's name and its scores go through a relay on the internet, which keeps neither. **Relay** is empty to "
+            "use PAD's. To run your own, start `python -m pinball_decryptor.duel_relay` on a computer both machines can reach, "
+            "and type its address on both computers. The code is written on the card, so make a new one if you give the "
+            "card's image away.",
             "The app can draw the race: both scores as bars, the leader on top, a notch for each ball that ended, and the "
             "winner at the end. It is shown under **Duel** on the Score feed page and on the TV page. At least one of the two"
             " machines must send its scores to this computer, with **Also during the game** ticked.",
@@ -5734,7 +5766,7 @@ PREVIEW_HELP = {
                 "sound file reaches it in a few seconds. For a longer sound, a sound added or "
                 "taken away, a new clip, or a screen turned on or off, stop the run and press "
                 "Try it again.\n"
-                "- On Spike 2, a change to a mode made of blocks goes into the running game a few "
+                "- A change to a mode made of blocks goes into the running game a few "
                 "seconds after you make it. If that mode is being played, the change waits "
                 "until it is over. The line under Try it says when the new rules are in.\n"
                 "- A new clip, screen or other file in a mode made of blocks needs the game to "
@@ -6488,8 +6520,8 @@ def _proc_modes_help(key):
                if key == "ap" else
                "**The Big Lebowski:** **Build** makes a folder of your modes. On the Multi-boot tab, choose it in the "
                "Custom modes row and write the card: the game plays your modes from its next start.\n\n"
-               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes and the files "
-               "you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
+               "**Alice's Adventures in Wonderland:** build an update on the Write tab. It holds your modes, the score feed's "
+               "settings and the files you changed. Put it on a USB stick, plug the stick into the machine and switch the machine on. When the "
                "update is done, switch it off and on once more.")
     return [
         ("What it's for", [
@@ -7054,3 +7086,29 @@ for _key, _note in _BOX_SAVES_NOTES.items():
     if _key == "Emulate PB":
         _warm.append("- Predator always boots. That is quicker for it.")
     HELP_CONTENT[_key].insert(_at + 1, ("Faster starts after an edit", _warm))
+
+# Rewind, on every emulator that has it (PAD-2547, PAD-2735).
+_REWIND = (
+    "**Rewind** takes the game back about 10 seconds, with the ball, score and lit shots as they were. "
+    "It does not work on a Mac.\n"
+    "- Press F8, or **Rewind** in the %s. Press it again to go back further, up to a minute.\n"
+    "- A key you hold stays held.\n"
+    "- High scores and settings the game has saved stay saved.\n"
+    "- On by default. Untick **Rewind** before you start a game to save memory.")
+_REWIND_BOX = "It works on a game started with **Allow save states** ticked."
+_REWIND_NOTES = {
+    "Emulate": ("playfield window", None),
+    "Emulate Spike1": ("switch window", None),
+    "Emulate CGC": ("playfield window", None),
+    "Emulate Pedretti": ("playfield window", None),
+    "Emulate DP": ("playfield window", _REWIND_BOX),
+    "Emulate AP": ("playfield window", _REWIND_BOX),
+    "Emulate PB": ("playfield window", _REWIND_BOX),
+    "Emulate BoF": ("playfield window", _REWIND_BOX),
+    "Emulate Spooky": ("playfield or switch window", "A game with a dot-matrix display can always go back. The others have to be started with "
+                       "**Allow save states** ticked."),
+}
+for _key, (_where, _note) in _REWIND_NOTES.items():
+    _at = next((i for i, s in enumerate(HELP_CONTENT[_key])
+                if s[0] in ("Save states", "Good to know")), len(HELP_CONTENT[_key]))
+    HELP_CONTENT[_key].insert(_at, ("Rewind", [_REWIND % _where] + ([_note] if _note else [])))

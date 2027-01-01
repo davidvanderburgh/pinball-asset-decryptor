@@ -85,6 +85,12 @@ def prune_pics(now=None):
         pass
 
 
+#: PAD-2735. One setting for every maker: the Spike 2 tab's own tick (``emulate_rewind`` in settings.json).
+REWIND_TIP = ("Lets you take the game back 10 seconds and try again. Press F8 or the {where} Rewind button, "
+              "up to six times in a row. On by default. Untick it to save memory on a small PC. Takes effect "
+              "the next time the game starts.")
+
+
 class SaveSlotsMixin:
     #: the word in front of the log's lines
     SLOTS_LOG = "Spike 1"
@@ -93,6 +99,14 @@ class SaveSlotsMixin:
     SLOTS_LOAD = "s1restorestate.sh"
     #: a load needs a running game to take the place of
     SLOTS_LOAD_NEEDS_GAME = True
+
+    #: what the Rewind tick says
+    REWIND_TIP = REWIND_TIP.format(where="playfield window's")
+
+    def _rewind_env(self):
+        """What a start takes from the Rewind tick."""
+        var = getattr(self.window, "emulate_rewind_var", None)
+        return ["PAD_REWIND=0"] if var is not None and not var.get() else []
 
     # what a tab answers ------------------------------------------------
     def _slots_ok(self):

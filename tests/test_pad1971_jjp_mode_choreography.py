@@ -178,7 +178,7 @@ def test_code_gets_the_cabinet_buttons_it_names_and_every_voice_is_watched():
     wrapped), and the game makes more voices at boot than the sound gate's table held."""
     rt = open(os.path.join(RIG, "jjpmodes.c"), encoding="utf-8").read()
     names = _func(rt, "static void code_names(")
-    assert '!strncmp(buf + i, "dswitch_", 8)' in names
+    assert "code_name_kind(buf + i" in names and '!strncmp(s, "dswitch_", 8)' in _func(rt, "static int code_name_kind(")
     assert re.search(r"#define SG_BITS (\d+)", rt) and int(re.search(r"#define SG_BITS (\d+)", rt).group(1)) >= 16
     assert ">> (64 - SG_BITS)" in _func(rt, "static sg_voice_t *sg_slot(")
 

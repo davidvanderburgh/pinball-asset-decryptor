@@ -83,7 +83,7 @@ def test_pedrettis_data_file_carries_the_page(tmp_path):
     size, at, places, body = struct.unpack_from("<4I", blob, 12)
     assert size == 28                                    # PAD-2496: the seven levels' percentages after it
     assert list(blob[body + at + 20:body + at + 27]) == [70, 80, 90, 100, 110, 120, 130]
-    page = struct.unpack_from("<B9b2hxxI", blob, body + at)
+    page = struct.unpack_from("<H9bx2hI", blob, body + at)
     assert page == (7, 1, 0, 0, -2, 2, 1, 0, 0, 0, *port["flippers"], 1)
 
 

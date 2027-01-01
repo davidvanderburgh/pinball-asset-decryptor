@@ -8,6 +8,7 @@ knows where. This reads those folders for the Write tab's list and for the Write
 
 import importlib
 import os
+import re
 import shutil
 
 from . import title_buttons
@@ -159,6 +160,13 @@ def anything(mod, label):
     return bool(staged(mod, label)) or any(
         os.path.getsize(p) > 0 for p in (os.path.join(folder, x) for x in EXTRAS) if os.path.isfile(p)) \
         or bool(title_extras(mod, label))
+
+
+def beside_feed(folder):
+    """PAD-2755: whether *folder* has an option besides the score feed: the one thing Alice's takes with no mode."""
+    raw = _read(os.path.join(folder, "title.cfg")) or b""
+    return any(re.match(rb"\s*(?:%s)\s*=" % b"|".join(_TITLE_KEYS), ln) for ln in raw.splitlines()) or any(
+        os.path.isfile(p) and os.path.getsize(p) for p in (os.path.join(folder, x) for x in EXTRAS if x != "scorefeed.cfg"))
 
 
 def word_timing(pipe):

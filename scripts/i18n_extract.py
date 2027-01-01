@@ -88,7 +88,7 @@ def looks_like_words(s, shown=False):
         return False
     if t.startswith("color-mix("):                     # a css colour
         return False
-    if re.search(r"[;{}]\s*$", t) and ":" in t:        # css
+    if re.search(r"[;{}]\s*$", t) and ":" in t or re.match(r";\s*[a-z-]+:", t):        # css
         return False
     if re.search(r"\\[nt]|\\x|\\u|\(\?|\[\^|\$\{", t):
         return False

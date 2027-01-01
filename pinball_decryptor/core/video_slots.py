@@ -943,6 +943,10 @@ def _conversion(cache, slot, rep, orig, slot_noconv, choice, trim_to_length,
     if sharpen:                         # PAD-2290
         from .sharpen import REV
         gop["sharpen"] = REV
+    # A VP8 clip with no size limit used to come out at the encoder's default
+    # bitrate, far too low (PAD-2771): it is made again.
+    if budget is None and slot.info is not None and slot.info.vcodec == "vp8":
+        gop["vp8"] = 2
     recipe = cache.recipe(slot, rep, orig, trim=slot_trim,
                           length=seconds or 0,
                           noconv=slot_noconv, budget=budget,

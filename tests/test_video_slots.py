@@ -995,7 +995,8 @@ def test_without_a_budget_the_vpx_encode_is_unchanged(monkeypatch, tmp_path):
     assert ok and len(cmds) == 1
     cmd = cmds[0]
     assert cmd[cmd.index("-crf") + 1] == "32"
-    assert cmd[cmd.index("-b:v") + 1] == "0"
+    # VP8 needs a ceiling to obey the quality number at all (PAD-2771)
+    assert int(cmd[cmd.index("-b:v") + 1]) > 1_000_000
     assert "-maxrate" not in cmd
     assert "fitted" not in detail
 

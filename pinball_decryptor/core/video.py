@@ -33,7 +33,7 @@ from .hidden_data import with_clean_args as _clean_args
 
 from .audio import (_CREATE_FLAGS, _ffmpeg_banner, find_ffmpeg, find_ffprobe,
                     parse_banner_duration, probe_duration)
-from . import pad_temp
+from . import pad_temp, video_pieces
 
 # Video containers we treat as replaceable slots.
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".webm", ".ogv", ".avi", ".mkv")
@@ -1262,6 +1262,28 @@ def _is_vpx(vargs):
     return "libvpx" in vargs or "libvpx-vp9" in vargs
 
 
+def _vpx_quality_args(vargs, info, best=False):
+    """Constant quality for a libvpx encode into the slot *info* (nothing for
+    any other encoder): with no explicit rate control the default varies by
+    ffmpeg build, and older ones target 256 kbps, visibly blocky at slot
+    resolutions.
+
+    VP9 takes ``-b:v 0`` as "no ceiling".  VP8 takes it as "no rate given",
+    drops to its default rate and ignores the quality number: a 1360x768 film
+    came out at 680 kbps whatever it was asked for (PAD-2771).  So VP8 gets
+    the ceiling every best-quality clip has, far above what it needs, and a
+    floor under the quantizer: without one it pours that room into the frames
+    that are easy anyway (an animated film came out twice the size for one
+    VMAF point)."""
+    if not _is_vpx(vargs):
+        return []
+    crf = ["-crf", "20" if best else "32"]
+    if "libvpx" in vargs:
+        return crf + ["-qmin", "12" if best else "20",
+                      "-b:v", str(best_quality_cap(info))]
+    return crf + ["-b:v", "0"]
+
+
 # ffprobe profile name -> the x264 ``-profile:v`` value that reproduces it.
 # Anything not listed (High 10, High 4:2:2, …) has no 8-bit 4:2:0 equivalent,
 # so we leave x264 on its own default rather than pinning something wrong.
@@ -1489,7 +1511,9 @@ def _encode_timeout(duration):
     The cap exists only to catch a truly hung ffmpeg — it must never kill an
     encode that is merely slow.  A flat 900s did exactly that: VP9 on a slow
     machine can run well below realtime, so a full-song replacement (a
-    9-minute GNR webm) legitimately needs more than 15 minutes.  Scale with
+    9-minute GNR webm) could need more than 15 minutes.  Long clips go in
+    pieces on every core now (:mod:`core.video_pieces`), but one that is
+    encoded whole after all still needs the time.  Scale with
     the clip length (20x realtime is far slower than any working encode),
     bounded to [15 minutes, 4 hours]; unknown length gets a flat hour.
     """
@@ -1661,7 +1685,10 @@ def _run_ffmpeg_watched(cmd, limit, cancel_cb=None):
             proc.kill()
             proc.wait()
             break
-        time.sleep(0.25)
+        try:                                # back the moment it is done
+            proc.wait(timeout=0.25)
+        except subprocess.TimeoutExpired:
+            pass
     reader.join(timeout=5)
     return proc.returncode, bytes(tail), abort
 
@@ -1823,6 +1850,16 @@ def transcode_video_to(src_path, dst_path, original_info,
     return _transcode_with(src_path, dst_path, original_info, None, **options)
 
 
+def _surround_args(source, slot_info):
+    """``-ac`` bringing *source*'s surround sound down to the slot's channels
+    (two when the slot's aren't known); nothing for stereo and mono.  A film's
+    usual 5.1 layout is one libopus refuses, so the whole conversion of such a
+    clip into a VP9 slot failed (PAD-2771)."""
+    have = (getattr(source, "audio_channels", 0) or 0) if source else 0
+    want = (getattr(slot_info, "audio_channels", 0) or 2) if slot_info else 2
+    return ["-ac", str(want)] if have > 2 and have > want else []
+
+
 def _above_slot(path, slot_info):
     """Whether the H.264 clip at *path* came out at a higher profile or level
     than the slot's own, or can't be read back at all."""
@@ -1853,7 +1890,9 @@ def _transcode_with(src_path, dst_path, original_info, gpu_args,
     h264 = "libx264" in vargs
     if gpu_args:
         vargs = list(gpu_args)
-    reader = alpha_reader_args(detect_video_info(src_path)) if alpha else []
+    source = detect_video_info(src_path)
+    reader = alpha_reader_args(source) if alpha else []
+    aargs += _surround_args(source, original_info)
 
     actions = []
     # Worth one word in the log when the slot's own codec is what we encoded
@@ -2010,13 +2049,8 @@ def _transcode_with(src_path, dst_path, original_info, gpu_args,
                             if gpu_args else ["-crf", str(BEST_CRF)])
                     cmd += ["-maxrate", str(best_cap),
                             "-bufsize", str(best_cap * 2)]
-                elif best and _is_vpx(vargs):
-                    cmd += ["-crf", "20", "-b:v", "0"]
-                elif _is_vpx(vargs):
-                    # Pin constant-quality mode: with no explicit rate control
-                    # the libvpx default varies by ffmpeg build (older ones
-                    # target 256kbps — visibly blocky at slot resolutions).
-                    cmd += ["-crf", "32", "-b:v", "0"]
+                else:
+                    cmd += _vpx_quality_args(vargs, original_info, best)
                 if silent or pass_no == 1:
                     cmd += ["-an"]
                 else:
@@ -2032,8 +2066,28 @@ def _transcode_with(src_path, dst_path, original_info, gpu_args,
                 return _clean_args(cmd)          # Simon (2026-12-04): no hidden personal data
 
             try:
-                rc, stderr, abort = _run_budgeted_attempt(
-                    build_cmd, two_pass, scratch, limit, cancel_cb)
+                # A long VP9 / VP8 / Theora clip goes in pieces on every core;
+                # whole when it doesn't suit or the pieces don't work out.
+                made = None
+                if i == 0 and original_info and video_pieces.suits(
+                        vargs, alpha, enc_dur, original_info.fps, budget):
+                    made = video_pieces.encode(
+                        ffmpeg, (["-stream_loop", "-1"] if looped else [])
+                        + reader + ["-i", src_path], vf,
+                        f"{original_info.fps:.4f}", cap_to, dst_path, vargs,
+                        _keyint_args(original_info) + theora_args(ffmpeg, vargs),
+                        enc_dur, _vpx_quality_args(vargs, original_info, best),
+                        _run_ffmpeg_watched, limit, _STALL_LIMIT,
+                        audio=(None if silent or not (source and source.has_audio) else
+                               (["-af", stretched] if stretched else []) + aargs
+                               + (["-b:a", str(abps)] if budget else [])),
+                        budget=budget, gop=short_keyint(original_info),
+                        cancel_cb=cancel_cb, log=actions.append)
+                if made == "cancelled":
+                    return False, "cancelled"
+                rc, stderr, abort = (0, b"", None) if made else \
+                    _run_budgeted_attempt(build_cmd, two_pass, scratch, limit,
+                                          cancel_cb)
             except OSError as e:
                 return False, str(e)
             if abort == "cancelled":
@@ -2156,11 +2210,13 @@ def shrink_video_to_size(src_path, dst_path, max_bytes, original_info=None,
     ext = os.path.splitext(dst_path)[1].lower()
     info = original_info or detect_video_info(src_path)
     alpha = bool(info and info.has_alpha)
-    reader = alpha_reader_args(detect_video_info(src_path)) if alpha else []
+    source = detect_video_info(src_path)
+    reader = alpha_reader_args(source) if alpha else []
     vargs, aargs = _video_codec_args(
         ext, alpha, ((info.vcodec or "") if info else "").lower())
     if vargs is None:
         return False, f"unsupported target format {ext}"
+    aargs += _surround_args(source, info)
     # The byte budget buys bitrate × the length of the clip being ENCODED, so
     # the duration has to come from the source.  *original_info* is a format
     # template — a caller may pass the SLOT's own clip to pin resolution, frame
@@ -2221,8 +2277,23 @@ def shrink_video_to_size(src_path, dst_path, max_bytes, original_info=None,
 
             limit = _encode_timeout(dur)
             try:
-                rc, stderr, abort = _run_budgeted_attempt(
-                    build_cmd, two_pass, scratch, limit, cancel_cb)
+                made = None
+                if i == 0 and info and video_pieces.suits(
+                        vargs, alpha, dur, info.fps, max_bytes):
+                    made = video_pieces.encode(
+                        ffmpeg, reader + ["-i", src_path], vf,
+                        f"{info.fps:.4f}", None, dst_path, vargs,
+                        _keyint_args(info) + theora_args(ffmpeg, vargs), dur,
+                        None, _run_ffmpeg_watched, limit, _STALL_LIMIT,
+                        audio=(aargs + ["-b:a", str(abps)]
+                               if abps and source and source.has_audio else None),
+                        budget=max_bytes, gop=short_keyint(info),
+                        cancel_cb=cancel_cb)
+                if made == "cancelled":
+                    return False, "cancelled"
+                rc, stderr, abort = (0, b"", None) if made else \
+                    _run_budgeted_attempt(build_cmd, two_pass, scratch, limit,
+                                          cancel_cb)
             except OSError as e:
                 return False, str(e)
             if abort == "cancelled":

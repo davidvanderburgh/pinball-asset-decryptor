@@ -28,7 +28,8 @@ WORDS = ("start", "end", "shot", "anyshot", "switch", "every", "left", "played",
          "vchg", "vdone", "vres", "vplay", "onadd", "flip",    # PAD-2369
          "drop",                              # PAD-2691
          "saver", "saveoff", "saved", "saveon",       # PAD-2743
-         "dhit")                              # PAD-2789
+         "dhit",                              # PAD-2789
+         "dst")                               # PAD-2748
 #: PAD-2133: bvars' resets: 0 each time the mode starts, 1 kept between runs, 2 saved (each player's), 3 saved_all
 R_MODE, R_KEPT, R_SAVED, R_SAVED_ALL = 0, 1, 2, 3
 WHEN_RUNNING, WHEN_IDLE, WHEN_ANY = 0, 1, 2
@@ -346,6 +347,10 @@ def _cond(x):
         return (w,)
     if w == "pl":
         return ("pl", x.int())
+    if w == "dst":                            # PAD-2748: are drop targets up (0), partly down (1) or down (2):
+        # which, how many switches, then each: switch, made = down?
+        want, n = x.int(), x.int()
+        return (w, want, [(x.int(), x.int()) for _ in range(n)])
     raise BadProgram("not a condition: %r" % w)
 
 
@@ -934,6 +939,8 @@ class Player(object):
             return b.lit is not None
         if w == "saveon":                     # PAD-2743
             return self.saver.lit()
+        if w == "dst":                        # PAD-2748
+            return self.drops.state([(b.name_of("bsw", s), d) for s, d in c[2]], m["name"]) == c[1]
         if w == "vplay":                      # PAD-2369
             return self.host.video_playing()
         if w == "stock":
@@ -1979,6 +1986,7 @@ class Drops(object):
 
     def __init__(self, host):
         self.h, self.q, self.last, self.gap = host, [], {}, 0.0
+        self.said = False                     # PAD-2748: a switch not known yet was logged
 
     def ask(self, m, up, coil, down_is, sw):
         # the newest word on a target is the one that counts
@@ -1988,6 +1996,17 @@ class Drops(object):
     def knocking(self, name):
         """PAD-2789: a mode's own coil is knocking this target down: its switch is no ball's hit."""
         return any(not d["up"] and d["tries"] and name in d["sw"] for d in self.q)
+
+    def state(self, sw, who):
+        """PAD-2748: 0 every one of these targets is up, 2 every one is down, 1 some are; None: not known (said once)."""
+        on = [(self.h.switch_on(n) if n else None, d) for n, d in sw]
+        if not on or any(v is None for v, _d in on):
+            if not self.said:
+                self.said = True
+                self.h.log("%s: a drop target's switch is not known yet: it is neither up nor down" % who)
+            return None
+        down = sum(bool(v) == bool(d) for v, d in on)
+        return 2 if down == len(on) else 1 if down else 0
 
     def there(self, d):
         """True: its targets are where they were asked to be; None: nothing can tell."""

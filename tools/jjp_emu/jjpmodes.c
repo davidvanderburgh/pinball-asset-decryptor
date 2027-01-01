@@ -7103,6 +7103,23 @@ JMAPI int jm_drop_moving(const char *sw)
     }
     return 0;
 }
+/* PAD-2748: are the drop targets on these switches up, partly down or down (JM_DROP_*); -1 a switch is not this game's */
+JMAPI int jm_drop_state(const char *switches)
+{
+    static int said;
+    char all[512], *save = NULL;
+    int n = 0, down = 0;
+    snprintf(all, sizeof all, "%s", switches ? switches : "");
+    for (char *w = strtok_r(all, " ,", &save); w; w = strtok_r(NULL, " ,", &save), n++) {
+        const volatile unsigned char *o = sym(w);
+        if (!o) {
+            if (!said++) lg("code: jm_drop_state: no switch called %s in this game", w);
+            return -1;
+        }
+        down += SWITCH_ACTIVE(o);
+    }
+    return !n ? -1 : down == n ? JM_DROP_DOWN : down ? JM_DROP_SOME : JM_DROP_UP;
+}
 JMAPI int jm_multiball(int balls, int save)
 {
     pm_t *m = jm("jm_multiball");

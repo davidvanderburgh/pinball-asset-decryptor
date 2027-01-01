@@ -31,7 +31,8 @@ const WORDS := ["start", "end", "shot", "anyshot", "switch", "every", "left", "p
 	"vchg", "vdone", "vres", "vplay", "onadd", "flip",     # PAD-2369
 	"drop",                                         # PAD-2691
 	"saver", "saveoff", "saved", "saveon",         # PAD-2743
-	"dhit"]                                         # PAD-2789
+	"dhit",                                         # PAD-2789
+	"dst"]                                          # PAD-2748
 const WHEN_RUNNING := 0
 const WHEN_IDLE := 1
 const WHEN_ANY := 2
@@ -209,6 +210,16 @@ static func _cond(rd: Dictionary):
 		return [w]
 	if w == "pl":
 		return ["pl", _int(rd)]
+	if w == "dst":                      # PAD-2748: up (0), partly down (1) or down (2)?, how many switches, then each: switch, made = down?
+		var want := _int(rd)
+		var many := _int(rd)
+		var of := []
+		for _i in range(many):
+			if rd["err"] != "":
+				return null
+			var s := _int(rd)
+			of.append([s, _int(rd)])
+		return [w, want, of]
 	rd["err"] = "not a condition: '%s'" % w
 	return null
 
@@ -740,6 +751,8 @@ func cond(m: Dictionary, c) -> bool:
 		return host.b_video_playing()
 	if w == "saveon":                   # PAD-2743
 		return save_lit()
+	if w == "dst":                      # PAD-2748
+		return drop_state(m, c[2]) == int(c[1])
 	if w == "lit":
 		return b["lit"] != null
 	if w == "stock":
@@ -1768,6 +1781,7 @@ func game_start() -> void:
 # PAD-2691: drop targets stood up, or knocked down.  One entry a coil, fired a third of a second apart so two never pull
 # at once; a coil at most once a second.  One already where it was asked to be is left alone, and one that did not get
 # there is tried again, three times in all.  Only with a ball in play and no tilt.
+var drop_said := false      # PAD-2748: a switch not known yet was logged
 var drops := []             # [{m, up, coil, down_is, sw, tries, due}]
 var drop_last := {}         # coil -> when it last fired
 var drop_gap := 0.0
@@ -1792,6 +1806,22 @@ func drop_knocking(name: String) -> bool:
 		if not d["up"] and d["tries"] > 0 and name in d["sw"]:
 			return true
 	return false
+
+
+# PAD-2748: 0 every one of these targets is up, 2 every one is down, 1 some are; -1 not known (said once)
+func drop_state(m: Dictionary, of: Array) -> int:
+	var down := 0
+	for t in of:
+		var n = name_of(m["blocks"], "bsw", t[0])
+		var on: int = host.b_switch_on(str(n)) if n != null else -1
+		if on < 0:
+			if not drop_said:
+				drop_said = true
+				host.b_log("%s: a drop target's switch is not known yet: it is neither up nor down" % m["name"])
+			return -1
+		if (on == 1) == (int(t[1]) == 1):
+			down += 1
+	return -1 if of.is_empty() else 2 if down == of.size() else 1 if down > 0 else 0
 
 
 # 1 its targets are where they were asked to be, 0 not, -1 nothing can tell

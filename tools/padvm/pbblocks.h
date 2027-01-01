@@ -62,7 +62,7 @@ static const char *const PB_W[] = {
     "pick", "fx", "gshow", "gauge", "prog", "mopen", "mclose", "pk", "place", "pass",
     "startn", "endn", "logn", "at", "st", "ap", "hold", "hear", "duck",
     "vchg", "vdone", "vres", "vplay", "onadd", "flip", "drop",
-    "saver", "saveoff", "saved", "saveon", "dhit", NULL};
+    "saver", "saveoff", "saved", "saveon", "dhit", "dst", NULL};
 enum {
     PBW_START, PBW_END, PBW_SHOT, PBW_ANYSHOT, PBW_SWITCH, PBW_EVERY, PBW_LEFT, PBW_PLAYED, PBW_BALLEND, PBW_DRAIN,
     PBW_TIMER, PBW_COMBO,
@@ -84,6 +84,7 @@ enum {
     PBW_DROP,                                                     /* PAD-2691: drop targets */
     PBW_SAVER, PBW_SAVEOFF, PBW_SAVED, PBW_SAVEON,                /* PAD-2743: the full ball save, its stop, a ball saved, is one on */
     PBW_DHIT,                                                     /* PAD-2789: a drop target hit */
+    PBW_DST,                                                      /* PAD-2748: are drop targets up, partly down or down */
     PBW_COUNT};
 
 enum { PB_OWN_LAMP, PB_OWN_LIT, PB_OWN_SHOW };                    /* a held lamp's: a lamp block, the lit mode, show s */
@@ -244,6 +245,7 @@ static long long pb_tok(pb_x *x)
 }
 
 static void pb_body(pb_x *x, int ex);
+static int pb_walk;                                               /* 1 while a script is only read through */
 
 /* a mode's line of the cfg: 1 if it was one of the blocks' */
 static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
@@ -410,7 +412,9 @@ static int pb_cfg(pm_mode_t *m, const char *k, const char *v)
         }
         s->body = x.pc;
         s->end = b->ncode;
+        pb_walk = 1;
         pb_body(&x, 0);                                           /* walked once, doing nothing: it reads to its end */
+        pb_walk = 0;
         if (bad || x.bad || x.pc != b->ncode) {
             say("modes: %s: a script of its blocks cannot be read (%s): left out", m->title, bad ? t : "its shape");
             b->ncode = start;
@@ -1042,6 +1046,33 @@ static int pb_gm_on(int g)
     return g >= 0 && g < PM.ngm && PM.gm[g].was;
 }
 
+/* PAD-2748: dst <0 up, 1 partly down, 2 down> <how many> then <switch> <made = down?> each.  Every number is read whatever the
+ * answer: the program goes on behind them.  A switch the board has not said anything about yet: none of the three. */
+static int pb_sw_now(int sw)                                      /* 1 made, 0 open, -1 the board has not said */
+{
+    if (sw < 0 || sw > 255) return -1;
+    if (PL.told[sw]) return PL.down[sw] != 0;                      /* it moved since the modes were loaded */
+    return ph_seen[sw] || ph_net_fd >= 0 ? ph_level(sw) != 0 : -1; /* as the board reported it when the game asked */
+}
+
+static int pb_drop_state(pb_x *x)
+{
+    static int said;
+    long long want = pb_tok(x), n = pb_tok(x), down = 0, known = 1;
+    for (long long k = 0; k < n && !x->bad; k++) {
+        long long sw = pb_tok(x), down_is = pb_tok(x);
+        int is = pb_sw_now((int)sw);
+        if (is < 0) known = 0;
+        else down += is == (down_is != 0);
+    }
+    if (x->bad || n < 1) return 0;
+    if (!known) {
+        if (!pb_walk && !said++) say("modes: %s: a drop target's switch is not known yet: it is neither up nor down", PM.m[x->i].title);
+        return 0;
+    }
+    return want == (down == n ? 2 : down ? 1 : 0);
+}
+
 static int pb_cond(pb_x *x)
 {
     pm_mode_t *m = &PM.m[x->i];
@@ -1059,6 +1090,7 @@ static int pb_cond(pb_x *x)
     case PBW_CAN: { int up = pb_up(); return up >= 1 && up <= 4 && pm_eligible(x->i) && pm_may(m, up); }
     case PBW_LIT: return b->lit;
     case PBW_SAVEON: return bv_lit();                             /* PAD-2743 */
+    case PBW_DST: return pb_drop_state(x);                        /* PAD-2748 */
     case PBW_VPLAY: return playing != 0;
     case PBW_STOCK: for (int k = 0; k < b->nstock; k++) if (pb_gm_on(b->stock[k])) return 1; return 0;
     case PBW_PL: { long long g = pb_tok(x); int up = pb_up();

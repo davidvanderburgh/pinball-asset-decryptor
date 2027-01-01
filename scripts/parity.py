@@ -95,6 +95,14 @@ def _machine_health(mfr):
     return machine_health.offered(mfr.key)
 
 
+def _house_rules(mfr):
+    """A machine's own settings switched from My machines and the phone page."""
+    from pinball_decryptor.core import house_rules
+    if mfr.key == "stern":                      # parity: a Spike 1 machine has no network, so nothing can reach it
+        return mfr.current_era in ("spike2", "spike3")
+    return house_rules.offered(mfr.key)
+
+
 def _machine_check(mfr):
     """The health check of a machine over its recorded games."""
     from pinball_decryptor.core import machine_check
@@ -583,6 +591,7 @@ CORE_ROWS = [
     ("Own scores for a multi-boot game with custom modes", lambda m: _on(m, "spike2", "spike3")),        # PAD-226, PAD-2508 Spike 3
     ("My machines", _my_machines),
     ("Service log", _my_machines),                                              # PAD-2716 plays typed where they can't be read
+    ("House rules (switch settings from your phone)", _house_rules),     # PAD-2777
     ("Power on and off (smart plug)", _core("machine_power")),                  # PAD-2601 every machine with a power cord
     ("Get the maker's newer code", _newer_code),                                # PAD-2443, PAD-2446
     ("Multi-boot games named on My machines", lambda m: _multi_boot(m) and _my_machines(m)),    # PAD-2483

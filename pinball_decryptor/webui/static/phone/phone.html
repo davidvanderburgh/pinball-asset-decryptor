@@ -46,6 +46,16 @@
     <h2 id="trophies-title"></h2>
     <div id="trophies-rows"></div>
   </section>
+  <section id="rules" hidden>
+    <h2 id="rules-title"></h2>
+    <div id="rules-rows"></div>
+    <form id="rules-pin" autocomplete="off" hidden>
+      <label for="rules-digits" id="rules-ask"></label>
+      <input id="rules-digits" type="password" inputmode="numeric" maxlength="4" autocomplete="off">
+      <button id="rules-go" type="submit"></button><button id="rules-no" type="button"></button>
+    </form>
+    <p id="rules-note" role="status" class="help" hidden></p>
+  </section>
   <section id="power" hidden>
     <h2 id="power-title"></h2>
     <div id="power-rows"></div>

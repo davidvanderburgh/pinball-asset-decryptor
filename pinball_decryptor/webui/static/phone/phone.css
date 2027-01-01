@@ -119,6 +119,19 @@ main.away { opacity: .5; }
 #trophies .won img { width: 32px; height: 32px; object-fit: contain; border-radius: 5px; }
 #trophies details[open] .won { visibility: hidden; }
 
+.ruled + .ruled { margin-top: 14px; }
+.ruled .who { max-width: none; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.ruled .who small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
+.ruled .sets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ruled .sets button { flex: 1 1 auto; width: auto; max-width: 100%; min-height: 50px; padding: 6px 12px; overflow-wrap: anywhere; }
+.ruled .sets button.now { background: var(--accent); border-color: var(--accent); color: #15171a; }
+#rules-pin:not([hidden]) { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 14px; }
+#rules-pin label, #rules-pin input { grid-column: 1 / -1; }
+#rules-pin input { width: 100%; min-height: 50px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); color: var(--ink); font: inherit; font-size: 22px; font-weight: 600; letter-spacing: .3em; }
+#rules-pin input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#rules-go { background: var(--accent); border-color: var(--accent); color: #15171a; overflow-wrap: anywhere; }
+
 .plug { display: flex; align-items: center; gap: 12px; }
 .plug + .plug { margin-top: 10px; }
 .plug .who { flex: 1; min-width: 0; max-width: none; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }

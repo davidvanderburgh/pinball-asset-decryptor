@@ -23,7 +23,8 @@ from . import machine_backups, machine_care
 MAKERS = ("stern",)
 #: what the user may type for one player
 INITIALS = re.compile(r"^[A-Z0-9 ]{1,3}$")
-_ID = 'stat -c "%%d:%%i" /data/nv/%s 2>/dev/null'
+# the folder's own number; not stat, which Spike 3 doesn't have (PAD-2777)
+_ID = 'ls -di /data/nv/%s 2>/dev/null'
 
 
 def offered(mfr_key):

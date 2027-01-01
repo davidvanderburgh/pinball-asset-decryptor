@@ -2625,6 +2625,9 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         power = getattr(self.window.service('shellx'), 'power', None)
         if power is not None and power.going_off(self.get('address')):      # PAD-2601
             return False
+        rules = getattr(self.window.service('shellx'), 'rules', None)
+        if rules is not None and rules.switching(self.get('address')):      # PAD-2777
+            return False
         loop = self.ctx.loop
         self.set(direct_busy=what, direct_for=kind, direct_note='Starting...', direct_kind='', direct_pct=None)
 

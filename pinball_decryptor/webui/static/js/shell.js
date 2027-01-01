@@ -46,6 +46,7 @@ import "./shellx_history.js";
 import "./shellx_agent.js";     // the gear > AI agents > Connect an agent
 import { CustomGames } from "./custom_games.js";
 import { PowerButton, PowerLine, OwnMachines, addByName, powerMenu } from "./power.js";    // PAD-2601
+import { RulesChip, rulesMenu } from "./rules.js";    // PAD-2777
 import { ServiceChip, serviceMenu } from "./machine_service.js";                              // PAD-2716
 import "./shellx_compare.js";   // Project > Compare projects
 import "./machine_report.js";   // My machines > Plays and coins report
@@ -1350,7 +1351,7 @@ const MACH = {
   // PAD-1588: settings and score backups by themselves
   backup: { head: "Back up settings and scores by itself", lines: ["For each machine here that this computer reaches over remote access: once a day, while it is on, PAD copies its adjustments, audits and high scores to this computer when they changed. It only reads them: the game goes on.", "Also before a Send to the machine, and before a whole card for its game is written.", "A card written whole loses them; Restore (the row's More menu) puts a kept backup back."] },
   keep: "How many backups each machine keeps; older ones are deleted.",
-  why: { auto: "by itself", send: "before a Send", write: "before a card write", scores: "before a score was changed", "by hand": "by hand" },
+  why: { auto: "by itself", send: "before a Send", write: "before a card write", scores: "before a score was changed", rules: "before a change of house rules", "by hand": "by hand" },
   last: (r) => ({ head: "Settings and scores backed up " + r.backup_last, lines: [r.backups.length + " kept on this computer, the newest " + (MACH.why[r.backups[0].why] || "") + " (" + r.backups[0].files + " files).", "Restore any of them from the row's More menu."] }),
   none: { head: "No settings backup yet", lines: ["PAD takes one by itself the next time it finds the machine on your network, unless the switch under the list is off. More > Back up settings now takes one at once."] },
   // PAD-1632: the Remote panel of a row, a project picked by hand, and the page's summary line
@@ -1638,7 +1639,7 @@ function GetLine({ g, running }) {
   </section>`;
 }
 
-function MachineRow({ r, on, remote, view, card, getting, power, service }) {
+function MachineRow({ r, on, remote, view, card, getting, power, service, rules }) {
   const stern = r.mfr === "stern";
   const updateMenu = (e) => openShellMenu(e.currentTarget, [
     { label: "Download " + r.newer + " from " + r.maker + "…", icon: "download", disabled: getting, onClick: () => call("shellx.machines_get", r.id, "card", "update") },
@@ -1681,6 +1682,7 @@ function MachineRow({ r, on, remote, view, card, getting, power, service }) {
           onClick: () => call("shellx.machines_restore", r.id, b.path) })) }] : []),
     { sep: true },
     ...powerMenu(r.id),
+    ...rulesMenu(r.id, rules),
     { sep: true },
     { label: "Remove from My machines", icon: "trash", onClick: () => call("shellx.machines_remove", r.id) },
   ]);
@@ -1695,6 +1697,7 @@ function MachineRow({ r, on, remote, view, card, getting, power, service }) {
         ${(r.games || []).length > 1 ? html`<${Chip} sm kind="info" title=${{ head: "Multi-boot", lines: r.games.map((g, i) => (i + 1) + ". " + g) }}>Multi-boot · ${r.games.length} games<//>` : null}
         ${r.lineage ? html`<${Chip} sm kind=${r.lineage === "Stock" ? "" : "warn"}>${r.lineage}<//>` : null}
         <${ServiceChip} v=${service} id=${r.id} />
+        <${RulesChip} id=${r.id} rules=${rules} />
         ${r.address ? html`<${Chip} sm kind=${on === true ? "ok" : ""} title=${MACH.address(r, on)}><${Light} on=${on} />${on === true ? "On · " : on === false ? "Off · " : ""}${r.address}<//>`
           : html`<span class="muted small" ...${tip(MACH.noAddress)}>not on your network yet</span>`}
         ${ready ? html`<button type="button" class="mach-newer mach-ready" onClick=${() => call("shellx.machines_show_ready", r.id)}
@@ -1816,6 +1819,7 @@ function MyMachines({ shell }) {
           : html`<button type="button" class="t mach-name" ...${tip(MACH.netName(n))} onClick=${() => call("shellx.machines_name_network", n.address)}>${n.name || n.title || "A Stern machine"}<${Icon} name="edit" /></button>`}
         ${n.name && n.title ? html`<span class="notr muted">${n.title}</span>` : null}
         <${ServiceChip} v=${due["net:" + n.address]} id=${"net:" + n.address} />
+        <${RulesChip} id=${"net:" + n.address} rules=${sx.rules} />
         ${n.build ? html`<span ...${tip(MACH.runs(n))}><${Chip} kind="info" sm>${n.build}<//></span>` : null}
         ${n.newer ? html`<button type="button" class="mach-newer" ...${tip(MACH.netNewer(n))} onClick=${() => call("shellx.machines_open_page", n.address)}><${Icon} name="star" />${n.newer} is out<${Icon} name="external" /></button>` : null}
       </div>
@@ -1840,6 +1844,7 @@ function MyMachines({ shell }) {
       { label: "Machine health", icon: "wave", onClick: () => goMachine("health", n.address) },
       ...serviceMenu("net:" + n.address),
       ...powerMenu("net:" + n.address),
+      ...rulesMenu("net:" + n.address, sx.rules),
       { sep: true },
       { label: "Forget this machine", icon: "trash", onClick: () => call("shellx.machines_forget_network", n.address) },
     ])} />`}
@@ -1896,7 +1901,7 @@ function MyMachines({ shell }) {
     <${OwnMachines} power=${sx.power} due=${due} />
     ${rows.length ? html`<section class="mach">
       <div><h2 class="h2" style="margin:0">${MACH.mineHead}</h2><p class="dim small" style="margin:2px 0 0">${MACH.mineText}</p></div>
-      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} power=${plugs[r.id]} service=${due[r.id]} />`)}<//>
+      <${MoveList} class="mach-list" arrive=${arrive}>${rows.map((r) => html`<${MachineRow} key=${r.id} r=${r} on=${online[r.address]} remote=${m.remote} view=${m.remote_view} card=${cards[r.address]} getting=${getting} power=${plugs[r.id]} rules=${sx.rules} service=${due[r.id]} />`)}<//>
       <div class="row wrap mach-opts">
         ${watch}
         ${overnight}

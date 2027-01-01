@@ -622,6 +622,76 @@ function drawPower(list) {
   }));
 }
 
+// ---------------------------------------------------------------- house rules (PAD-2777)
+let rulesDrawn = "", ruling = false, asked = null;       // asked: the machine and set that wait for the PIN
+
+function closePin() {
+  asked = null;
+  $("rules-digits").value = "";
+  $("rules-pin").hidden = true;
+}
+
+async function rules(id, set, pin) {
+  if (ruling) return;
+  ruling = true;
+  let text = t("It could not be switched.");
+  const turn = async (sure) => (await ask("/p/rules", { id, set, sure, pin }, 150000)).json();
+  say("rules-note", t("Switching… The machine's game starts again, which takes about a minute."));
+  document.querySelectorAll("#rules button").forEach((b) => { b.disabled = true; });
+  try {
+    let got = await turn(false);
+    if (got.ask) got = confirm(got.reason) ? await turn(true) : { ok: true };
+    text = got.ok ? got.said : got.reason || text;
+  } catch { /* said below */ }
+  ruling = false;
+  rulesDrawn = "";
+  document.querySelectorAll("#rules button").forEach((b) => { b.disabled = false; });
+  say("rules-note", text);
+}
+
+function drawRules(state) {
+  $("rules").hidden = !state.machines.length;
+  const now = JSON.stringify(state);
+  if (ruling || now === rulesDrawn) return;
+  rulesDrawn = now;
+  if (asked && !state.pin) closePin();
+  $("rules-rows").replaceChildren(...state.machines.map((m) => {
+    const row = node("div", "ruled"), who = node("div", "who", m.name), sets = node("div", "sets");
+    const on = state.sets.find((s) => s.id === m.on);
+    who.append(node("small", "", t("On now: {}", on ? on.name : t("None of these"))));
+    for (const s of state.sets) {
+      const button = node("button", s === on ? "now" : "", s.name);
+      button.type = "button";
+      button.disabled = !!m.going;
+      button.setAttribute("aria-label", m.name + ": " + s.name);
+      button.setAttribute("aria-pressed", s === on ? "true" : "false");
+      button.addEventListener("click", () => {
+        if (s === on) return;
+        say("rules-note", "");
+        if (!state.pin) { rules(m.id, s.id); return; }
+        asked = [m.id, s.id];
+        $("rules-ask").textContent = m.name + ": " + t("Type the Play times PIN.");
+        $("rules-go").textContent = t("Switch to {}", s.name);
+        $("rules-pin").hidden = false;
+        $("rules-digits").value = "";
+        $("rules-digits").focus();
+      });
+      sets.append(button);
+    }
+    row.append(who, sets);
+    return row;
+  }));
+}
+
+$("rules-pin").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const pin = $("rules-digits").value.trim(), to = asked;
+  if (!to || !pin) return;
+  closePin();
+  rules(to[0], to[1], pin);
+});
+$("rules-no").addEventListener("click", closePin);
+
 // ---------------------------------------------------------------- the machine's screen
 let watching = null;                      // {view} while the screen shows, or is being asked for
 
@@ -724,6 +794,7 @@ function draw(state) {
   drawNames(state.names);
   drawPlayers(state.players, state.levels);
   takeTrophies(state.trophies);
+  drawRules(state.rules);
   drawPower(state.power);
   if (state.buttons_words.join() !== words) {
     words = state.buttons_words.join();
@@ -777,6 +848,9 @@ $("players-title").textContent = t("Players");
 $("trophies-title").textContent = t("Trophies");
 playersNote("");
 $("power-title").textContent = t("Power");
+$("rules-title").textContent = t("House rules");
+$("rules-digits").placeholder = t("PIN");
+$("rules-no").textContent = t("Cancel");
 $("screen-title").textContent = t("Machine screen");
 $("screen-button").textContent = t("Show the screen");
 $("screen-help").textContent = t("The screen takes much of the machine's Wi-Fi, so hide it during a game that matters.");

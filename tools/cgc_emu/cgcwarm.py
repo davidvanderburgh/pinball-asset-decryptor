@@ -150,6 +150,7 @@ class Rig:
             "title": [[self.title, self.prog], "another game"],
             "app": [[__version__, VERSION], "the app was updated"],
             "emulator": [[qemu, st.st_size, int(st.st_mtime), cgc.key(_read(os.environ["CGC_SHIM"])),
+                          cgc.key(_read(os.path.join(RIG, "..", "replay", "padspeed_arm.so"))),
                           os.environ.get("CGC_USER", "")], "the emulator itself changed"],
             "sound": [self.sound, "the sound output changed"],
             "balls": [_read(os.path.join(self.rig, "balls")).decode("utf-8", "replace"),

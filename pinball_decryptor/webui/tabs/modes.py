@@ -50,6 +50,7 @@ from ..modes_how import HowItWorksMixin       # PAD-1064
 from ..modes_tryit import TryItMixin
 from ..modes_blockwatch import BlockWatchMixin   # PAD-2338
 from ..modes_liveblocks import LiveBlocksMixin   # PAD-2704
+from ..modes_livechange import LiveChangeMixin   # PAD-2746
 from ..modes_myblocks import MyBlocksMixin   # PAD-2711
 from ..modes_bot import BotMixin   # PAD-2554
 from ..modes_balance import BalanceMixin   # PAD-2665
@@ -274,7 +275,7 @@ def _show_name(sh, reading, num):
     return ""
 
 
-class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, BlockWatchMixin, MyBlocksMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
+class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin, BofModesMixin, ApModesMixin, DpModesMixin, S1ModesMixin, CgModesMixin, PgModesMixin, TitleReadMixin, TryItMixin, BalanceMixin, BotMixin, ModeWriterMixin, LiveChangeMixin, BlockWatchMixin, MyBlocksMixin, LiveBlocksMixin, GameCheckMixin, StockRemapMixin, StockRewriteMixin,
                S3LayoutMixin, RulesSheetMixin, HowItWorksMixin, ModesOrderMixin, TabService):
     ns = "modes"
     key = "Modes"
@@ -471,6 +472,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._init_bot()
         self._init_blockwatch()
         self._init_liveblocks()
+        self._init_livechange()
         self._init_check()
         self._init_reading()
         self._init_sheet()
@@ -506,7 +508,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  cap_look={}, cap_looks=self._cap_looks(), cap_look_own=False)   # PAD-2410
         from ...plugins.stern import mode_project as _MPk
         self.set(keeps_ic_head=_MPk.KEEPS_IC_HEAD, keeps_ic_note=_MPk.KEEPS_IC_NOTE)   # PAD-1204: their own group
-        self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False,   # PAD-1204, PAD-2101
+        self.set(feed_on=False, feed_url="", feed_note="", feed_note_kind="", feed_shown=False, feed_modes=False, feed_no_votes="",   # PAD-1204, PAD-2101
                  feed_tip=self.FEED_TIP, feed_url_tip=self.FEED_URL_TIP, feed_placeholder="", feed_contract=None,
                  feed_live=False, feed_live_label="", feed_live_tip="", feed_live_note="",   # PAD-1575
                  feed_overlay_tip="", feed_serial=False, feed_relay_tip="",     # PAD-2575
@@ -2219,7 +2221,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         asks = hasattr(_SF, "initials_on")                              # PAD-2645: Spike 1 asks for initials
         initials = asks and bool(project) and _SF.initials_on(project)
         pages = getattr(_SF, "PAGES", False)                            # PAD-2756: SAM's are the game's own page
-        self.set(feed_shown=shown or on, feed_modes=False, feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url,
+        self.set(feed_shown=shown or on, feed_modes=False, feed_no_votes="", feed_tip=getattr(_SF, "TIP", self.FEED_TIP), feed_on=on, feed_url=url,
                  feed_url_tip=getattr(_SF, "URL_TIP", self.FEED_URL_TIP),
                  feed_serial=getattr(_SF, "SERIAL", False), feed_relay_tip=getattr(_SF, "RELAY_TIP", ""),   # PAD-2575
                  feed_note=note, feed_note_kind=kind,
@@ -2248,18 +2250,21 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     def _project_feed(self):
         """The score_feed module of a maker whose feed is kept in the project: Chicago Gaming's (PAD-2383), Stern
-        Spike 1's (PAD-2575), Stern SAM's (PAD-2756) or Stern's."""
+        Spike 1's (PAD-2575), Stern SAM's and Whitestar's (PAD-2756) or Stern's."""
         try:
             cgc, s1 = self._cgm_on(), self._s1m_on()
             sam = bool(getattr(getattr(self.mfr, "capabilities", None), "sam_feed", False))
+            ws = bool(getattr(getattr(self.mfr, "capabilities", None), "whitestar_feed", False))
         except AttributeError:                              # no window (the tests' bare tab)
-            cgc = s1 = sam = False
+            cgc = s1 = sam = ws = False
         if cgc:
             from ...plugins.cgc import score_feed
         elif s1:
             from ...plugins.stern import spike1_score_feed as score_feed
         elif sam:
             from ...plugins.stern import sam_score_feed as score_feed
+        elif ws:
+            from ...plugins.stern import whitestar_score_feed as score_feed
         else:
             from ...plugins.stern import score_feed
         return score_feed
@@ -2375,7 +2380,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_initials_tip=JF.INITIALS_TIP if asks else "",
                  feed_live=live, feed_live_label=JF.LIVE_LABEL, feed_live_tip=JF.LIVE_TIP,
                  feed_live_note=JF.LIVE_NOTE if on and live and kind != "err" else "",
-                 feed_overlay_tip=JF.OVERLAY_TIP)
+                 feed_overlay_tip=JF.OVERLAY_TIP,
+                 feed_no_votes=JF.no_votes(label) if hasattr(JF, "no_votes") else "")       # PAD-2755
         self._feed_published()
 
     def _title_feed_changed(self, label):

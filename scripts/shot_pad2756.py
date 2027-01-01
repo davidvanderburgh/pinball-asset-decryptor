@@ -1,4 +1,5 @@
-"""PAD-2756's pictures: the Network tab's Score feed page on a Stern SAM game (Metallica).
+"""PAD-2756's pictures: the Network tab's Score feed page on a Stern SAM game (Metallica), or a Whitestar one
+with ``--era whitestar`` (The Lord of the Rings).
 
     python scripts/shot_pad2756.py <repo> <out-dir> --game <MTL170.BIN> --project <its extracted project>
                                    [--prefix before] [--help-page]
@@ -28,6 +29,7 @@ def main():
     proj, card = (os.path.abspath(sys.argv[sys.argv.index(a) + 1]) for a in ("--project", "--game"))
     from pinball_decryptor.core import extract_source
     extract_source.write_extract_source(proj, card)
+    era = sys.argv[sys.argv.index("--era") + 1] if "--era" in sys.argv else "sam"
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
         json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern"}, f)
@@ -39,7 +41,7 @@ def main():
     from playwright.sync_api import sync_playwright
     try:
         api("ui.pick_manufacturer", "stern")
-        api("ui.set_era", "sam")
+        api("ui.set_era", era)
         api("ui.set", "extract", "input", card)
         api("ui.set", "extract", "output", proj)
         api("ui.set", "write", "assets", proj)
@@ -67,19 +69,19 @@ def main():
             if help_page:
                 page.locator(".topbar .sx-help").click()
                 time.sleep(2)
-                page.get_by_text("Score feed on Stern SAM", exact=True).last.click()
+                page.get_by_text("Score feed on Stern " + {"sam": "SAM"}.get(era, "Whitestar"), exact=True).last.click()
                 time.sleep(1)
-                page.get_by_text("level converter").last.scroll_into_view_if_needed()
+                page.get_by_text("level converter" if era == "sam" else "anything is plugged into J3").last.scroll_into_view_if_needed()
                 time.sleep(1)
-                page.screenshot(path=os.path.join(out, "%s_help-sam-score-feed.png" % prefix))
+                page.screenshot(path=os.path.join(out, "%s_help-%s-score-feed.png" % (prefix, era)))
                 print("page errors:", errors, flush=True)
                 browser.close()
                 return
-            page.screenshot(path=os.path.join(out, "%s_network-sam.png" % prefix))
+            page.screenshot(path=os.path.join(out, "%s_network-%s.png" % (prefix, era)))
             if prefix != "before":
                 api("ui.select_tab", "write")
                 time.sleep(4)
-                page.screenshot(path=os.path.join(out, "%s_write-sam.png" % prefix))
+                page.screenshot(path=os.path.join(out, "%s_write-%s.png" % (prefix, era)))
                 api("network.open_sub", "feed")
                 time.sleep(2)
                 page.click(".net-contract-hd")

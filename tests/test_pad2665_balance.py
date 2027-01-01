@@ -544,6 +544,7 @@ def test_a_makers_clock_is_accepted_and_undone_in_its_form(name, page, title, tm
 
     class Tab(BalanceMixin, MyBlocksMixin):
         jjp_build_code = _bot_show = lambda self: None
+        _change_saved = lambda self, *_a: None                              # noqa: E731  (PAD-2746)
         _bot_busy = lambda self: False                                      # noqa: E731
 
         def get(self, _key):

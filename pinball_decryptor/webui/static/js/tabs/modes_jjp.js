@@ -15,6 +15,7 @@
 // call(R("set"), key, value).
 
 import { useTurn } from "../core/agentmark.js";
+import { useNs } from "../core/store.js";
 import { BotButton } from "./modes_bot.js";   // PAD-2579
 import { html, useEffect, useRef, useState, Button, Field, PathField, Select, Chip, Note, Empty, Modal, Icon, cx, Twist, tip,
          call, mediaUrl, useEnter, copyText } from "../core/ui.js";
@@ -912,8 +913,9 @@ function JjpTryCard({ j }) {
         title=${why || "Starts the game in the Emulate tab with these modes in it. The first time for this ISO, the mode runtime is built in the app's Linux as administrator first"}
         onClick=${() => call(R("try"))}>${t.running ? "Getting ready…" : "Try it"}<//>
       ${t.running ? html`<${Button} kind="ghost" onClick=${() => call(R("try_cancel"))}>Cancel<//>` : null}
-      <span class=${cx("small", t.done ? (t.ok ? "ok-ink" : "warn-ink") : "muted")}>${t.running || t.done ? t.msg || "" : "Then start a game there and make a mode's start shots: it runs inside the game. Try it again after a change: the game restarts with it."}</span>
+      <span class=${cx("small", t.done ? (t.ok ? "ok-ink" : "warn-ink") : "muted")}>${t.running || t.done ? t.msg || "" : "Then start a game there and make a mode's start shots: it runs inside the game."}${blocksNote(j)}</span>
     ${j.kind === "blocks" ? html`<${BotButton} slug=${j.open} />` : null}</div>
+    <${LiveChange} page="jjp" label=${j.label} />
     ${lines.length && (t.running || (t.done && !t.ok)) ? html`<pre class="jjpm-log">${lines.join("\n")}</pre>` : null}
     </div>
   </section>`;
@@ -1084,9 +1086,19 @@ function SpookyTryCard({ j }) {
     <div class="bd"><div class="row" style="gap:8px">
       <${Button} kind="primary" icon="play" disabled=${!!why} title=${why || "Starts the game in the Emulate tab with these modes in it"}
         onClick=${() => call(R("try"))}>Try it<//>
-      <span class="small muted">${b.try_note || "Then start a game there and make a mode's start shots: its panel shows over the game's screen."}</span>
-    ${j.kind === "blocks" ? html`<${BotButton} slug=${j.open} />` : null}</div></div>
+      <span class="small muted">${b.try_note || "Then start a game there and make a mode's start shots: its panel shows over the game's screen."}${blocksNote(j)}</span>
+    ${j.kind === "blocks" ? html`<${BotButton} slug=${j.open} />` : null}</div>
+    <${LiveChange} page=${NS} label=${j.label} /></div>
   </section>`;
+}
+
+const blocksNote = (j) => j.kind === "blocks" && !j.no_live ? " Change this mode while the game runs, and the game gets the new rules by itself." : "";
+
+/** PAD-2746: what became of a change saved while its game runs. */
+function LiveChange({ page, label }) {
+  const c = useNs("modes").live_change;
+  if (!c || c.page !== page || c.label !== label) return null;
+  return html`<div class=${cx("small live-change", c.warn ? "warn-ink" : "ok-ink")} style="margin-top:6px">${c.text}</div>`;
 }
 
 export function SpookyModes({ s }) {

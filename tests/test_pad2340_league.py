@@ -575,4 +575,4 @@ def test_the_makers_that_have_it_are_the_ones_with_a_score_feed():
     assert dict(parity.CORE_ROWS)["League night"] is not None
     league, feed = ({p for p, c in zip(rows["Feature"], rows[k]) if c == "✓"} for k in ("League night", "Score feed"))
     # PAD-2575, PAD-2756: Spike 1's and SAM's go down a serial cable to the owner's own server, never to the app
-    assert league and league == feed - {"Spike 1", "SAM"}
+    assert league and league == feed - {"Spike 1", "SAM", "Whitestar"}

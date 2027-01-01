@@ -6,13 +6,14 @@ Done, re-zipping the modified asset tree and re-encrypting with the same key.
 """
 
 import os
+import zipfile
 
 from ...core.checksums import NON_ASSET_DIRS, generate_checksums, modified_files, read_checksums
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.progress_plan import WRITE_STEPS
 from ...core.tar_utils import format_size
 from .crypto import decrypt_aes_pkg, encrypt_aes_pkg
-from .formats import create_zip, detect_game, extract_zip
+from .formats import create_zip, detect_game, extract_zip, project_files
 
 
 # ---------------------------------------------------------------------------
@@ -176,6 +177,58 @@ class WritePipeline(BasePipeline):
             shutil.rmtree(scratch, ignore_errors=True)
         return mod, label, files, staged_modes.carries(mod, label)
 
+    def _hand_over(self, baseline, changed, baked, modes):
+        """PAD-2770: what the package built below would have that the original has not, into ``self.lay_over``."""
+        lay = self.lay_over
+        files = {rel: full for full, rel in project_files(self.assets_dir)}
+        changed = {rel.replace("\\", "/") for rel in changed}
+        known = {rel.replace("\\", "/") for rel in baseline}
+        for rel in sorted(files):
+            # (a Mac's litter is in the package, and left out where it is unpacked)
+            if rel in changed or (rel not in known and not rel.split("/")[-1].startswith(("._", ".DS_Store"))
+                                  and not rel.startswith("__MACOSX/")):
+                lay.put(rel, files[rel])
+        for rel in sorted(known - set(files)):
+            lay.remove(rel)
+        for rel, data in baked.items():
+            lay.put(rel, data)
+        lay.changed = len(changed)
+        if modes:
+            self._hand_over_modes(files, baked, modes)
+        if self._modes_left_out:
+            lay.notes.append(self._modes_left_out)
+
+    def _hand_over_modes(self, files, baked, modes):
+        """The custom modes' part: the packer's own ``add_modes`` on a ZIP with every name of the game in it, but the
+        bytes of only those it reads (the launchers, an older build's pad/)."""
+        import tempfile
+        mod, label, mode_files, _said = modes
+        lay = self.lay_over
+        baked = {k.replace("\\", "/"): v for k, v in baked.items()}
+        with tempfile.TemporaryDirectory(dir=lay.folder) as tmp:
+            bare, out = os.path.join(tmp, "game.zip"), os.path.join(tmp, "modes.zip")
+            with zipfile.ZipFile(bare, "w") as zf:
+                for rel, full in sorted(files.items()):
+                    read = rel.endswith("launcher.py") or "pad" in rel.split("/")[:-1]
+                    info = zipfile.ZipInfo.from_file(full, rel)
+                    data = baked.get(rel)
+                    if data is None:
+                        data = b""
+                        if read:
+                            with open(full, "rb") as f:
+                                data = f.read()
+                    zf.writestr(info, data if read else b"")
+            put = mod.mk().add_modes(bare, out, mode_files, mod.load_port(label), lambda m: self._log("  " + m, "info"),
+                                     None, lambda: self._cancelled, self.original_pkg)
+            with zipfile.ZipFile(out) as zf:
+                left = set(zf.namelist())
+        for rel in set(files) - left:           # an older modes build's files
+            lay.remove(rel)
+        if "apiav" in put and "apiav.pad" not in files:
+            lay.put("apiav.pad", files["apiav"], 0o755)         # the game's own, which PAD's apiav starts
+        for rel, (data, mode) in put.items():
+            lay.put(rel, data, mode)
+
     def _run(self):
         self._set_phase(0)
         self._log("Detecting game...", "info")
@@ -214,14 +267,15 @@ class WritePipeline(BasePipeline):
                 self._log(f"    {rel}", "info")
             if len(changed) > 25:
                 self._log(f"    ... and {len(changed) - 25} more", "info")
-        else:
+        elif self.lay_over is None:
             self._log("  No modified files found — output will be a faithful "
                       "rebuild of the original package.", "info")
         # PAD-2157: the project's remote access setting rides the update (plugins/ap/remote_access.py)
         from . import remote_access as ap_remote
         game_key = gf.game_key if gf else None
         try:
-            remote = ap_remote.config_for(self.assets_dir)
+            # (PAD-2770: remote access is for the machine, so a project played on this PC goes without)
+            remote = ap_remote.config_for(self.assets_dir) if self.lay_over is None else None
             extras = ap_remote.extras(self.assets_dir, remote, game_key, self._log)
         except ap_remote.RemoteAccessError as e:
             raise PipelineError("Scan", str(e)) from None
@@ -230,6 +284,10 @@ class WritePipeline(BasePipeline):
         self._modes_left_out = ""
         modes = self._title_modes(not changed and not baked and remote is None)
         put = {}
+        if self.lay_over is not None:
+            self._hand_over(baseline, changed, baked, modes)
+            self._done(True, "")
+            return
 
         self._set_phase(2)
         self._log(f"Building {os.path.basename(self.output_pkg)}...", "info")

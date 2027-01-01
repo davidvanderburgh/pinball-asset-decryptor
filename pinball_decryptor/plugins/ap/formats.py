@@ -81,6 +81,25 @@ def extract_zip(zip_path, output_dir, progress_cb=None, feed=NO_FEED):
     return extracted
 
 
+def project_files(source_dir):
+    """``[(path, name in the package)]`` of what a Write of the project folder *source_dir* packs: all of it but the
+    baseline and what the app keeps there (``core.checksums.pad_entries_at_root``)."""
+    from ...core.checksums import pad_entries_at_root
+    skip = pad_entries_at_root(source_dir)
+    files = []
+    for root, dirs, names in os.walk(source_dir):
+        if os.path.normcase(os.path.abspath(root)) == \
+                os.path.normcase(os.path.abspath(source_dir)):
+            dirs[:] = [d for d in dirs if d not in skip]
+            names = [n for n in names if n not in skip]
+        for name in names:
+            if name == CHECKSUMS_FILE:
+                continue
+            full = os.path.join(root, name)
+            files.append((full, os.path.relpath(full, source_dir).replace("\\", "/")))
+    return files
+
+
 def create_zip(source_dir, out_path, progress_cb=None, replace=None, extras=None):
     """Create a deflate ZIP from *source_dir*, preserving relative paths.
 
@@ -95,24 +114,10 @@ def create_zip(source_dir, out_path, progress_cb=None, replace=None, extras=None
     core/ssh_ap.py) are added, each in the place of the tree's file of that
     name (and of a *replace* of it).
     """
-    from ...core.checksums import pad_entries_at_root
-    skip = pad_entries_at_root(source_dir)
     extra = {name: (data, mode) for name, data, mode in (extras or ())}
     replace = {k.replace("\\", "/"): v for k, v in (replace or {}).items()
                if k.replace("\\", "/") not in extra}
-    files = []
-    for root, dirs, names in os.walk(source_dir):
-        if os.path.normcase(os.path.abspath(root)) == \
-                os.path.normcase(os.path.abspath(source_dir)):
-            dirs[:] = [d for d in dirs if d not in skip]
-            names = [n for n in names if n not in skip]
-        for name in names:
-            if name == CHECKSUMS_FILE:
-                continue
-            full = os.path.join(root, name)
-            rel = os.path.relpath(full, source_dir).replace("\\", "/")
-            if rel not in extra:
-                files.append((full, rel))
+    files = [(full, rel) for full, rel in project_files(source_dir) if rel not in extra]
     files += [(None, rel) for rel in extra]
     files.sort(key=lambda x: x[1])
 

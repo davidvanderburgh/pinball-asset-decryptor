@@ -21,6 +21,9 @@ class PipelineError(Exception):
 class BasePipeline(PlannedRun):
     #: PAD-2482: the project a Write carries for PAD (core/project_carrier.Carrier), None for none
     carry = None
+    #: PAD-2770: the core/lay_over.LayOver a Write hands its changes to instead of packing them (Emulate plays the
+    #: project), None for a Write
+    lay_over = None
 
     def __init__(self, log_cb, phase_cb, progress_cb, done_cb):
         self._log = log_cb

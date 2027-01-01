@@ -198,7 +198,7 @@ if [ -n "$MACHINE" ]; then
         sleep 8
     done
     [ -z "$WALKED" ] && ts "no Guided Setup at boot$([ -n "$CHIP" ] && echo ": the machine's NVRAM chip came with the record")"
-    XOPT=(--machine ${XOPT[@]+"${XOPT[@]}"})
+    XOPT=(--machine --names "$LIST" ${XOPT[@]+"${XOPT[@]}"})
 fi
 ts "handing the game the record"
 rm -f "$ROOT/dump/pad_input_trace" "$ROOT/dump/pad_input_trace.1"

@@ -283,7 +283,7 @@ def _card(w, tmp_path, monkeypatch, rc=0, secs=0.3):
 def test_the_card_saves_the_best_ball(tmp_path, monkeypatch):
     drawn = []
 
-    def compose(folder, game, out, title, cancel=None, progress=None):
+    def compose(folder, game, out, title, cancel=None, progress=None, preview=""):
         drawn.append((folder, title))
         with open(out, "wb") as f:
             f.write(b"video")

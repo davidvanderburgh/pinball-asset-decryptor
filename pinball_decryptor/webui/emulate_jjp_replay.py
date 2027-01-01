@@ -288,7 +288,8 @@ class JJPReplayMixin(ClipMixin):
             kw["state"] = "running"
         self._mr_line(PHASES.get(phase, phase or "Starting…"), **kw)
         if phase == "feeding":
-            self._post(lambda: self._clip_at(kw["at"]))
+            at = st["at"] - paths["start_ms"] if "at" in st else float(st.get("at_s", 0)) * 1000
+            self._post(lambda: self._clip_at(at, st))
 
     def _mr_ended(self, rc, why, paths):
         self._busy = False

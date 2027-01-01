@@ -1,0 +1,47 @@
+/* Save a video while it works (PAD-2763, js/tabs/mreplay_film.js), on every maker's Emulate tab */
+.mrf-film { position: relative; width: min(100%, 560px); aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden;
+  background: #0c0b0a; }
+.mrf-film .mrf-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.mrf-film.still .mrf-pic { opacity: .45; }
+.mrf-leader { --dmd-on: #ffab3d; --dmd-half: #7d501b; --dmd-off: #2a1d0d; --dmd-back: #140e07;
+  position: absolute; inset: 0; width: 100%; height: 100%; }
+.mrf-rec { position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 6px; padding: 2px 8px;
+  border-radius: 4px; background: rgba(0,0,0,.62); color: #fff; font: 600 12px/18px var(--cond); letter-spacing: .06em; }
+.mrf-rec i { width: 10px; height: 10px; border-radius: 50%; background: #f0322a; animation: mrf-blink 1.2s steps(1) infinite; }
+@keyframes mrf-blink { 60% { opacity: .2; } }
+.mrf-play { position: absolute; inset: 0; width: 100%; display: grid; place-items: center; border: 0; padding: 0;
+  background: rgba(0,0,0,.18); color: #1b1d1f; cursor: pointer; }
+.mrf-play span { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center;
+  background: #e8a33d; box-shadow: 0 2px 14px rgba(0,0,0,.5); }
+.mrf-play:hover span { background: #f4b75a; }
+.mrf-play svg { width: 30px; height: 30px; }
+
+.mrf-track { width: min(100%, 560px); padding-top: 2px; }
+.mrf-balls { position: relative; height: 20px; }
+.mrf-ball { position: absolute; top: 0; height: 18px; box-sizing: border-box; padding: 0 4px; overflow: hidden;
+  border-left: 1px solid var(--line-2); color: var(--ink-3); font: 12px/18px var(--cond); white-space: nowrap;
+  text-overflow: ellipsis; }
+.mrf-ball b { font-weight: 500; }
+.mrf-ball.lit { color: var(--accent); animation: mrf-flash .6s var(--ease-out); }
+.mrf-rail { position: relative; height: 14px; border-radius: 3px; background: var(--panel-2); }
+.mrf-part { position: absolute; top: 0; bottom: 0; min-width: 2px; box-sizing: border-box; border-radius: 3px;
+  background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.mrf-big { position: absolute; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+  background: var(--ink-3); }
+.mrf-big.lit { background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: mrf-pop .6s var(--ease-out); }
+@keyframes mrf-flash { from { background: var(--accent); color: var(--accent-ink); } }
+@keyframes mrf-pop { from { transform: scale(2.6); } }
+.mrf-line { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.mrf-line.rec { background: #f0322a; }
+.mrf-line em { position: absolute; top: 100%; left: 0; transform: translateX(-50%); padding-top: 2px; font: 12px/16px var(--mono);
+  color: var(--ink); background: var(--panel); }
+.mrf-ends { display: flex; justify-content: space-between; padding-top: 5px; font-size: 12px; line-height: 16px; }
+.mrf-ends.no-first :first-child, .mrf-ends.no-last :last-child { visibility: hidden; }
+
+.mrf-steps { display: flex; gap: 6px; width: min(100%, 560px); }
+.mrf-step { flex: 1 1 0; min-width: 0; color: var(--ink-3); }
+.mrf-step.on { color: var(--ink); }
+.mrf-step .prog { margin-top: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .mrf-rec i, .mrf-ball.lit, .mrf-big.lit { animation: none; }
+}

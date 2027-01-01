@@ -229,6 +229,7 @@ This works on every maker's **Emulate** tab, on Windows and Linux. Dutch Pinball
 - **At the end it compares the two games.** It checks the mode logs and the score at each ball end and at game over, and names an extra ball end if there was one.
 - **Save a video** makes one .mp4 of the game, ready to share: the game's screen, its playfield lights, the score as it changes, and the sound. Pick the best ball, the whole game, one ball or a part you type in, then press Save a video. The best ball is the one that scored the most.
 - **The video plays the game again out of sight.** The app says about how long that takes, and you can stop it. If the replay scores differently from the machine, a note under the video says so.
+- **You can watch it being made.** A small live picture shows the game being filmed, and a line under it shows how far the replay has come. When it is done, press play on the picture to watch the video.
 - **From a Game timeline**, press Save a video to open that game here.
 - This works on Stern Spike 2 and Spike 3, Jersey Jack, Spooky, American Pinball, Barrels of Fun, Dutch Pinball and Pinball Brothers. A Jersey Jack game needs its USB key plugged in.
 - **The machine must have PAD's modes on it**, from this version or newer for American Pinball, Barrels of Fun, Dutch Pinball and Pinball Brothers. They write the games down.

@@ -58,6 +58,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(os.path.dirname(HERE), "spike2_emu"))
+import padsw  # noqa: E402
 import s3bridge  # noqa: E402
 import s3speed  # noqa: E402
 
@@ -145,6 +146,7 @@ class Keys:
         self.stop_seen = None                # stop_gen as last served
         self.frozen = []                     # pids this stopped
         self.held = None                     # the speed the game had when this held its clock
+        self.rewound = None                  # padsw.RewindWatch, once attached
 
     def attach(self):
         if self.mm is None:
@@ -197,6 +199,32 @@ class Keys:
         self.want = want
         return want
 
+    # ---- Rewind (PAD-2735) -------------------------------------------------
+    def _kept(self):
+        return self.src and (dict(self.src), dict(self.want), dict(self.last))
+
+    def _back(self, kept, _snap):
+        """nodesw went back with the game: remember what this had written by
+        then, so the next step() writes only what the hands changed since.
+        spi.in did not go back, so its switches are as last written."""
+        cpu = {nb: on for nb, on in self.last.items() if nb[0] == 0}
+        if kept:
+            self.src, self.want, self.last = (dict(d) for d in kept)
+            self.last = {nb: on for nb, on in self.last.items() if nb[0]}
+        else:                                # from before this helper: write every one
+            self.last = {nb: None for nb in getattr(self, "want", {}) if nb[0]}
+        live = self.live() or {}
+        for nb in self.cab.values():         # only this writes them: the file is the better memory
+            if nb[0] and nb in live:
+                self.last[nb] = live[nb]
+        self.last.update(cpu)
+        self.mrg = None
+
+    def follow_rewind(self):
+        if self.rewound is None:
+            self.rewound = padsw.RewindWatch(self.mm, self._kept, self._back)
+        return self.rewound.step()
+
     def spinning(self):
         """{(node, bit)} the window is ripping (padsw spin[])."""
         m = self.mm
@@ -245,6 +273,7 @@ class Keys:
         """Apply every switch whose wanted state changed; returns the edges.
         Held back (not dropped) while Guided Setup is being walked: what the
         keys say once it is done is applied then."""
+        self.follow_rewind()
         if self.walking():
             return []
         now = time.monotonic() if now is None else now

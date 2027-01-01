@@ -61,7 +61,7 @@ class Hub:
 
 
 os.makedirs(OUT, exist_ok=True)
-server = phone_page.PhoneServer(Hub(), port=PORT, bind="127.0.0.1").start()
+server = phone_page.PhoneServer(Hub(), port=PORT, bind=os.environ.get("PAD_PROOF_BIND", "127.0.0.1")).start()
 print("up", flush=True)
 while True:
     time.sleep(60)

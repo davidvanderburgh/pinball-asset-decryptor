@@ -163,7 +163,7 @@ class Hub:
 chat_server.start()
 twitch_votes.Chat("somechannel", rounds.vote, lambda s: log(chat=s), server=("127.0.0.1", chat_server.port), tls=False).start()
 phone_page.PhoneServer.handle_error = lambda *a: traceback.print_exc()          # say it in server.out
-server = phone_page.PhoneServer(Hub(), port=PORT, bind="127.0.0.1").start()
+server = phone_page.PhoneServer(Hub(), port=PORT, bind=os.environ.get("PAD_PROOF_BIND", "127.0.0.1")).start()
 print("up", flush=True)
 while True:
     time.sleep(60)

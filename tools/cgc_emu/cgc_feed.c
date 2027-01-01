@@ -32,6 +32,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -70,6 +71,9 @@ static void lg(const char *fmt, ...)
     pthread_mutex_lock(&log_mu);
     if (!log_f) {
         const char *p = getenv("PAD_FEED_LOG");
+#ifdef PED_FEED
+        mkdir("/tmp/pad_vm", 0755);     /* the modes make it too, but later */
+#endif
         log_f = fopen(p && *p ? p : FEED_LOG, "we");
         if (!log_f) log_f = stderr;
     }

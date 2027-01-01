@@ -498,7 +498,8 @@ def data_blob(modes, port, title=None, title_max=0, bits=64):
         places.append(Data.lamp_colours.offset)
     out[:C.sizeof(Data)] = bytes(d)
     rows, start, left, right, takes = page_table(modes, port, title)
-    page = struct.pack("<B9b2hxxI7Bx", rows, *start, left, right, takes, *page_shares(modes, title))
+    page = struct.pack("<H9bx2hI7Bx", rows,            # struct pr_page: rows has had 16 bits since PAD-2745
+                       *start, left, right, takes, *page_shares(modes, title))
     page_at = add(page, 4)
     out.extend(bytes(-len(out) % 8))
     at = (32 + 4 * len(places) + 7) & ~7

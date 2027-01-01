@@ -491,6 +491,7 @@ static void on_cfg(pm_t *m, const char *v), on_fire(pm_t *m, int when, const cha
 static void at_cfg(const char *k, const char *v); static void at_style(const pm_t *base);
 static int at_champions, at_cur;
 static int ini_open; static int ini_frame(void); static void ini_draw(void), ini_install(void), ini_rows(void), ini_typed(int p, const char *name);   /* PAD-2645: jjp_initials.c */
+static void (*ini_music(void))(void); static int ini_wants_lamps(void); static void ini_lights(void);   /* PAD-2816 */
 static int phj_up; static int phj_frame(void); static void phj_draw(void), phj_install(void);   /* PAD-2466: jjp_photos.c */
 static int hc_player(void);                                    /* PAD-2130: the player up, getter looked up */
 static int hc_need(pm_t *m);                                  /* PAD-2130: the starts it needs, player up */
@@ -2978,6 +2979,8 @@ _Static_assert(sizeof music_fns / sizeof *music_fns == MAX_MODES, "one music fun
  * with *out set = "this music", 0 = "not me, ask the next". */
 static int pad_music_update(void (**out)(void))
 {
+    void (*song)(void) = ini_music();                              /* PAD-2816: the score feed's question and the name page */
+    if (song) { *out = song; music_claimed = 0; return 1; }
     for (int i = 0; i < npm; i++)
         if (music_wanted(&pms[i])) {
             *out = music_fns[i];
@@ -2992,6 +2995,7 @@ static int pad_music_update(void (**out)(void))
 static upd_desc_t music_desc = { (void *)pad_music_update, "pad_custom_mode_music" };
 static upd_node_t music_node = { -0x7fffffff, 0, &music_desc, NULL, NULL };
 
+static void music_node_in(void);
 static void install_music_node(void)
 {
     int need = 0;
@@ -3000,7 +3004,12 @@ static void install_music_node(void)
         for (int k = 0; k < pms[i].nby; k++) need |= pms[i].by[k].which == 4;    /* PAD-2492 */
     }
     need |= vm_wants_music();          /* PAD-1674: a video mode's beds are the game's music while it plays */
-    if (!need) return;
+    if (need) music_node_in();
+}
+static void music_node_in(void)
+{
+    static int in;
+    if (in++) return;
     void **list = sym("_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE");
     update_music_fn = (void (*)(void))sym("_Z12update_musicv");
     if (!list || !update_music_fn || *(int *)((char *)list + 8) != 0x45) {
@@ -10600,7 +10609,7 @@ static void ps_attract_install(void)
 }
 
 static void jct_install(void), jct_frame(void);  /* PAD-2580: jjp_chat.c */
-static int jct_wants_lamps(void);
+static int jct_wants_lamps(void), jct_has_dark(void);
 static void cap_frame(void);
 static int cap_on;                               /* PAD-2489: jjp_captions.c */
 void al_flip_display(void)
@@ -10611,12 +10620,13 @@ void al_flip_display(void)
         pthread_mutex_lock(&mu);
         hud_in_flip = 1;                          /* PAD-1987: our own draws are never the game's bar */
         gs_frame();                               /* PAD-1515: a census of the game's own frame, before ours */
-        if (!our_lb && (npm || lsh || jct_wants_lamps())) build_lamp_buffer();
+        if (!our_lb && (npm || lsh || jct_wants_lamps() || ini_wants_lamps())) build_lamp_buffer();
         load_pictures();                          /* on the render thread: bitmaps are GL textures */
         vm_start_loader();                        /* PAD-1674: a video mode's pictures, read into memory */
         per_frame();
         stock_frame();
         int asks = ini_frame();                   /* PAD-2645: the score feed asks for initials */
+        ini_lights();                             /* PAD-2816 */
         menu_frame();
         phj_frame();                              /* PAD-2466: a photo beside a high score, in attract */
         ts_frame();                               /* PAD-1992: a challenge's score table in attract */
@@ -10663,12 +10673,13 @@ void al_flip_display(void)
         pthread_mutex_lock(&mu);
         per_frame();
         int asks = ini_frame();                  /* PAD-2645 */
+        ini_lights();                            /* PAD-2816 */
         phj_frame();                             /* PAD-2466 */
         if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
         phj_draw();
         if (asks) ini_draw();                    /* PAD-2645 */
         nmj_frame();                             /* PAD-2467 */
-        if (!our_lb && jct_wants_lamps()) build_lamp_buffer();
+        if (!our_lb && (jct_wants_lamps() || ini_wants_lamps())) build_lamp_buffer();
         jct_frame();                             /* PAD-2580 */
         cap_frame();                             /* PAD-2489 */
         pthread_mutex_unlock(&mu);

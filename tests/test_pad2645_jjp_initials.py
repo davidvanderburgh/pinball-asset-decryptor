@@ -39,7 +39,7 @@ def stock_harness(tmp_path_factory):
 
 def _build(folder, *more):
     exe = str(folder / "harness")
-    subprocess.run(["gcc", *more, "-O1", "-w", "-std=gnu11", "-rdynamic", "-I" + ENGINE, "-o", exe,
+    subprocess.run(["gcc", *more, "-O1", "-w", "-std=gnu11", "-rdynamic", "-Wl,--hash-style=both", "-I" + ENGINE, "-o", exe,
                     os.path.join(ROOT, "tests", "jjp_initials_harness.c"), os.path.join(ENGINE, "vm_engine.c"),
                     "-ldl", "-lpthread", "-lm"], check=True)
     return exe

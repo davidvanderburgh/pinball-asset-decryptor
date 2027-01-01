@@ -13,6 +13,9 @@
  * jjp_feed.c hands the finished report over (ini_wait, its feed_mu held); the render thread asks (ini_frame, mu held)
  * and queues the posts.  ini_mu is a leaf: nothing else is taken with it held but the queue's own lock.
  *
+ * PAD-2816: from the question until the last name is in, the game's own name page music plays and the playfield's lamps
+ * play an effect (ini_song_*, ini_lights).
+ *
  * Start and Action are taken off the game while it asks: their dispatch is wrapped here, last, so a card of only the
  * score feed (no switch of a mode's wrapped) has it too.  The flippers are read, as the game type menu reads them. */
 #ifndef INI_ASK_MS                    /* shorter in the test */
@@ -51,6 +54,7 @@ static unsigned ini_hs_game[FEED_PLAYERS + 1];
 static int ini_ready;
 static struct {                         /* the asking at the game's end, and its answer (ini_mu) */
     int on, yes, no, players;           /* on: the game's own proc waits for it */
+    int state, done;                    /* PAD-2816: the game's state at the question; the last player's name is in */
     unsigned number;                    /* the game (feed.games) all this is about */
     long long scores[FEED_PLAYERS + 1];
 } ini_t;
@@ -166,6 +170,254 @@ static int ini_bg_draw(void)            /* the render thread, while the proc wai
     return 0;
 }
 
+/* ---- PAD-2816: the question and the name page as one: the page's music and the lamps ---- */
+/* 1 from the question until the last name is in, on the game's own page or on ours */
+static int ini_show(void)
+{
+    if (__atomic_load_n(&ini.up, __ATOMIC_SEQ_CST) != INI_SHUT || __atomic_load_n(&ini_t.on, __ATOMIC_SEQ_CST)) return 1;
+    if (!ini_t.yes || ini_t.number != feed.games || !feed.in_game || !state_get) return 0;
+    return (ini_active && (ini_active() & 0xff)) || (!ini_t.done && state_get() == ini_t.state);     /* the page, or on the way to it */
+}
+
+/* The name page's song goes by another name on each title, and Elton John has one for each band song, so the game is asked:
+ * its own music rules (the list update_music() walks) are called with its state word set to the name page's for that
+ * moment.  Only the word: jjpe_state_set() would tell the whole game.  On the game's proc, where nothing else of the game's
+ * runs until it sleeps; mu keeps our own frame out. */
+#define INI_STATE_NAMES 10              /* what jjpe_enter_initials_active() compares with, on every title */
+static struct { int taken; void (*fn)(void); } ini_song;
+static volatile int *ini_state_word(void)
+{
+    const unsigned char *c = (const unsigned char *)state_get;
+    int32_t rel;
+    if (c[0] == 0xf3 && c[1] == 0x0f && c[2] == 0x1e && c[3] == 0xfa) c += 4;      /* endbr64 */
+    if (c[0] != 0x8b || c[1] != 0x05 || c[6] != 0xc3) return NULL;                 /* mov word(%rip),%eax; ret */
+    memcpy(&rel, c + 2, sizeof rel);
+    return (volatile int *)(c + 6 + rel);
+}
+static void (*ini_song_ask(const char **why))(void)
+{
+    upd_node_t **list = (upd_node_t **)sym("_ZN6UpdateI14UpdateBGMusic_PPFvvEE4listE");
+    volatile int *word = state_get && ini_active ? ini_state_word() : NULL;
+    void (*song)(void) = NULL;
+    int was, r = 0, n = 0;
+    *why = "its music list was not found";
+    if (!list || !update_music_fn) return NULL;
+    *why = "its state was not found";
+    if (!word || (was = *word) != state_get()) return NULL;
+    pthread_mutex_lock(&mu);
+    *word = INI_STATE_NAMES;
+    if (ini_active() & 0xff) {
+        *why = "it names no song for that page";
+        for (upd_node_t *u = __atomic_load_n(list, __ATOMIC_SEQ_CST); u && !r && n < 1000; u = u->next, n++)
+            if (u != &music_node && u->desc && u->desc->fn) { song = NULL; r = ((int (*)(void (**)(void)))u->desc->fn)(&song); }
+    }
+    *word = was;
+    pthread_mutex_unlock(&mu);
+    return r == 0 || r == -1 || r == -2 ? NULL : song;      /* -1 leave the music be, -2 add to it */
+}
+static void (*ini_music(void))(void)    /* pad_music_update: the song that is ours to ask for, or NULL */
+{
+    if (ini_song.taken && !ini_show()) ini_song.taken = 0;
+    return ini_song.taken ? ini_song.fn : NULL;
+}
+static void ini_song_tick(void)         /* the game's proc */
+{
+    static int busy;                    /* a call of the game's can come back in here */
+    int show = ini_show();
+    if (busy || show == ini_song.taken) return;
+    busy = 1;
+    if (show) {
+        const char *why, *name = "?";
+        Dl_info di;
+        ini_song.fn = ini_song_ask(&why);
+        ini_song.taken = 1;
+        if (!ini_song.fn) lg("score feed: the game's music stays as it is: %s", why);
+        else {
+            if (dladdr((void *)ini_song.fn, &di) && di.dli_sname) name = di.dli_sname;
+            lg("score feed: the name page's music from here on (%s)", name);
+            music_reconsider("the score feed asks");
+        }
+    } else {
+        ini_song.taken = 0;
+        if (ini_song.fn) music_reconsider("the score feed has asked");
+    }
+    busy = 0;
+}
+static int hk_ini_song(void *a) { (void)a; if (!am_proc || am_proc()) ini_song_tick(); return 0; }
+
+/* ---- the lamps (the render thread, mu held): Spike 1's effects (tools/padvm/s1/s1_initials.h ini_effect, PAD-2700) ---- */
+enum { INI_DARK, INI_FIRE, INI_SPARKLE, INI_PULSE, INI_CHASE, INI_RAINBOW };
+#define INI_TICK_MS  66
+#define INI_KIND_OFF 0x38               /* a Lamp's kind: the low 5 bits say which colors it has */
+static struct ini_lamp { void *o; const char *name; unsigned want, show; unsigned char one, twin, heat; } *ini_lamps;
+static int ini_nlamps, ini_fx, ini_speed, ini_lit;
+static unsigned ini_rgb;
+
+/* the lamp's name says it is a playfield lamp for minutes: no flasher or spotlight (made for short bursts), no button (it
+ * shows what the game wants), no lamp of the cabinet, the back panel or the topper */
+static int ini_lamp_ours(const char *name)
+{
+    static const char *const out[] = { "acc_", "action_button", "back_panel", "backer", "backpanel", "beacon", "bottomer", "bt_button",
+        "button_", "cab_", "cabinet", "fl_", "flash", "headlight", "hot_rail", "hotrail", "marquee_row", "panel_back", "prox_",
+        "rail_0", "rail_1", "rail_2", "rail_3", "rail_4", "rail_5", "rail_6", "rail_7", "rail_8", "rail_9", "spot_", "spotlight",
+        "start_button", "tilt_warning", "topper", "unused" };
+    if (strncmp(name, "lp_", 3)) return 0;
+    for (const char *p = name + 3; p; p = strchr(p, '_') ? strchr(p, '_') + 1 : NULL)       /* at the start of a word: a gobstopper is no topper */
+        for (unsigned i = 0; i < sizeof out / sizeof *out; i++)
+            if (!strncmp(p, out[i], strlen(out[i]))) return 0;
+    return 1;
+}
+static void cb_ini_lamps(const char *name, uintptr_t a, size_t sz)
+{
+    static uintptr_t vt;
+    if (!vt) { void *v = sym("_ZTV4Lamp"); vt = v ? (uintptr_t)v + 16 : 1; }
+    if (sz < LAMP_CHANNEL_OFF + 4 || (a & 7) || *(uintptr_t *)a != vt || !lamp_fitted((void *)a) || !ini_lamp_ours(name)) return;
+    if (!(ini_nlamps & 255)) {
+        struct ini_lamp *more = realloc(ini_lamps, (size_t)(ini_nlamps + 256) * sizeof *more);
+        if (!more) return;
+        ini_lamps = more;
+    }
+    unsigned kind = *(unsigned *)(a + INI_KIND_OFF) & 31;
+    ini_lamps[ini_nlamps++] = (struct ini_lamp){ .o = (void *)a, .name = name, .one = kind == 1 || kind == 2 || kind == 4 || kind == 8 };
+}
+static int ini_lamp_order(const void *a, const void *b) { return strcmp(((const struct ini_lamp *)a)->name, ((const struct ini_lamp *)b)->name); }
+
+static int ini_lights_set(void)         /* scorefeed.cfg `lights`: 1 when an effect is to play */
+{
+    static const char *const fx[] = { "none", "fire", "sparkle", "pulse", "chase", "rainbow" };
+    static const struct { const char *name; int eighths; } speeds[] = { { "slowest", 1 }, { "slower", 2 }, { "slow", 4 }, { "normal", 8 }, { "fast", 16 } };
+    char word[3][16] = { "fire", "", "" }, *e = word[0], *c = word[1], *s = word[2];
+    const char *at = feed.lights;       /* no sscanf or strtoul: the image's glibc lacks their C23 names */
+    for (int i = 0; i < 3 && *(at += strspn(at, " \t")); i++) {
+        size_t n = strcspn(at, " \t");
+        snprintf(word[i], sizeof word[i], "%.*s", (int)n, at);
+        at += n;
+    }
+    ini_fx = INI_FIRE; ini_speed = 8; ini_rgb = 0xff8000;
+    for (int i = 0; i < 6; i++) if (!strcmp(e, fx[i])) ini_fx = i;
+    for (int i = 0; i < 5; i++) if (!strcmp(s, speeds[i].name)) ini_speed = speeds[i].eighths;
+    if (*c == '#' && strspn(c + 1, "0123456789abcdefABCDEF") == 6 && !c[7]) {
+        ini_rgb = 0;
+        for (int i = 1; i < 7; i++) ini_rgb = ini_rgb << 4 | (unsigned)(c[i] <= '9' ? c[i] - '0' : (c[i] | 32) - 'a' + 10);
+    }
+    return ini_fx != INI_DARK;
+}
+static int ini_wants_lamps(void) { return ini_ready && ini_fx != INI_DARK; }
+
+static unsigned ini_wave(unsigned at) { at &= 511; return at < 256 ? at : 511 - at; }      /* 0-255, there and back over 512 steps */
+static unsigned ini_hue(unsigned h)     /* 0-1535 round the wheel */
+{
+    unsigned up = h & 255, down = 255 - up;
+    switch (h >> 8 & 7) {
+    case 0: return 0xff0000u | up << 8;
+    case 1: return down << 16 | 0xff00u;
+    case 2: return 0xff00u | up;
+    case 3: return down << 8 | 0xffu;
+    case 4: return up << 16 | 0xffu;
+    default: return 0xff0000u | down;
+    }
+}
+/* lamp i at step n of the effect (15 a second at the normal speed): its color, and in *one what a lamp of one color shows */
+static unsigned ini_effect(unsigned i, unsigned n, unsigned *one)
+{
+    unsigned count = (unsigned)ini_nlamps, v = 0;
+    int h = ini_lamps[i].heat;
+    if (ini_fx == INI_FIRE) {           /* it wanders, with a sudden dip now and then */
+        if (!h) h = 60 + (int)(fx_rand() >> 8 & 127);
+        h += (int)((fx_rand() >> 8) % 91u) - 45 + (165 - h) / 8;
+        if (!(fx_rand() >> 8 & 15)) h -= 80 + (int)(fx_rand() >> 8 & 63);
+        ini_lamps[i].heat = (unsigned char)(h = h < 25 ? 25 : h > 255 ? 255 : h);
+        *one = (unsigned)(h * h) / 255u;
+        return (unsigned)(h < 125 ? 55 + h * 8 / 5 : 255) << 16 | (unsigned)(h < 85 ? 0 : (h - 85) * 7 / 8) << 8;
+    }
+    if (ini_fx == INI_SPARKLE) {
+        h -= h / 5 + 6;
+        if (h < 0) h = 0;
+        if (!((fx_rand() >> 8) % 28u)) h = 255;
+        ini_lamps[i].heat = (unsigned char)h;
+        v = (unsigned)h;
+    } else if (ini_fx == INI_PULSE) {   /* 2.6 seconds a breath */
+        v = ini_wave(n * 13);
+        v = 12 + v * v * 243 / 65025;
+    } else if (ini_fx == INI_CHASE) {   /* every sixth lamp, with a tail */
+        unsigned d = (n / 2 + 6 - i % 6) % 6;
+        v = d == 0 ? 255 : d == 1 ? 60 : 0;
+    } else {
+        v = ini_wave(n * 13 + i * 512 / count);
+        *one = 12 + v * v * 243 / 65025;
+        return ini_hue((n * 21 + i * 1536 / count) % 1536u);
+    }
+    *one = v;
+    return ((ini_rgb >> 16 & 255) * v / 255) << 16 | ((ini_rgb >> 8 & 255) * v / 255) << 8 | (ini_rgb & 255) * v / 255;
+}
+static unsigned ini_fade(unsigned from, unsigned to, int left)      /* left: the ticks to go, this one included */
+{
+    unsigned out = 0;
+    for (int sh = 0; sh < 24; sh += 8) {
+        int a = from >> sh & 255, b = to >> sh & 255;
+        out |= (unsigned)(a + (b - a) / left) << sh;
+    }
+    return out;
+}
+
+static void ini_lights(void)
+{
+    static int looked;
+    static long next;
+    static unsigned part, step;
+    if (!ini_wants_lamps()) return;
+    /* a mode's lamps, and a light show made for the song that plays, go first */
+    int on = our_lb && ini_show() && !any_ours_running() && !(lsh && lsh_cur >= 0);
+    if (!on) {
+        if (!ini_lit) return;
+        ini_lit = 0;                    /* every one is the game's again */
+        for (int i = 0; i < ini_nlamps; i++) lamp_give_back(ini_lamps[i].o);
+        if (!any_ours_running() && !(lsh && lsh_cur >= 0) && !jct_has_dark()) lb_activate(0);
+        lg("score feed: the lamps are the game's again");
+        return;
+    }
+    if (!looked) {
+        looked = 1;
+        walk_dynsym(cb_ini_lamps);
+        qsort(ini_lamps, (size_t)ini_nlamps, sizeof *ini_lamps, ini_lamp_order);       /* the effects go round by name: a row's lamps in turn */
+        for (int i = 0; i < ini_nlamps; i++) {          /* the white half of an RGB lamp would wash the color out */
+            size_t n = strlen(ini_lamps[i].name), cut = 0;
+            if (n > 2 && !strcmp(ini_lamps[i].name + n - 2, "_w")) cut = n - 2;
+            if (n > 6 && !strcmp(ini_lamps[i].name + n - 6, "_white")) cut = n - 6;
+            for (int k = 0; cut && ini_lamps[i].one && k < ini_nlamps; k++)
+                if (!strncmp(ini_lamps[k].name, ini_lamps[i].name, cut) && !ini_lamps[k].name[cut]) ini_lamps[i].twin = 1;
+        }
+        if (!ini_nlamps) lg("score feed: no playfield lamps were found, so they stay as they are");
+    }
+    if (!ini_nlamps) return;
+    long t = now_ms();
+    if (!ini_lit) {
+        ini_lit = 1; next = 0; part = step = 0;
+        for (int i = 0; i < ini_nlamps; i++) ini_lamps[i].heat = 0;
+        lg("score feed: %d playfield lamps play while the players are asked", ini_nlamps);
+    }
+    if (t < next) return;
+    next = t + INI_TICK_MS;
+    part += step ? (unsigned)ini_speed : 8;             /* in eighths of a step */
+    for (; part >= 8; part -= 8) {
+        step++;
+        for (unsigned i = 0; i < (unsigned)ini_nlamps; i++) {
+            unsigned one, v;
+            if (ini_fx == INI_FIRE && ((i ^ step) & 1) && step > 1) continue;      /* half of them a step: flames are not in time */
+            v = ini_effect(i, step, &one);
+            ini_lamps[i].want = ini_lamps[i].twin ? 0 : ini_lamps[i].one ? one * 0x10101u : v;
+        }
+    }
+    for (unsigned i = 0; i < (unsigned)ini_nlamps; i++) {          /* slower than normal, a lamp fades to where it is going: no jumps */
+        struct ini_lamp *l = &ini_lamps[i];
+        int left = (int)(8 - part + (unsigned)ini_speed - 1) / ini_speed;
+        if (ini_fx == INI_FIRE && !((i ^ step) & 1)) left += 8 / ini_speed;        /* a flame has two steps for it */
+        l->show = ini_speed >= 8 || step == 1 ? l->want : ini_fade(l->show, l->want, left);
+        lamp_put(l->o, l->show >> 16 & 255, l->show >> 8 & 255, l->show & 255);
+    }
+    lb_activate(1);
+}
+
 /* ---- the score feed as one of the game's high score tables (the game's end, on a proc of the game's) ----
  * HighScoreToDate::game_end asks each enabled table to check for winners, then has every player with a place enter one
  * name for all of theirs, then stores it in each. */
@@ -185,6 +437,7 @@ static void ini_t_check(void *o, const char *fallback)
     if (!again) {
         memset(&ini_t, 0, sizeof ini_t);
         ini_t.number = number; ini_t.players = players;
+        ini_t.state = state_get();
         memcpy(ini_t.scores, feed.scores, sizeof ini_t.scores);
         ini_t.on = strcmp(type, "practice") != 0;              /* a practice game is not reported: nothing to ask */
         ini_gone = NULL;
@@ -196,6 +449,7 @@ static void ini_t_check(void *o, const char *fallback)
     ini_bg_up(1);
     ini_opened = now_ms();
     __atomic_store_n(&ini_open, 1, __ATOMIC_SEQ_CST);
+    ini_song_tick();
     /* the render thread asks and answers.  No lock is held here: the game may end this proc in its sleep */
     for (long t0 = now_ms(), top = t0; __atomic_load_n(&ini_t.on, __ATOMIC_SEQ_CST); p_sleep(1)) {
         if (__atomic_load_n(&ini.up, __ATOMIC_SEQ_CST) != INI_SHUT) top = now_ms();      /* on the screen: it ends by itself */
@@ -209,13 +463,19 @@ static void ini_t_check(void *o, const char *fallback)
     pthread_mutex_lock(&mu);            /* its last frame is drawn */
     pthread_mutex_unlock(&mu);
     if (!ini_t.yes) ini_bg_up(0);       /* the name page that comes next resets it itself */
+    ini_song_tick();                    /* not Yes: the game's own music again */
 }
 static int ini_t_winner(void *o, int p)
 {
     (void)o;
     return ini_t.yes && ini_t.number == feed.games && p >= 1 && p <= ini_t.players ? p - 1 : -1;
 }
-static void ini_t_store(void *o, int p, const char *name) { (void)o; ini_typed(p, name); }
+static void ini_t_store(void *o, int p, const char *name)
+{
+    (void)o;
+    ini_typed(p, name);
+    if (p >= ini_t.players) ini_t.done = 1;
+}
 static int ini_t_entries(void *o) { (void)o; return FEED_PLAYERS; }
 static long ini_t_credits(void *o, int i) { (void)o; (void)i; return 0; }
 static const char *ini_t_title(void *o, int i) { (void)o; (void)i; return "YOUR SCORE"; }
@@ -269,11 +529,16 @@ static void ini_install(void)
         got |= 1 << k;
     }
     if (!phj_nt) phj_tables();
+    if (!am_proc) am_proc = (int (*)(void))sym("_Z16proc_am_i_a_procv");
     ini_ready = state_get && btn_l && btn_r && (got & 1);
     if (ini_ready) lg("score feed: the players are asked for their initials after each game (the flippers and Start%s; %d high "
                       "score table(s) read; names on %s)", got & 2 ? " or Action" : "", phj_nt,
                       ini_t_install() ? "the game's own page" : "a screen of ours: this title has no list to join");
-    else lg("score feed: this game's buttons were not found, so nobody is asked and the scores go as they are");
+    if (ini_ready) {                    /* PAD-2816 */
+        music_node_in();
+        if (update_music_fn) { hook_add("HookLampRender_", (void *)hk_ini_song, "pad name page music"); hook_add("HookUpdate_", (void *)hk_ini_song, "pad name page music"); }
+        ini_lights_set();
+    } else lg("score feed: this game's buttons were not found, so nobody is asked and the scores go as they are");
 }
 
 /* ---- the posts ---- */

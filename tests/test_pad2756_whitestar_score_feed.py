@@ -26,8 +26,13 @@ PPTR, RPTR, TYPING, TIMER, COUNT, BUF, CHAMPION = 0x0700, 0x0702, 0x0704, 0x0706
 PAGES = {"far": 0x18400, "walk": 0x18440, "rank": 0x18480, "limit": 0x184C0, "pause": 0x18500, "champ": 0x18540, "end": 0x18580}
 
 
-def chip(room=True, window=False, pins=0xFE, pages=False, more=True):
-    """A CPU chip with just the places the feed looks for, *pages* those of the initials and *more* room for them."""
+#: and what its "Send scores?" needs (PAD-2823): the page's music, the display's mailbox, the switches, the Start button
+TUNE, QUEUE, SWITCHES, PRESS = 0xE490, 0x0616, 0x8F, 0x18800
+
+
+def chip(room=True, window=False, pins=0xFE, pages=False, more=True, asks=True, mailbox=True, bank3=0x480):
+    """A CPU chip with just the places the feed looks for, *pages* those of the initials and *more* room for them,
+    *bank3* bytes of it. *asks*: its Start button asks whether someone is typing."""
     d = bytearray(b"\x12" * P.SIZE)
 
     def at(i, *parts):
@@ -50,8 +55,15 @@ def chip(room=True, window=False, pins=0xFE, pages=False, more=True):
         at(PAGES["champ"] - 16, b"\xb6", CHAMPION - 1, b"\x27\x20")
         at(PAGES["champ"], b"\xfc", BUF, b"\xfd", CHAMPION, b"\xb6", BUF + 2, b"\xb7")
         at(PAGES["end"], b"\xb6", TYPING, b"\x84\xef\xb7", TYPING)
+        at(0x18600, b"\x86\x10\xbd", TUNE)
+        if mailbox:
+            at(0x18640, b"\x8e", QUEUE, b"\xe6\x84\x26\x10\x8e", QUEUE + 1, b"\xe6\x84\x27")
+        at(0x18680, b"\xb6\x34\x00\x84\xfb\xaa\xe0\xc6\x02\xf7\x33\x00\x43\x97" + bytes([SWITCHES]))
+        if asks:
+            at(PRESS - 0xA0, b"\xb6", TYPING, b"\x85\x10")
+        at(PRESS, b"\xb6", TYPING, b"\x85\x08\x10\x26\x00\x73\x85\x02\x26")
         if more:
-            d[0xD000:0xD400] = b"\xff" * 0x400              # bank 3
+            d[0xD000:0xD000 + bank3] = b"\xff" * bank3      # bank 3
     if room:
         d[0x1F800:0x1FC00] = b"\xff" * 0x400
     if window:
@@ -139,6 +151,46 @@ def test_the_initials_are_asked_from_four_places_in_the_game():
     assert P.checksum_ok(out) and len(out) == P.SIZE
 
 
+def question(out):
+    """Where the piece that asks for the initials calls "Send scores?": its offset in *out*."""
+    with open(P._FILE, encoding="utf-8") as f:
+        call = json.load(f)["initials"]["ask"]["fixes"]["QUEST"][0][0] - 3
+    return 0xD001 + call
+
+
+def test_send_scores_is_asked_before_the_initials():
+    out, s = P.put_in(chip(pages=True), "x", "y", initials=True)
+    q = s.pages.question
+    assert (q["TUNE"], q["TUNEN"], q["QUEUE"], q["START"], q["PRESS"]) == (TUNE, 0x10, QUEUE, SWITCHES + P.START, None)
+    at = question(out)
+    assert out[at:at + 3] == b"\xbd\x84\x00" and out[at + 5] == 0x3B
+    asked = 0xC000 + int.from_bytes(out[at + 3:at + 5], "big") - 0x4000
+    assert out[asked:asked + 5] == b"\x86\x10\xbd" + TUNE.to_bytes(2, "big")       # the page's music first
+    assert b"SEND SCORES?PRESS START  NO     YES " in out[asked:asked + 400]
+    assert out[PRESS:PRESS + 5] == b"\xb6" + TYPING.to_bytes(2, "big") + b"\x85\x08"  # Start is left alone
+
+
+def test_start_answers_it_and_begins_no_game():
+    """Austin Powers' Start button never asks whether someone is typing: it is made to."""
+    typing = TYPING.to_bytes(2, "big")
+    out, s = P.put_in(chip(pages=True, asks=False), "x", "y", initials=True)
+    assert s.pages.question["PRESS"] == PRESS
+    assert out[PRESS:PRESS + 1] == b"\xbd" and out[PRESS + 3:PRESS + 9] == b"\x12\x12\x10\x26\x00\x73"
+    at = int.from_bytes(out[PRESS + 1:PRESS + 3], "big") - 0x8000 + P.FIXED
+    assert out[at:at + 12] == b"\xb6" + typing + b"\x85\x10\x27\x02\x86\x02\x85\x08\x39"
+    assert P.checksum_ok(out)
+    feed = P.put_in(chip(pages=True, asks=False), "x", "y")[0]
+    assert feed[PRESS:PRESS + 5] == b"\xb6" + typing + b"\x85\x08"                 # without the initials it is not
+
+
+def test_without_room_or_its_places_the_initials_are_asked_right_away():
+    for d in (chip(pages=True, bank3=0x300), chip(pages=True, mailbox=False)):
+        # the feed itself goes to the largest gap of what is always there, and leaves too little of it
+        out, _s = P.put_in(d, "x", "y", initials=True)
+        at = question(out)
+        assert out[at:at + 6] == b"\x12" * 6 and b"SEND SCORES?" not in out and P.checksum_ok(out)
+
+
 def test_without_the_initials_the_page_is_left_alone():
     a, s = P.put_in(chip(pages=True), "x", "y")
     d = chip(pages=True)
@@ -196,7 +248,7 @@ def test_the_tick_the_list_and_the_page(project):
     assert P.checksum_ok(F.for_write(out)(rom, "Lord of the Rings")[1]) and F.for_write(out)(rom, "Lord of the Rings")[1] != without
     said = json.dumps(F.contract("http://x/", True), default=str)
     assert "names" in said and "player_score" in said and "the letter the page opens on" in said
-    assert "Send scores?" not in F.INITIALS_TIP
+    assert "Send scores?" in F.INITIALS_TIP
 
 
 def test_write_changes_the_cpu_chip_alone(project, tmp_path, monkeypatch):
@@ -234,7 +286,8 @@ def test_every_real_game():
                 (path, str(e))
             continue
         assert P.checksum_ok(data)
-        assert P.checksum_ok(F.feed_chip(path, name, True, True)[1]), path      # and with the initials
+        asked = F.feed_chip(path, name, True, True)[1]                          # and with the initials
+        assert P.checksum_ok(asked) and b"SEND SCORES?" in asked, path
         fits += 1
     assert fits
 

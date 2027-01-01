@@ -870,7 +870,7 @@ static int last_number(int n)
  * its number out here; the caller puts that in the other pictures that have it. */
 static int thread_back(struct proc *g, struct th *t, int *now_tid)
 {
-    struct clone_args ca; int want = t->i.nst, born = 0, st, pid = g->pid, k; long r;
+    struct clone_args ca; int want = t->i.nst, born = 0, st, pid = g->pid, k, tries; long r;
     memset(&ca, 0, sizeof ca);
     ca.flags = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD
              | CLONE_SYSVSEM | CLONE_CHILD_CLEARTID;
@@ -881,10 +881,16 @@ static int thread_back(struct proc *g, struct th *t, int *now_tid)
     ptrace(PTRACE_SETOPTIONS, pid, 0, PTRACE_O_TRACECLONE);
     game_writes(g, g->scratch, &ca, sizeof ca);
     r = inject(g, pid, SYS_clone3, (long)g->scratch, sizeof ca, 0, 0, 0, 0, &born);
-    if (!born && r == -EPERM && !last_number(want - 1)) {
+    for (tries = 0; tries < 50 && !born && r == -EPERM && !last_number(want - 1); tries++) {
         ca.set_tid = 0; ca.set_tid_size = 0;
         game_writes(g, g->scratch, &ca, sizeof ca);
         r = inject(g, pid, SYS_clone3, (long)g->scratch, sizeof ca, 0, 0, 0, 0, &born);
+        if (born && (int)r != want && tries < 49) {     /* another program was given the number in between */
+            if (wait_stop(born, &st, 1000) != 1) return -1;
+            ptrace(PTRACE_SETOPTIONS, born, 0, 0);
+            inject(g, born, SYS_exit, 0, 0, 0, 0, 0, 0, 0);
+            born = 0; r = -EPERM;
+        }
     }
     ptrace(PTRACE_SETOPTIONS, pid, 0, 0);
     if (!born || g->nl == MAXT) { say("a thread could not be made (%ld)", r); return -1; }

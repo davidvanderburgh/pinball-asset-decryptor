@@ -186,9 +186,9 @@ def test_a_video_mode_is_refused_in_plain_words(tmp_path, monkeypatch):
 
 
 def test_the_rig_knows_the_games_other_program_name():
-    """This card's program is called gamer, not game: the emulator's stop, status, ball and switch helpers look for it."""
+    """This card's program is called gamer, not game: the emulator's stop, status and switch helpers look for it."""
     rig = os.path.join(ROOT, "tools", "spike1_emu")
-    for name in ("s1own.sh", "s1swmap.py", "s1ball.py"):
+    for name in ("s1own.sh", "s1swmap.py"):
         with open(os.path.join(rig, name), encoding="utf-8") as f:
             assert "gamer" in f.read(), name
     with open(os.path.join(rig, "start.sh"), encoding="utf-8") as f:

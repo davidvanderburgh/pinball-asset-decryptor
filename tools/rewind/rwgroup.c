@@ -30,6 +30,8 @@
  * A picture whose socket has since been closed cannot be gone back to; the next
  * nearest one is taken.
  *
+ * --vdso PID: a member that is a static program gets a clock that goes back too.
+ *
  * The control file is a small block (struct rwctl) any window of the run maps:
  * it asks by adding one to `req`.
  */
@@ -95,6 +97,15 @@ struct member {
     struct map *sh; int nsh, known; /* its shared memory, as the last picture found it */
 };
 
+static int clock_mine(void);
+
+/* Files that go back with the run (--back): their length, and what is in them
+ * when they are small. For what the run's programs write for each other, and
+ * for a log somebody follows from outside: to him it simply gets shorter. */
+#define MAXFB 8
+#define FB_SMALL 65536
+static const char *fback[MAXFB]; static int nfback;
+
 struct gsnap {
     double at, idle;                /* at the freeze; held time up to then    */
     unsigned credit;                /* the clock block's, at the freeze       */
@@ -102,6 +113,7 @@ struct gsnap {
     int nm, m[MAXM]; struct psnap p[MAXM];
     struct obj *o; int no;
     struct shobj *s; int ns;
+    struct { off_t size; char *data; } f[MAXFB];
 };
 
 static volatile struct rwctl *ctl;
@@ -716,9 +728,35 @@ static int stop_quiet(void)
     return 1;
 }
 
+static void followed_keep(struct gsnap *s)
+{
+    int i, fd; struct stat st;
+    for (i = 0; i < nfback; i++) {
+        s->f[i].size = -1;
+        if ((fd = open(fback[i], O_RDONLY | O_CLOEXEC)) < 0) continue;
+        if (!fstat(fd, &st) && S_ISREG(st.st_mode)) {
+            s->f[i].size = st.st_size;
+            if (st.st_size && st.st_size <= FB_SMALL && (s->f[i].data = malloc((size_t)st.st_size))
+                && pread(fd, s->f[i].data, (size_t)st.st_size, 0) != st.st_size) { free(s->f[i].data); s->f[i].data = 0; }
+        }
+        close(fd);
+    }
+}
+static void followed_back(struct gsnap *s)
+{
+    int i, fd; struct stat st;
+    for (i = 0; i < nfback; i++) {
+        if (s->f[i].size < 0 || (fd = open(fback[i], O_WRONLY | O_CLOEXEC)) < 0) continue;
+        if (s->f[i].data && pwrite(fd, s->f[i].data, (size_t)s->f[i].size, 0) != s->f[i].size) say("%s did not come back", fback[i]);
+        if (!fstat(fd, &st) && st.st_size > s->f[i].size && ftruncate(fd, s->f[i].size)) say("%s did not get shorter", fback[i]);
+        close(fd);
+    }
+}
+
 static int partners_keep(struct gsnap *s)
 {
     s->id = next_id++;
+    followed_keep(s);
     if (sw) {
         if (!(s->sw = malloc(sizeof(struct padsw_shm)))) return -1;
         memcpy(s->sw, (const void *)sw, sizeof(struct padsw_shm));
@@ -736,6 +774,7 @@ static int partners_keep(struct gsnap *s)
 static void partners_back(struct gsnap *s)
 {
     int i;
+    followed_back(s);
     if (sw) {                                               /* padrewind.c switches_back */
         const struct padsw_shm *o = (const struct padsw_shm *)s->sw;
         memcpy((void *)sw->scr_held, o->scr_held, sizeof o->scr_held);
@@ -782,6 +821,7 @@ static void free_snap(struct gsnap *s)
         psnap_free(mem[s->m[i]].used ? &mem[s->m[i]].g : 0, &s->p[i]);
     for (i = 0; i < s->no; i++) free(s->o[i].data);
     for (i = 0; i < s->ns; i++) munmap(s->s[i].data, s->s[i].len);
+    for (i = 0; i < nfback; i++) free(s->f[i].data);
     free(s->o); free(s->s); free(s->sw); free(s);
 }
 static void drop_at(int k)
@@ -843,6 +883,7 @@ static int take_snapshot(void)
         if (gl) t0 = now();                 /* the wait for a frame is not a freeze */
         s->at = now(); s->idle = held_ms; s->credit = clk ? clk[3] : 0;
         lap(1);
+        if ((r = clock_mine())) goto next;
         for (k = 0; k < MAXM; k++) if (mem[k].used) {
             s->m[s->nm++] = k;
             if (psnap_read(&mem[k].g, &s->p[s->nm - 1], 1)) { r = -1; goto next; }
@@ -936,6 +977,116 @@ static int can_go(struct gsnap *s, char *why, size_t n)
     return 1;
 }
 
+/* ------------------------------------------------------------ --vdso PID */
+
+/* The clock of a static program. padspeed.c cannot be loaded into one (the Spike 1 game runs in a static
+ * qemu-arm), and such a game sees the undone seconds as seconds in which nothing reached it: Primus says
+ * PINBALL MISSING. So the three clock calls in its copy of the vDSO jump to a page of ours that asks the
+ * kernel and takes the undone time off. The page is ordinary memory: it goes back with the run, and criu saves
+ * it. The jumps stay when this daemon ends; the next one finds the page again by its name. CPU clocks are left
+ * alone. Not for a program that waits until a moment of the clock (Python does): the kernel knows no offset. */
+__asm__(".pushsection .rodata\n.balign 64\npadclk_0:\n"
+        ".ascii \"PADCLOCK\"\npadclk_sec: .quad 0\npadclk_nsec: .quad 0\npadclk_usec: .quad 0\n"
+        "padclk_cg: movl $228, %eax\nsyscall\ntestl %eax, %eax\njnz 1f\n"
+        "testl %edi, %edi\njs 1f\ncmpl $2, %edi\nje 1f\ncmpl $3, %edi\nje 1f\n"
+        "movq padclk_sec(%rip), %rdx\nsubq %rdx, (%rsi)\nmovq padclk_nsec(%rip), %rdx\nsubq %rdx, 8(%rsi)\n"
+        "jns 1f\naddq $1000000000, 8(%rsi)\nsubq $1, (%rsi)\n1: ret\n"
+        "padclk_gt: movl $96, %eax\nsyscall\ntestl %eax, %eax\njnz 1f\ntestq %rdi, %rdi\njz 1f\n"
+        "movq padclk_sec(%rip), %rdx\nsubq %rdx, (%rdi)\nmovq padclk_usec(%rip), %rdx\nsubq %rdx, 8(%rdi)\n"
+        "jns 1f\naddq $1000000, 8(%rdi)\nsubq $1, (%rdi)\n1: ret\n"
+        "padclk_ti: pushq %rdi\nxorl %edi, %edi\nmovl $201, %eax\nsyscall\npopq %rdi\n"
+        "subq padclk_sec(%rip), %rax\ntestq %rdi, %rdi\njz 1f\nmovq %rax, (%rdi)\n1: ret\n"
+        "padclk_1:\n.popsection\n");
+extern const char padclk_0[], padclk_1[], padclk_cg[], padclk_gt[], padclk_ti[];
+static int vd_pid; static ul vd_page;
+
+/* With the program frozen. 1: a thread stands on the spot, try again. -1: not this vDSO, never again. */
+static int clock_patch(struct proc *g)
+{
+    static const struct { const char *name; const char *to; } want[] = {
+        { "__vdso_clock_gettime", padclk_cg }, { "__vdso_gettimeofday", padclk_gt }, { "__vdso_time", padclk_ti } };
+    static unsigned char v[65536]; ul at[3] = { 0, 0, 0 }, va = 0, vn = 0, page = 0, sym = 0, str = 0, end = 0, dyn = 0;
+    struct map *m; int n = 0, i, j, k, todo = 0; char magic[8];
+    if (vd_page) return 0;
+    if (!(m = read_maps(g->pid, &n))) return 1;
+    for (i = 0; i < n; i++) {
+        if (!strcmp(m[i].name, "[vdso]")) { va = m[i].a; vn = m[i].b - m[i].a; }
+        else if (m[i].b - m[i].a == PAGE && !m[i].ino && m[i].pr[2] == 'x' && game_reads(g, m[i].a, magic, 8)
+                 && !memcmp(magic, padclk_0, 8)) page = m[i].a;
+    }
+    free(m);
+    if (!va || vn > sizeof v || !game_reads(g, va, v, vn) || memcmp(v, "\177ELF\2", 5)) return -1;
+    {
+        const Elf64_Ehdr *e = (void *)v; const Elf64_Phdr *p = (void *)(v + e->e_phoff);
+        if (e->e_phoff + e->e_phnum * sizeof *p > vn) return -1;
+        for (i = 0; i < e->e_phnum; i++) if (p[i].p_type == PT_DYNAMIC) { dyn = p[i].p_offset; end = dyn + p[i].p_filesz; }
+        if (!dyn || end > vn) return -1;
+        for (; dyn + sizeof(Elf64_Dyn) <= end; dyn += sizeof(Elf64_Dyn)) {
+            const Elf64_Dyn *d = (void *)(v + dyn);
+            if (d->d_tag == DT_SYMTAB) sym = d->d_un.d_ptr; else if (d->d_tag == DT_STRTAB) str = d->d_un.d_ptr;
+            else if (d->d_tag == DT_NULL) break;
+        }
+        if (!sym || str <= sym || str >= vn) return -1;         /* the names come after the symbols */
+        for (; sym + sizeof(Elf64_Sym) <= str; sym += sizeof(Elf64_Sym)) {
+            const Elf64_Sym *s = (void *)(v + sym);
+            for (k = 0; k < 3; k++)
+                if (str + s->st_name < vn - 32 && !strcmp((char *)v + str + s->st_name, want[k].name)
+                    && s->st_value && s->st_value < vn - 16) at[k] = s->st_value;
+        }
+    }
+    if (!at[0]) return -1;
+    for (k = 0; k < 3; k++) for (i = 0; i < 3; i++)             /* room for the jump */
+        if (at[k] && i != k && at[i] > at[k] && at[i] - at[k] < 12) return -1;
+    for (k = 0; k < 3; k++) if (at[k] && (v[at[k]] != 0x48 || v[at[k] + 1] != 0xb8 || v[at[k] + 10] != 0xff)) todo = 1;
+    if (!todo && page) { vd_page = page; return 0; }
+    for (j = 0; j < g->nl; j++) {
+        struct user_regs_struct r;
+        if (!g->live[j] || ptrace(PTRACE_GETREGS, g->live[j], 0, &r)) return 1;
+        for (k = 0; k < 3; k++) if (at[k] && r.rip > va + at[k] && r.rip < va + at[k] + 12) return 1;
+    }
+    if (!page) {
+        long r = inject(g, g->pid, SYS_mmap, 0, PAGE, PROT_READ | PROT_WRITE | PROT_EXEC,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0, 0);
+        if (r <= 0 || !game_writes(g, (ul)r, padclk_0, (size_t)(padclk_1 - padclk_0))) return -1;
+        page = (ul)r;
+    } else {        /* a loaded save: criu gave it a fresh vDSO, and its clock must not step back to the old one */
+        static const long long zero[3];
+        if (!game_writes(g, page + 8, zero, sizeof zero)) return -1;
+    }
+    for (k = 0; k < 3; k++) if (at[k]) {
+        unsigned char jump[12] = { 0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xe0 };
+        ul to = page + (ul)(want[k].to - padclk_0);
+        memcpy(jump + 2, &to, 8);
+        if (!game_writes(g, va + at[k], jump, sizeof jump)) return -1;
+    }
+    vd_page = page;
+    say("%s: its clock goes back with it", g->comm);
+    return 0;
+}
+
+static int clock_mine(void)
+{
+    int i, r;
+    for (i = 0; vd_pid && i < MAXM; i++) if (mem[i].used && mem[i].g.pid == vd_pid) {
+        r = clock_patch(&mem[i].g);
+        if (r < 0) { say("%s: its clock will show the undone time", mem[i].g.comm); vd_pid = 0; r = 0; }
+        return r;
+    }
+    return 0;
+}
+
+/* The run is that of the picture again, the page too: what is undone on top of what was undone then. */
+static void clock_back(double by)
+{
+    int i; long long t[3], ns;
+    for (i = 0; vd_page && i < MAXM; i++) if (mem[i].used && mem[i].g.pid == vd_pid) {
+        if (!game_reads(&mem[i].g, vd_page + 8, t, sizeof t)) return;
+        ns = t[0] * 1000000000LL + t[1] + (long long)(by * 1e6);
+        t[0] = ns / 1000000000LL; t[1] = ns % 1000000000LL; t[2] = t[1] / 1000;
+        game_writes(&mem[i].g, vd_page + 8, t, sizeof t);
+    }
+}
+
 /* A wait until a fixed moment: that moment is as much later as the run stood still. */
 static void deadline(struct proc *g, struct th *t, double by)
 {
@@ -1020,6 +1171,7 @@ static int rewind_to(int k)
         for (j = 0; j < q->nt; j++) { deadline(g, &q->t[j], by); if (regs_back(&q->t[j])) bad++; }
         for (j = 0; j < g->nl; j++) g->sig_of[j] = 0;       /* of a time that is undone */
     }
+    clock_back(now() - s->at - 1);
     while (nring > k + 1) drop_at(nring - 1);
     held_ms = s->idle;
     if (clk) clk[3] = s->credit + (unsigned)(now() - s->at) - 1;
@@ -1069,7 +1221,7 @@ int main(int argc, char **argv)
 {
     struct sigaction sa; int i, low = 0; unsigned seen; double next, last, wait_ms = 0;
     int held = 0;
-    if (argc < 2) { fprintf(stderr, "usage: rwgroup <control file> [--ns PID] [--member PID] [--clock BLOCK] [--leave NAME] [--wait MS] [--now FILE]... [--gl RING] [--feed FEED] [--sw PADSW]\n"); return 2; }
+    if (argc < 2) { fprintf(stderr, "usage: rwgroup <control file> [--ns PID] [--member PID] [--clock BLOCK] [--leave NAME] [--wait MS] [--now FILE]... [--back FILE]... [--vdso PID] [--gl RING] [--feed FEED] [--sw PADSW]\n"); return 2; }
     ctl_path = argv[1];
     for (i = 2; i + 1 < argc; i += 2) {
         if (!strcmp(argv[i], "--ns")) ns_pid = atoi(argv[i + 1]);
@@ -1077,6 +1229,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--clock")) clk_path = argv[i + 1];
         else if (!strcmp(argv[i], "--leave") && nleave < 16) leave[nleave++] = argv[i + 1];
         else if (!strcmp(argv[i], "--wait")) wait_ms = atof(argv[i + 1]);
+        else if (!strcmp(argv[i], "--back") && nfback < MAXFB) fback[nfback++] = argv[i + 1];
+        else if (!strcmp(argv[i], "--vdso")) vd_pid = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--now")) {
             if (stays_now(argv[i + 1])) { say("no %s: %s", argv[i + 1], strerror(errno)); return 1; }
         } else if (!strcmp(argv[i], "--gl") || !strcmp(argv[i], "--feed") || !strcmp(argv[i], "--sw")) {

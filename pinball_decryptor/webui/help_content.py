@@ -753,6 +753,20 @@ HELP_CONTENT = {
             "- The recording you use is saved in the project's **Recorded clips** folder. One you do not use is deleted. "
             "Recordings stay on this computer.",
         ]),
+        ("Make a clip", [
+            "Right-click a video and choose **Make a clip…** to get a new clip from your own words. It is 3 to 5 seconds "
+            "long and has the size of the clip it replaces.",
+            "- Say what is in the clip, then what moves. English works best. Lettering comes out garbled.\n"
+            "- **Start from a picture…** makes your own picture move. Say what is in it too. The clip comes close to the "
+            "picture but is not exact.\n"
+            "- The window says how many minutes a clip takes on your PC before you start. You can close the window while "
+            "it works.\n"
+            "- **Make another** makes a different clip and keeps the ones before. **Use this clip** puts the one you see "
+            "in the slot and saves it in the project's **Moving pictures** folder.\n"
+            "- **Keep the original's sound** puts the sound of the game's own clip on the new one. It is on by default.",
+            "The first time, PAD downloads the clip maker once. It needs a PC with 12 GB of memory or more, and about "
+            "9 GB of it free. The processor does the work, and nothing is uploaded.",
+        ]),
         ("Bring a picture to life", [
             "Choose a picture instead of a video, or drop one on a row, and PAD makes a moving clip from it. "
             "The clip is as long and as large as the one it replaces.",

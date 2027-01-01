@@ -1,7 +1,8 @@
 # Realtek Wi-Fi + Bluetooth adapter files PAD puts on a Stern Spike 2 card (PAD-1685, PAD-1689)
 
 Used by `pinball_decryptor/core/bluetooth_rtl.py`: they go on with the Bluetooth headphones plugin
-(spike-pinball-bluetooth) on a Spike 2 card, so a Realtek stick that is Wi-Fi and Bluetooth in one does both.
+(spike-pinball-bluetooth) on a Spike 2 card, so a Realtek stick that is Wi-Fi and Bluetooth in one does both. The machine as a Bluetooth speaker (PAD-2802,
+`../speaker`) takes `btusb.ko` and `rtl_bt` from here too.
 
 | File | Goes on the card as | What it is |
 |---|---|---|

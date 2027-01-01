@@ -1371,7 +1371,10 @@ card image with every change since the extract, from every session.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
   Tick it, Write the card, then pick the machine in the AirPlay list, or on Android in an app that plays to
-  DLNA speakers, such as BubbleUPnP.
+  DLNA speakers, such as BubbleUPnP. With a USB Bluetooth adapter in the machine (such as a TP-Link UB500),
+  tick **Also play over Bluetooth** to play any app on the phone, Spotify too, with no home network.
+  Bars and a pinball move to the beat on the machine's screen; **Show a light show on the screen while music
+  plays** turns that off.
   It works on Stern Spike 2 games, and the music stops at Start.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.

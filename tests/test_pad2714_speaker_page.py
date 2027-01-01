@@ -103,7 +103,7 @@ def test_the_files_a_card_gets(tmp_path):
     assert [os.path.basename(p) for p in out][0] == "speaker.cfg"
     body = {os.path.basename(p): open(p, "rb").read() for p in out}
     assert body["speaker.cfg"].decode().splitlines()[1:] == [
-        "fifo /run/pad-speaker.pcm", "state /run/pad-speaker.state", "name Godzilla", "only"]
+        "fifo /run/pad-speaker.pcm", "state /run/pad-speaker.state", "name Godzilla", "screen", "only"]
     for n in ("shairport-sync", "dlna-speaker"):                    # AirPlay, and Android (PAD-2802)
         assert hashlib.sha256(body[n]).hexdigest() == SPK.HASHES["armv7/" + n]
         assert body[n][:4] == b"\x7fELF"

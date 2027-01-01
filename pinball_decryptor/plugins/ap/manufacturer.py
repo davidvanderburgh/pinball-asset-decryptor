@@ -129,6 +129,9 @@ class AmericanPinballManufacturer(Manufacturer):
             original_path, assets_dir, output_path,
             log_cb, phase_cb, progress_cb, done_cb)
 
+    def plays_project(self, original_path):
+        return None                 # PAD-2770: pipeline.py WritePipeline._hand_over
+
     def extract_input_help(self):
         return ("Extract an American Pinball '*-gamecode_*.pkg' update file "
                 "(Houdini, Oktoberfest, Hot Wheels, Legends of Valhalla, "

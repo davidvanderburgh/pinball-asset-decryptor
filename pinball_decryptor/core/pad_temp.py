@@ -83,6 +83,7 @@ NAMES = (
     _n("pad_theora_", SHARED, "the one-second clip that tells whether ffmpeg makes Theora whole"),
     _n("pad_vmodes_", APP, "Video modes tab art staging"),
     _n("vmmatch-", STERN, "video mode match check: the runtime built beside the engine"),
+    _n("pad_play_", SHARED, "a project's changes for the emulator (PAD-2770)"),
     _n("pad_appkg_", SHARED, "American Pinball update rebuilt with a video mode"),
     _n("pad_engine_", STERN, "Emulate tab game staging"),
     _n("pad-network-", STERN, "network settings staging"),

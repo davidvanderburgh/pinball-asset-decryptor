@@ -282,7 +282,8 @@ class WritePipeline(BasePipeline):
         self._check_cancel()
         baked = self._baked_defaults()
         self._modes_left_out = ""
-        modes = self._title_modes(not changed and not baked and remote is None)
+        modes = self._title_modes(
+            not changed and not baked and remote is None and self.lay_over is None)
         put = {}
         if self.lay_over is not None:
             self._hand_over(baseline, changed, baked, modes)

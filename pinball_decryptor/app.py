@@ -56,6 +56,8 @@ PROJECT_FIELDS = (
     ("emulate_overrides", "emulate_overrides_var", "bool", False),
     ("ap_emulate_saves", "emulate_ap.saves_var", "bool", True),
     ("bof_emulate_saves", "emulate_bof.saves_var", "bool", False),
+    # PAD-2770: play the project's changes, without a Write
+    ("ap_emulate_project", "emulate_ap.project_var", "bool", True),
     ("dp_emulate_saves", "emulate_dp.saves_var", "bool", True),
     ("pb_emulate_saves", "emulate_pb.saves_var", "bool", True),
     ("pedretti_emulate_saves", "emulate_pedretti.saves_var", "bool", True),
@@ -600,6 +602,7 @@ class App:
             initial_compare_row_limit=s.get("compare_row_limit"),
             on_compare_row_limit_change=self._on_compare_row_limit_change,
             on_stage_pending=self.stage_pending_replacements,
+            on_play_project=self.play_project,
             preview_codes_provider=self._preview_codes,
             on_preview_codes_change=self._on_preview_codes_change,
             on_recheck_prereqs=self._recheck_prereqs,
@@ -7770,6 +7773,28 @@ class App:
         return (pend_a[0] + pend_v[0] + pend_i[0],
                 pend_a[1] + pend_v[1] + pend_i[1],
                 pend_a[2] + pend_v[2] + pend_i[2])
+
+    def play_project(self, original, assets_dir, lay, log_cb, phase_cb,
+                     progress_cb, done_cb):
+        """PAD-2770: the open maker's Write for *assets_dir*, made to hand
+        what it would put in the update to *lay* (``core/lay_over.py``) for
+        the Emulate tab.  Not run yet.  On the UI loop, as a Write is."""
+        mfr = self._current_mfr
+        kwargs = {}
+        if getattr(mfr.capabilities, "audio_loop_inject", False):
+            kwargs["loop_names"] = self.window.audio_loop_basenames(assets_dir)
+        if getattr(mfr.capabilities, "audio_keep_length_override", False):
+            kwargs["keep_full_length_names"] = (
+                self.window.audio_keep_full_rels(assets_dir))
+        pipeline = mfr.make_write_pipeline(
+            original, assets_dir,
+            os.path.join(lay.folder, "none", os.path.basename(original)),
+            log_cb, phase_cb, progress_cb, done_cb, **kwargs)
+        pipeline.lay_over = lay
+        want = self._defaults_for_run(assets_dir)
+        if want is not None and hasattr(pipeline, "default_settings"):
+            pipeline.default_settings = want
+        return pipeline
 
     def _staging_work(self, assets_dir, video, image):
         """PAD-489: what staging :meth:`_video_staging`'s *video* and

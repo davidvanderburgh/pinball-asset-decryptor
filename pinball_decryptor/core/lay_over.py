@@ -15,6 +15,12 @@ import shutil
 
 MANIFEST = "manifest.json"
 VERSION = 1
+BASELINE = ".checksums.md5"         # the project's record of the original files
+
+
+def offered(mfr):
+    """Does *mfr*'s Emulate tab play the open project this way?"""
+    return mfr.plays_project("") is None
 
 
 class LayOverError(Exception):

@@ -44,6 +44,17 @@ export function StateChip({ tone, label }) {
 
 // PAD-2289: how far "See it in the game" (a sound's, clip's or picture's menu) has got
 // (webui/see_in_game.py).
+// PAD-2770: play the open project's changes without a Write (webui/emulate_project.py), under the tab's file field
+export function PlayProject({ ns, s }) {
+  if (!s.project_label) return null;
+  return html`<div class="stack emu-project">
+    <${Check} ns=${ns} k="project" checked=${!!s.project} disabled=${!!s.busy} label=${s.project_label} title=${s.project_tip} />
+    ${s.project_note ? html`<div class="row"><span class=${"small grow " + (s.project_tone === "warn" ? "warn-ink" : "muted")}>${s.project_note}</span>
+      ${s.project_use ? html`<${Button} size="sm" disabled=${!!s.busy} onClick=${() => call(ns + ".project_use")}
+        title="Puts the project's original game in the field above.">${s.project_use_label}<//>` : null}</div>` : null}
+  </div>`;
+}
+
 export function SeeInGame({ ns, s }) {
   const g = s.see;
   if (!g) return null;

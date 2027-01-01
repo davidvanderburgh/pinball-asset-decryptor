@@ -8,7 +8,7 @@ own.  Takes a second, and next to no room.
 The stock game is never written to.  A link shares its bytes with the stock file, so nothing here opens one for
 writing: a changed file is written under another name and renamed over the link.
 
-Prints `progress N` and `build=<the folder>`.  Exit 0, or 16 with the reason.
+Prints `project progress N` and `build=<the folder>`.  Exit 0, or 16 with the reason.
 """
 import json
 import os
@@ -120,7 +120,7 @@ def lay_over(stock, project, slot="", say=print):
             pct = 100 * (n + 1) // len(todo)
             if pct != last:
                 last = pct
-                say("progress %d" % pct)
+                say("project progress %d" % pct)
         now = time.time()
         for name in ("used", ".used"):      # the stock game was played too: keep it as long as this one
             if os.path.isfile(os.path.join(stock, name)):

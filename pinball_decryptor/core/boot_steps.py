@@ -190,6 +190,8 @@ class LineBoot(Boot):
             self.plan(FROM_SAVED, [SAVED])
         elif _BOOT_RE.match(text) and self.kind == FROM_SAVED:
             self.plan(FULL, self.MIDDLE)        # that boot would not load
+        if text.startswith("project: laying"):
+            self.before(EDITS, "Laying your changes over the game…")        # PAD-2770: project.sh
         for pattern, key, words in self.RULES:
             m = re.match(pattern, text)
             if m:

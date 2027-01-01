@@ -7,6 +7,7 @@
  *   Pinball Brothers    pinprog (SDL2_mixer) and vidprog (GStreamer)
  *   Dutch Pinball       Alice's program (SDL2_mixer, and FFmpeg for its clips)
  *   Spooky              the Unity titles, by padplaylog_unity.so: this file built with -DPAD_UNITY
+ *   Jersey Jack         ../jjp_emu/jjpplaylog.c takes the writing of the lines from here
  *   Chicago Gaming      inside ../cgc_emu/cgc_playlog.c, which adds the titles that mix by themselves
  *
  *   SDL2_mixer   a sound is loaded from a path once and played by its address later, so the path is kept at the load
@@ -299,15 +300,17 @@ void *dlsym(void *restrict handle, const char *restrict name) {
 static struct { const void *at; char *path; } tab[SLOTS];
 
 static void keep(const void *at, const char *path) {
-    size_t i, h = ((size_t)at >> 4) * 2654435761u % SLOTS;
+    size_t i, h = ((size_t)at >> 4) * 2654435761u % SLOTS, put = SLOTS;
     if (!at || !path || out_fd < 0) return;
     pthread_mutex_lock(&lock);
-    for (i = 0; i < SLOTS; i++, h = (h + 1) % SLOTS)
-        if (!tab[h].at || tab[h].at == at) {
-            if (!tab[h].path || strcmp(tab[h].path, path)) { free(tab[h].path); tab[h].path = strdup(path); }
-            tab[h].at = at;
-            break;
-        }
+    for (i = 0; i < SLOTS; i++, h = (h + 1) % SLOTS) {      /* its own place, or the first that was forgotten or is free */
+        if (!tab[h].at || tab[h].at == at) { if (tab[h].at || put == SLOTS) put = h; break; }
+        if (put == SLOTS && (!tab[h].path || !*tab[h].path)) put = h;
+    }
+    if (put < SLOTS) {
+        if (!tab[put].path || strcmp(tab[put].path, path)) { free(tab[put].path); tab[put].path = strdup(path); }
+        tab[put].at = at;
+    }
     pthread_mutex_unlock(&lock);
 }
 
@@ -331,6 +334,7 @@ static int ends(const char *s, const char *with) {
     return a >= b && !strcasecmp(s + a - b, with);
 }
 
+#ifndef PAD_CORE                         /* ../jjp_emu/jjpplaylog.c takes what is above, and has its own hooks */
 /* ------------------------------------------------------------------ SDL2_mixer */
 void *SDL_RWFromFile(const char *file, const char *mode) {
     REAL(void *, SDL_RWFromFile, const char *, const char *)
@@ -646,4 +650,5 @@ int av_read_frame(void *ctx, void *pkt) {
     return r;
 }
 
+#endif
 #endif

@@ -565,3 +565,69 @@ def test_a_spike1_recording_is_named_by_its_place_and_found_by_its_number(tmp_pa
     assert names.resolve("sound", said[0])["rel"] == "audio/idx0021-t2 - winter is coming.wav"
     assert names.resolve("sound", {"f": "image.bin", "id": 191})["name"] == "idx0191 - VOfx_OP_robot"
     assert names.resolve("sound", {"f": "image.bin", "id": 7}) == {"name": "idx0007", "rel": ""}
+
+
+# ---- Jersey Jack ---------------------------------------------------------------------------------------------------
+@pytest.fixture
+def jjpplays(monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(ROOT, "tools", "jjp_emu"))
+    import jjpplays
+    return jjpplays
+
+
+def _jjp_file(root, rel, plain, game, front, back):
+    """*plain* as the game keeps it on its disk: front padding and the older cipher, or both ends and the newer one."""
+    from pinball_decryptor.plugins.jjp import crypto, crypto_v3
+    body = b"\0" * front + plain + b"\0" * back
+    if back:
+        p, body = crypto_v3._seeded_prng(rel, game), bytearray(body)
+        crypto_v3._unshuffle(body, front)                       # its own undoing
+        body = bytes(body)
+    else:
+        p = crypto.PRNG()
+        p.set_seeds_for_crypto(rel)
+    at = root + rel
+    os.makedirs(os.path.dirname(at), exist_ok=True)
+    with open(at, "wb") as f:
+        f.write(crypto.xor_keystream(body, p))
+
+
+def _riff(n, seed):
+    return b"RIFF" + (n - 8).to_bytes(4, "little") + b"WAVEfmt " + bytes((i * seed) % 251 for i in range(n - 16))
+
+
+def test_a_jersey_jack_sound_played_from_memory_is_named_from_the_running_game(tmp_path, jjpplays):
+    root = str(tmp_path)
+    a, b = _riff(9000, 7), _riff(9000, 11)                     # the same length: only the contents tell them apart
+    base = "/jjpe/gen1/GunsNRoses/edata/sound/"
+    _jjp_file(root, base + "fx/a.wav", a, "GunsNRoses", 300, 0)
+    _jjp_file(root, base + "music/b.wav", b, "GunsNRoses", 300, 0)
+    plays = jjpplays.Plays(root)
+    told = lambda d: {"k": "sound", "f": "/mem:%d:%016x" % (len(d), jjpplays.fnv(d[:4096]))}
+    assert jjpplays.line(plays, told(a)) == {"k": "sound", "f": base + "fx/a.wav"}
+    assert jjpplays.line(plays, told(b)) == {"k": "music", "f": base + "music/b.wav"}
+    assert jjpplays.line(plays, told(_riff(9000, 13))) == {"k": "sound"}      # none of its files: no made-up name
+    assert jjpplays.line(plays, {"k": "video", "f": "/jjpe/x.webm"}) == {"k": "video", "f": "/jjpe/x.webm"}
+
+
+def test_the_newer_jersey_jack_cipher_is_named_too(tmp_path, jjpplays):
+    d = _riff(9000, 7)
+    rel = "/jjpe/gen1/Sonic/edata/sound/fx/ring.wav"
+    _jjp_file(str(tmp_path), rel, d, "Sonic", 120, 64)
+    assert jjpplays.Plays(str(tmp_path)).name("/mem:%d:%016x" % (len(d), jjpplays.fnv(d[:4096]))) == rel
+
+
+def test_the_helper_names_lines_as_it_passes_them_on(tmp_path):
+    (tmp_path / "played.jsonl").write_text(json.dumps({"s": 1.0, "k": "sound", "f": "/mem:1:2"}) + "\n")
+    said = []
+    playtail.Follow([str(tmp_path)], said.append, named=lambda _run, ev: dict(ev, f="/x.wav")).look()
+    assert said[0]["f"] == "/x.wav"
+
+
+def test_a_jersey_jack_game_gets_the_listener_only_when_asked():
+    sh = _text("tools", "jjp_emu", "run_game.sh")
+    block = sh[sh.index("THE SOUND AND VIDEO LOG"):sh.index("padspeed\"", sh.index("THE SOUND AND VIDEO LOG"))]
+    assert "playlog_begin" in block and "playlog_off" in block
+    assert block.index('PAD_PLAYLOG:-0}" = 1') < block.index("playlog_begin")
+    # last in the list, after the modes runtime, so a clip a mode changes is listed as what really plays
+    assert sh.index('[ -z "${PAD_PLAYLOG_FILE:-}" ] || export LD_PRELOAD') > sh.index('\'"$MODS_ENV"\'')

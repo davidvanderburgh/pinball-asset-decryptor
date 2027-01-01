@@ -163,6 +163,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     POLL_FIRST_MS = jjp.POLL_FIRST_MS
     _FOOTER_STEPS = jjp.FOOTER_STEPS
     _RESTORE_PCT = jjp.RESTORE_PCT
+    PLAYLOG = "jjp"                         # PAD-2754: the Sound and video log
 
     def __init__(self, window):
         super().__init__(window)
@@ -533,6 +534,9 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
 
     def _pad_cmd(self):
         return jjp.rig_cmd_root("jjpjoy.sh")            # its boards and its window are root's
+
+    def _plog_cmd(self):
+        return jjp.rig_cmd_root("../ap_emu/playtail.sh", "jjp")     # reads the running game's own folders
 
     def on_close(self):
         self._stopped = True

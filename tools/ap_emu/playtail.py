@@ -34,12 +34,16 @@ ROOTS = {
 }
 #: The rig with one game and no slots: its work folder is in $S1_WORK (tools/spike1_emu/playtail.sh).
 ONE = {"spike1": "S1_WORK"}
+RIGS = {*ROOTS, *ONE, "jjp"}
 
 
 def folders(rig, slot):
     """Where that rig's game may keep its file."""
     if rig in ONE:
         return [os.environ[ONE[rig]]] if os.environ.get(ONE[rig]) else []
+    if rig == "jjp":                            # in the jail of that slot (tools/jjp_emu/padpath.sh)
+        return ["/var/tmp/jjp_slot%d/run/tmp/padplay" % slot if slot
+                else (os.environ.get("JJP_JAIL") or "/var/tmp/jjp_run") + "/tmp/padplay"]
     return [os.path.join(os.environ.get(var) or "/var/tmp/" + name, "rig%d" % slot) for name, var in ROOTS[rig]]
 
 
@@ -71,7 +75,8 @@ def frozen(folder):
 class Follow:
     """One file's lines, whichever run it is of."""
 
-    def __init__(self, dirs, say, clock=time.time):
+    def __init__(self, dirs, say, clock=time.time, named=None):
+        self.named = named                      # a rig's own way to a file's name: (run, line) -> line
         self.dirs, self.say, self.clock = dirs, say, clock
         self.key, self.pos, self.part, self.n, self.run = None, 0, b"", 0, None
         self.paused, self._names = False, None
@@ -118,6 +123,8 @@ class Follow:
             name = self.names(os.path.dirname(path)).get(str(ev.get("at"))) if ev.get("f") == "image.bin" else None
             if name:
                 ev["f"] = name
+            if self.named:
+                ev = self.named(self.run, ev)
             ago = now - s
             ev.update(run=self.run, n=self.n, ago=round(ago, 3) if 0 <= ago < 86400 else 0)
             self.say(ev)
@@ -127,8 +134,21 @@ class Follow:
             self.say({"paused": stopped, "ago": 0})
 
 
+def jjp_names(slot):
+    """Jersey Jack: a sound or clip played from memory is named by its bytes (tools/jjp_emu/jjpplays.py)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "jjp_emu"))
+    import jjpplays
+    now = [None, None]
+
+    def named(run, ev):
+        if now[0] != run:
+            now[:] = run, jjpplays.Plays(lambda: jjpplays.running_root(slot))
+        return jjpplays.line(now[1], ev)
+    return named
+
+
 def main(argv):
-    if len(argv) != 1 or argv[0] not in ROOTS and argv[0] not in ONE:
+    if len(argv) != 1 or argv[0] not in RIGS:
         sys.stderr.write(__doc__)
         return 2
     try:
@@ -146,7 +166,7 @@ def main(argv):
     def say(ev):
         sys.stdout.write(json.dumps(ev) + "\n")
         sys.stdout.flush()
-    follow = Follow(folders(argv[0], slot), say)
+    follow = Follow(folders(argv[0], slot), say, named=jjp_names(slot) if argv[0] == "jjp" else None)
     try:
         while not over.is_set():
             follow.look()

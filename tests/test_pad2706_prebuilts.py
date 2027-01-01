@@ -196,9 +196,10 @@ def test_the_scripts_that_compiled_look_for_the_shipped_file_first(rig, script):
 
 
 def test_jjp_wants_no_compiler_only_when_everything_it_builds_is_shipped():
-    """rigtools.sh leaves gcc out then, so a group it does not ask about would never get built."""
+    """rigtools.sh leaves gcc out then, so a group it does not ask about would never get built. The sound log's
+    listener is not one of them: it is only ever used as shipped (PAD-2754)."""
     line = re.search(r"^ *gcc\) .*$", _text("jjp_emu", "rigtools.sh"), re.M).group()
-    assert set(re.findall(r"shipped (\w+)", line)) == set(_stamp("jjp_emu")[0])
+    assert set(re.findall(r"shipped (\w+)", line)) == set(_stamp("jjp_emu")[0]) - {"playlog"}
 
 
 @pytest.mark.skipif(not HAS_BASH or not sys.platform.startswith("linux"), reason="x86-64 Linux programs")

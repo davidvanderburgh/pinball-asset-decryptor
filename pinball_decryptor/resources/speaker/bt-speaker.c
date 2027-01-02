@@ -11,6 +11,11 @@
  * speaker.sh starts it when no game is on and there is an adapter, and ends it (TERM) when a game starts: it then lets go of
  * the phone, which goes on by itself on its own speaker, and remembers it in <fifo>.phone to call it back afterwards.
  *
+ * With BLUEZ5 (PAD-2799: Stern Spike 3 and Jersey Jack, whose systems have BlueZ 5) it speaks that one's D-Bus language. The
+ * adapter and the service are the game's there, which uses them for a player's headphones: this asks for what it needs, and at
+ * the end lets go of the phones it took and of nothing else. On a Jersey Jack, PulseAudio offers phones a speaker as well,
+ * and a phone may pick that one: its sound is then recorded from PulseAudio (parec), which speaker.sh keeps from playing it.
+ *
  * One thread, one loop: the bus and the sound. Root is given up first. A phone may pair without a code, as with any
  * Bluetooth speaker, but it is let in to the sound services only: no keyboard, no network, no files. */
 #define _GNU_SOURCE
@@ -31,6 +36,9 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef BLUEZ5
+#include <sys/wait.h>
+#endif
 
 #include <libavcodec/avcodec.h>
 #include <libavutil/channel_layout.h>
@@ -41,7 +49,12 @@
 #define AGENT "/pad/agent"
 #define ENDPOINT "/pad/sink"
 #define UUID_SINK "0000110b-0000-1000-8000-00805f9b34fb"
+#ifdef BLUEZ5
+#define UUID_SOURCE "0000110a-0000-1000-8000-00805f9b34fb"
+#define MSG_MAX (1u << 20)              /* every device the adapter has seen comes in one message */
+#else
 #define MSG_MAX 65536
+#endif
 #define QUIET_S 5                       /* this long of pure silence, and another phone may have the speaker */
 
 static const char *name_, *fifo;
@@ -346,6 +359,10 @@ static AVFrame *frame;
 static AVPacket *pkt;
 static SwrContext *swr;
 static int swr_rate, swr_ch;
+#ifdef BLUEZ5
+static char pulse[160];                 /* a phone's link that PulseAudio has, not this; "" none */
+static pid_t recorder;                  /* parec, while it plays */
+#endif
 
 static int pipe_fd = -1, pipe_mine, nrest;
 static unsigned char rest[4];           /* of a frame the pipe took only part of */
@@ -446,18 +463,65 @@ static void sound_packet(unsigned n)
 static void sound_end(void)
 {
     if (sound >= 0) { close(sound); sound = -1; say("the stream ended"); }
+#ifdef BLUEZ5
+    if (recorder > 0) { kill(recorder, SIGKILL); waitpid(recorder, 0, 0); recorder = 0; }
+#endif
     pipe_leave();
     nrest = 0;
 }
 
+#ifdef BLUEZ5
+/* the phone plays to PulseAudio: what that hears is recorded from it, at the phone's volume already */
+static void record(void)
+{
+    char from[64] = "--device=bluez_source.", *a = strstr(phone, "dev_");
+    char *argv[] = { "parec", from, "--raw", "--format=s16le", "--rate=44100", "--channels=2", "--latency-msec=50", 0 };
+    int p[2];
+    if (!a || strlen(a) != 21 || pipe2(p, O_CLOEXEC)) return;
+    strcat(strcat(from, a + 4), ".a2dp_source");
+    recorder = fork();
+    if (!recorder) {
+        struct rlimit all;
+        if (!getrlimit(RLIMIT_AS, &all)) { all.rlim_cur = all.rlim_max; setrlimit(RLIMIT_AS, &all); }
+        dup2(p[1], 1);
+        execvp(argv[0], argv);
+        _exit(1);
+    }
+    close(p[1]);
+    if (recorder < 0) { close(p[0]); return; }
+    sound = p[0];
+    fcntl(sound, F_SETFL, O_NONBLOCK);
+    want = gain = 1;
+    loud = now();
+    say("the phone plays, by way of PulseAudio");
+}
+
+static void recorded(const uint8_t *p, unsigned n)
+{
+    static int16_t out[sizeof packet / 2 + 2];
+    static unsigned part;
+    memcpy((uint8_t *)out + part, p, n);
+    n += part;
+    part = n & 3;
+    heard_sound(out, (int)(n / 4));
+    memmove(out, (uint8_t *)out + (n & ~3u), part);
+}
+#endif
+
 /* the phone plays: BlueZ hands over the stream as an open file */
 static void sound_begin(void)
 {
+#ifdef BLUEZ5
+    if (!*transport) { record(); return; }
+    if (got_fd >= 0) { close(got_fd); got_fd = -1; }
+    struct msg m = call("org.bluez", transport, "org.bluez.MediaTransport1", "TryAcquire", 0, 0);
+#else
     struct wr w = { .n = 0 };
     struct msg m;
     w_s(&w, "r");
     if (got_fd >= 0) { close(got_fd); got_fd = -1; }
     m = call("org.bluez", transport, "org.bluez.MediaTransport", "Acquire", "s", &w);
+#endif
     free(m.raw);
     if (m.type != 2 || got_fd < 0) return;
     sound = got_fd;
@@ -488,6 +552,63 @@ static void volume(unsigned v)
     want = x * x;
     say("volume %u", v);
 }
+
+#ifdef BLUEZ5
+static char phones[4][160];             /* every one let in: they are let go when a game starts, and nobody else is */
+static void remember(const char *p)
+{
+    unsigned i;
+    for (i = 0; i < 4 && *phones[i]; i++) if (!strcmp(phones[i], p)) return;
+    if (i == 4) { memmove(phones[0], phones[1], sizeof phones - sizeof phones[0]); i = 3; }
+    snprintf(phones[i], sizeof phones[i], "%s", p);
+}
+
+/* one interface's properties on one of BlueZ's objects: as it is found, appears or changes */
+static void properties(const char *path, const char *iface, struct rd *r)
+{
+    int link = !strcmp(iface, "org.bluez.MediaTransport1"), sink = 0, vol = -1;
+    const char *device = "", *state = "";
+    uint32_t n = r_u(r), end;
+    r_pad(r, 8);
+    end = r->at + n;
+    while (!r->bad && r->at < end) {
+        const char *k, *t;
+        r_pad(r, 8);
+        k = r_s(r);
+        t = r_g(r);
+        if (link && !strcmp(k, "Device") && !strcmp(t, "o")) device = r_s(r);
+        else if (link && !strcmp(k, "State") && !strcmp(t, "s")) state = r_s(r);
+        else if (link && !strcmp(k, "UUID") && !strcmp(t, "s")) sink = !strcasecmp(r_s(r), UUID_SINK);
+        else if (link && !strcmp(k, "Volume") && !strcmp(t, "q")) vol = r_q(r);
+        else r_skip(r, &t, 0);
+    }
+    if (r->bad) return;
+    if (!strcmp(iface, "org.bluez.Adapter1") && !*adapter) snprintf(adapter, sizeof adapter, "%s", path);
+    if (!link) return;
+    if (sink && *device && strcmp(path, transport) && !*transport) {   /* ours says so itself (SetConfiguration), before or after this */
+        snprintf(pulse, sizeof pulse, "%s", path);
+        set_phone(device);
+        remember(device);
+        say("a link of somebody else's: %s", path);
+    }
+    if (strcmp(path, *transport ? transport : pulse)) return;
+    if (vol >= 0 && *transport) volume((unsigned)vol);
+    if (*state) { say("%s is %s", path, state); playing = strcmp(state, "idle") != 0; }
+}
+
+static void interfaces(const char *path, struct rd *r)
+{
+    uint32_t n = r_u(r), end;
+    r_pad(r, 8);
+    end = r->at + n;
+    while (!r->bad && r->at < end) {
+        const char *iface;
+        r_pad(r, 8);
+        iface = r_s(r);
+        properties(path, iface, r);
+    }
+}
+#endif
 
 /* the settings in a dictionary: of a transport, or of its configuration */
 static void settings(struct rd *r)
@@ -538,7 +659,12 @@ static void heard(struct msg *m)
     struct rd *r = &m->body;
     if (m->type == 1) {
         int agent = !strcmp(m->path, AGENT), end = !strcmp(m->path, ENDPOINT);
-        if (agent && !strcmp(m->member, "Authorize") && !strcmp(m->sig, "os")) {
+#ifdef BLUEZ5
+#define ASKS "AuthorizeService"
+#else
+#define ASKS "Authorize"
+#endif
+        if (agent && !strcmp(m->member, ASKS) && !strcmp(m->sig, "os")) {
             const char *uuid;
             r_s(r);
             uuid = r_s(r);
@@ -546,6 +672,9 @@ static void heard(struct msg *m)
             if (!r->bad && sound_service(uuid)) agree(m);
             else refuse(m, "org.bluez.Error.Rejected");
         } else if (agent && (!strcmp(m->member, "RequestConfirmation") || !strcmp(m->member, "Cancel") ||
+#ifdef BLUEZ5
+                             !strcmp(m->member, "RequestAuthorization") ||
+#endif
                              !strcmp(m->member, "Release") || !strcmp(m->member, "DisplayPasskey") ||
                              !strcmp(m->member, "DisplayPinCode"))) {
             say("agent: %s", m->member);
@@ -559,6 +688,11 @@ static void heard(struct msg *m)
             if (!r->bad) snprintf(transport, sizeof transport, "%s", t);
             want = 1;
             settings(r);
+#ifdef BLUEZ5
+            pulse[0] = 0;
+            playing = 0;
+            remember(phone);
+#endif
             say("the link is ready: %s", transport);
             agree(m);
         } else if (end && !strcmp(m->member, "SelectConfiguration") && !strcmp(m->sig, "ay")) {
@@ -571,12 +705,37 @@ static void heard(struct msg *m)
             w_raw(&w, to, 4);
             bus_send(2, m->sender, 0, 0, 0, 0, m->serial, "ay", &w);
         } else if (end && (!strcmp(m->member, "ClearConfiguration") || !strcmp(m->member, "Release"))) {
+#ifdef BLUEZ5
+            if (*m->sig && strcmp(r_s(r), transport)) { agree(m); return; }      /* another phone's */
+#endif
             say("the link is over (%s)", m->member);
             transport[0] = 0;
             playing = 0;
             set_phone("");
             agree(m);
         } else refuse(m, "org.freedesktop.DBus.Error.UnknownMethod");
+#ifdef BLUEZ5
+    } else if (m->type == 4) {
+        if (!strcmp(m->member, "PropertiesChanged") && !strcmp(m->sig, "sa{sv}as")) {
+            const char *iface = r_s(r);
+            properties(m->path, iface, r);
+        } else if (!strcmp(m->member, "InterfacesAdded") && !strcmp(m->sig, "oa{sa{sv}}")) {
+            const char *path = r_s(r);
+            interfaces(path, r);
+        } else if (!strcmp(m->member, "InterfacesRemoved") && !strcmp(m->sig, "oas")) {
+            const char *path = r_s(r);
+            uint32_t n = r_u(r), end = r->at + n;
+            while (!r->bad && r->at < end) {
+                const char *iface = r_s(r);
+                if (!strcmp(iface, "org.bluez.Adapter1") && *adapter && !strcmp(path, adapter)) gone = 1;
+                if (!strcmp(iface, "org.bluez.MediaTransport1") && *pulse && !strcmp(path, pulse)) {
+                    pulse[0] = 0;
+                    playing = 0;
+                    set_phone("");
+                }
+            }
+        } else if (!strcmp(m->member, "NameOwnerChanged") && *adapter) gone = 1;     /* only ever asked for org.bluez */
+#else
     } else if (m->type == 4) {
         if (!strcmp(m->member, "PropertyChanged") && !strcmp(m->sig, "sv")) {
             const char *k = r_s(r), *t = r_g(r);
@@ -588,11 +747,74 @@ static void heard(struct msg *m)
                        !strcmp(k, "Volume") && !strcmp(t, "q")) volume(r_q(r));
         } else if (!strcmp(m->member, "AdapterRemoved") && !strcmp(m->iface, "org.bluez.Manager")) gone = 1;
         else if (!strcmp(m->member, "NameOwnerChanged") && *adapter) gone = 1;       /* only ever asked for org.bluez */
+#endif
     }
 }
 
 /* ---- the machine's side ------------------------------------------------------------------------------------------------- */
 
+#ifdef BLUEZ5
+#define MEDIA "org.bluez.Media1"
+#define DEVICE "org.bluez.Device1"
+
+static int set(const char *key, const char *type, const char *s, uint32_t u)
+{
+    struct wr w = { .n = 0 };
+    w_s(&w, "org.bluez.Adapter1");
+    w_s(&w, key);
+    w_g(&w, type);
+    if (*type == 's') w_s(&w, s); else w_u(&w, u);
+    return bluez(adapter, "org.freedesktop.DBus.Properties", "Set", "ssv", &w);
+}
+
+static int find_adapter(void)
+{
+    struct msg m = call("org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", 0, 0);
+    if (m.type == 2 && !strcmp(m.sig, "a{oa{sa{sv}}}")) {
+        struct rd *r = &m.body;
+        uint32_t n = r_u(r), end;
+        r_pad(r, 8);
+        end = r->at + n;
+        while (!r->bad && r->at < end) {
+            const char *path;
+            r_pad(r, 8);
+            path = r_s(r);
+            interfaces(path, r);
+        }
+    }
+    free(m.raw);
+    return *adapter != 0;
+}
+
+static int agent(const char *member, const char *how)
+{
+    struct wr w = { .n = 0 };
+    w_s(&w, AGENT);
+    if (how) w_s(&w, how);
+    return bluez("/org/bluez", "org.bluez.AgentManager1", member, how ? "os" : "o", &w);
+}
+
+/* what kind of thing phones are told this is: a loudspeaker, not a computer, which some leave out of their list. Only root may
+ * ask the kernel, so the socket is made before root is given up, and closed once this is said. */
+static int class_fd = -1;
+static void class_open(void)
+{
+    struct { uint16_t family, dev, channel; } a = { 31 /* AF_BLUETOOTH */, 0xffff, 3 /* HCI_CHANNEL_CONTROL */ };
+    class_fd = socket(31, SOCK_RAW | SOCK_CLOEXEC | SOCK_NONBLOCK, 1 /* BTPROTO_HCI */);
+    if (class_fd >= 0 && bind(class_fd, (struct sockaddr *)&a, sizeof a)) { close(class_fd); class_fd = -1; }
+}
+static void class_say(void)
+{
+    const char *hci = strstr(adapter, "/hci");
+    struct { uint16_t op, index, len; uint8_t major, minor; } c = { 0x000e, 0, 2, 4, 0x14 };
+    if (class_fd < 0) return;
+    if (hci) c.index = (uint16_t)atoi(hci + 4);
+    if (send(class_fd, &c, sizeof c, 0) < 0) say("the kind of device is not set");
+    close(class_fd);
+    class_fd = -1;
+}
+#else
+#define MEDIA "org.bluez.Media"
 static int set(const char *key, const char *type, const char *s, uint32_t u)
 {
     struct wr w = { .n = 0 };
@@ -613,15 +835,21 @@ static int find_adapter(void)
     return *adapter != 0;
 }
 
+#endif
+
 static int offer(void)
 {
     static const uint8_t sbc[4] = { 0x3f, 0xff, 2, 53 };    /* 44100 and 48000, every mode and size, the usual best quality */
     struct wr w = { .n = 0 };
     uint32_t at, n;
+#ifdef BLUEZ5
+    if (!agent("RegisterAgent", "NoInputNoOutput") || !agent("RequestDefaultAgent", 0)) say("somebody else answers the pairing");
+#else
     w_s(&w, AGENT);
     w_s(&w, "NoInputNoOutput");
     if (!bluez(adapter, "org.bluez.Adapter", "RegisterAgent", "os", &w)) say("somebody else answers the pairing");
     w.n = 0;
+#endif
     w_s(&w, ENDPOINT);
     w_u(&w, 0);
     at = w.n - 4;
@@ -634,9 +862,14 @@ static int offer(void)
     w_s(&w, "Capabilities"); w_g(&w, "ay"); w_u(&w, 4); w_raw(&w, sbc, 4);
     n = w.n - n;
     memcpy(w.b + at, &n, 4);
-    if (!bluez(adapter, "org.bluez.Media", "RegisterEndpoint", "oa{sv}", &w)) return 0;
+    if (!bluez(adapter, MEDIA, "RegisterEndpoint", "oa{sv}", &w)) return 0;
     set("Powered", "b", 0, 1);
+#ifdef BLUEZ5
+    set("Alias", "s", name_, 0);
+    class_say();
+#else
     set("Name", "s", name_, 0);
+#endif
     set("PairableTimeout", "u", 0, 0);
     set("DiscoverableTimeout", "u", 0, 0);
     set("Pairable", "b", 0, 1);
@@ -653,7 +886,13 @@ static void call_back(void)
     if (n != 21 || strncmp(a, "dev_", 4) || strspn(a + 4, "0123456789ABCDEF_") != 17) return;
     say("calling %s", a);
     snprintf(path, sizeof path, "%s/%s", adapter, a);
+#ifdef BLUEZ5
+    struct wr w = { .n = 0 };
+    w_s(&w, UUID_SOURCE);
+    bus_send(1, "org.bluez", path, DEVICE, "ConnectProfile", 0, 0, "s", &w);
+#else
     bus_send(1, "org.bluez", path, "org.bluez.AudioSource", "Connect", 0, 0, 0, 0);     /* the answer may take long */
+#endif
 }
 
 static void on_signal(int s) { (void)s; ending++; }
@@ -677,6 +916,10 @@ int main(int argc, char **argv)
     }
     fifo = argv[optind];
     snprintf(memo, sizeof memo, "%s.phone", fifo);
+#ifdef BLUEZ5
+    class_open();
+    mem.rlim_max = RLIM_INFINITY;       /* parec needs more */
+#endif
     if (geteuid() == 0 && (setgroups(0, 0) || setgid(65534) || setuid(65534) || setuid(0) == 0)) {
         fprintf(stderr, "could not give up root\n");
         return 1;
@@ -705,18 +948,35 @@ int main(int argc, char **argv)
 
     while (!ending && !gone) {
         struct pollfd p[2] = { { bus, POLLIN, 0 }, { sound, POLLIN, 0 } };
-        if (playing && *transport && sound < 0 && now() > retry) { retry = now() + 1; sound_begin(); continue; }
+        if (playing && (*transport
+#ifdef BLUEZ5
+            || *pulse
+#endif
+            ) && sound < 0 && now() > retry) { retry = now() + 1; sound_begin(); continue; }
         if (!playing && sound >= 0) { sound_end(); continue; }
         if (poll(p, sound < 0 ? 1 : 2, 1000) <= 0) { if (sound >= 0 && now() - loud > QUIET_S) pipe_leave(); continue; }
         if (p[0].revents) { struct msg m = bus_recv(); heard(&m); free(m.raw); }
         if (sound >= 0 && p[1].revents) {
             ssize_t n = read(sound, packet, sizeof packet);
+#ifdef BLUEZ5
+            if (n > 0 && recorder > 0) recorded(packet, (unsigned)n);
+            else
+#endif
             if (n > 0) sound_packet((unsigned)n);
             else if (n == 0 || (errno != EAGAIN && errno != EINTR)) { retry = now() + 1; sound_end(); }
         }
     }
     sound_end();
     if (!gone && *adapter) {            /* a game starts: out of the phones' lists, and the phone is let go */
+#ifdef BLUEZ5
+        struct wr w = { .n = 0 };
+        unsigned i;
+        set("Discoverable", "b", 0, 0);
+        for (i = 0; i < 4 && *phones[i]; i++) bluez(phones[i], DEVICE, "Disconnect", 0, 0);
+        w_s(&w, ENDPOINT);
+        bluez(adapter, MEDIA, "UnregisterEndpoint", "o", &w);
+        agent("UnregisterAgent", 0);
+#else
         char was[sizeof phone];
         struct wr w = { .n = 0 };
         snprintf(was, sizeof was, "%s", phone);
@@ -725,10 +985,11 @@ int main(int argc, char **argv)
         w_s(&w, ENDPOINT);
         w.n = 0;
         w_s(&w, ENDPOINT);
-        bluez(adapter, "org.bluez.Media", "UnregisterEndpoint", "o", &w);
+        bluez(adapter, MEDIA, "UnregisterEndpoint", "o", &w);
         w.n = 0;
         w_s(&w, AGENT);
         bluez(adapter, "org.bluez.Adapter", "UnregisterAgent", "o", &w);
+#endif
     }
     return gone;
 }

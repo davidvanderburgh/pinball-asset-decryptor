@@ -203,6 +203,8 @@ class DotClipMixin:
                 if self._dc is job and not stopped():
                     job["made"] = made
                     then(made, error)
+                elif self._dc is None:
+                    mfr.dot_done()              # closed meanwhile: what was read after that goes as well
             self.ctx.loop.post(_done)
         threading.Thread(target=_run, daemon=True, name="pad-dot-clip").start()
 

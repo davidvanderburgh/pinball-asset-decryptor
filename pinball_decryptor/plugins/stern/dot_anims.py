@@ -40,7 +40,7 @@ _SLEEPERS = re.compile(r"display_show.*sleep|sys_proc_sleepj$")
 _PLAYER = re.compile(r"game_play_animationjjj")
 
 _CACHE = {}
-_CARD = {}                      # the source card last measured against: one, for as long as the window is open
+_CARD = {}                      # "card": the source card last measured against, for as long as the window is open
 
 
 # ------------------------------------------------------------------ which pictures
@@ -287,7 +287,8 @@ def room_for(assets_dir, era, rels, pics, others=None):
         return None
     st = os.stat(src)
     key = (src, st.st_mtime_ns, st.st_size, era)
-    if _CARD.get("key") != key:
+    card = _CARD.get("card")                    # held here: the window may close while this works
+    if card is None or card["key"] != key:
         # parity: dispatch, each era keeps its pictures in its own file
         if era == "sam":
             from . import sam_audio
@@ -298,41 +299,41 @@ def room_for(assets_dir, era, rels, pics, others=None):
             from .spike1 import read_picture_art
             art, _elf, data, size = read_picture_art(src)
             owned = {r.number for r in art.records}
-        _CARD.clear()
-        _CARD.update(key=key, art=art, data=data, owned=owned, size=size, originals=_Originals(data, art), others={})
+        card = _CARD["card"] = {"key": key, "art": art, "data": data, "owned": owned, "size": size,
+                                "originals": _Originals(data, art), "others": {}}
     from .sam_anim_assets import parse_png_stem
     from .spike1_images import FrontPage
-    art = _CARD["art"]
+    art = card["art"]
     edits = {}
-    for rel, pic in [(r, _picked(r, p)) for r, p in (others or {}).items() if r not in rels] + list(zip(rels, pics)):
+    for rel, pic in [(r, _picked(card["others"], r, p)) for r, p in (others or {}).items() if r not in rels] + list(zip(rels, pics)):
         n = parse_png_stem(os.path.splitext(os.path.basename(rel))[0])
-        if pic is None or n not in _CARD["owned"] or n >= len(art.records):
+        if pic is None or n not in card["owned"] or n >= len(art.records):
             continue
         rec = art.records[n]
         if (rec.height, rec.width) == pic.shape:
             edits[n] = pic
     mine = {n for n in (parse_png_stem(os.path.splitext(os.path.basename(r))[0]) for r in rels) if n in edits}
-    front = FrontPage(art, _CARD["size"]) if _CARD["size"] else None
-    plan = sam_anim.plan_write(_CARD["data"], art, _CARD["originals"], edits, _CARD["owned"],
+    front = FrontPage(art, card["size"]) if card["size"] else None
+    plan = sam_anim.plan_write(card["data"], art, card["originals"], edits, card["owned"],
                                spare=front if front is not None and front.free else None)
     # a plain picture (S.A.M. writes those the other way) always fits
     return {"exact": len(pics) - sum(plan.how.get(n, "exact") != "exact" for n in mine), "away": len(plan.away & mine),
             "left": front.room if front is not None else 0}
 
 
-def _picked(rel, path):
-    """The replacement *path* in shades, kept while the window is open; None when it can't be read."""
+def _picked(kept, rel, path):
+    """The replacement *path* in shades, *kept* while the window is open; None when it can't be read."""
     from PIL import Image
 
     from .sam_anim_assets import from_image
     try:
         st = os.stat(path)
         key = (path, st.st_mtime_ns, st.st_size)
-        if _CARD["others"].get(rel, (None,))[0] != key:
+        if kept.get(rel, (None,))[0] != key:
             with Image.open(path) as im:
                 im.load()
-                _CARD["others"][rel] = (key, from_image(im))
-        return _CARD["others"][rel][1]
+                kept[rel] = (key, from_image(im))
+        return kept[rel][1]
     except Exception:                                   # noqa: BLE001 - Write says it of a picture it can't read
         return None
 

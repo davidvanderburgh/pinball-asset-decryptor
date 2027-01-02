@@ -3,7 +3,8 @@
  * The app's own mode: saved_question.py puts it in the project (modes/saved_question, GENERATED) while Play options has
  * the question ticked and a mode of the project keeps progress between games. The runtime decides who is asked and what
  * the answer does (pad_mode_runtime.c "USE IT OR NOT"); this draws the question, with the kit's menu: the flippers move,
- * Action or Start picks, a plunge or the time takes the one shown. YES is the one it opens on.
+ * Action picks, a plunge or the time takes the one shown. Start goes on adding players: a group presses it a few times
+ * in a row, and the second press must not answer for player 1. YES is the one it opens on.
  *
  * A build with no screens of ours on it has nothing to ask with, so nobody is asked and the saved progress is used. */
 #include "pad_mode.h"

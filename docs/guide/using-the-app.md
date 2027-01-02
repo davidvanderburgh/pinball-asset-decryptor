@@ -1129,7 +1129,7 @@ chapter. This asks each player whether to use theirs.
 
 - **Make a mode that saves.** On the Modes tab, give a variable the reset **never: saved, each player's**. A player logged in to Insider Connected keeps their own progress. Everyone else's belongs to their player number.
 - **Switch the question on.** Tick **Ask about saved progress** on the Play options tab, then Write. It is off by default, and the option shows only when one of your modes saves progress.
-- **At the machine,** the question comes up at each player's first ball if they have something saved. Step with a flipper button, then press Start or the Action button. Launching the ball picks the answer shown.
+- **At the machine,** the question comes up at each player's first ball if they have something saved. Step with a flipper button, then press the Action button. Launching the ball also picks the answer shown. Start still adds players.
 - **YES** carries on from what is saved. It is the answer shown first, and the one taken after 15 seconds.
 - **NO** starts that player from the beginning for this game. What was saved stays, and the next game asks again.
 

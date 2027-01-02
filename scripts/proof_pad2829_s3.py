@@ -21,8 +21,8 @@ static void on_init(void) { gs = pm_event("game_start"); bs = pm_event("ball_sta
 static void on_tick(void)
 {
     if (!up) up = pm_ms() | 1ul;
-    if (!planted && pm_ms() - up > 35000ul) {
-        planted = 1;
+    /* (the first boot clears the store once, so looked at until a game) */
+    if (!planted && pm_ms() > up + 20000ul && !pm_in_game() && !pm_saved_get("chapter", 1, 0)) {
         pm_saved_put("chapter", 1, 5);
         pm_saved_put("chapter", 2, 5);
         pm_log("STORY planted");
@@ -31,6 +31,7 @@ static void on_tick(void)
 static void on_event(unsigned id)
 {
     unsigned p = pm_player();
+    if ((int)id == gs) planted = 1;
     if ((int)id == gs) pm_log("STORY game_start, player %u", p);
     if ((int)id == bs) pm_log("STORY ball_start, player %u chapter %d using %d", p, (int)pm_saved_get("chapter", p, 0),
                               pm_saved_using(p));

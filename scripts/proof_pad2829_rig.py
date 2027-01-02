@@ -139,7 +139,7 @@ class Drive:
             self.press("right")
             time.sleep(1)
         if how:
-            self.press("action" if "action" in self.k else "start")
+            self.press("action") if "action" in self.k else self.rig("plunge")
 
     def ball_over(self):
         """The ball in play launched, then ended by tilting."""
@@ -195,6 +195,9 @@ def run(rig, result):
     d.check("g1_saved", re.search(r"p1 chapter [1-9]", store1), store1.strip())
     had = int((re.search(r"p1 chapter (\d+)", store1) or [0, 0])[1])
 
+    if "--two" in sys.argv:                                  # the two-player games only
+        return two_players(d, rig, result)
+
     at = d.start()                                           # 2: yes
     ln = d.wait(OPEN, 60, at)
     d.check("g2_asked", ln, ln)
@@ -243,13 +246,19 @@ def run(rig, result):
     if "--short" in sys.argv:
         result["done"] = True
         return
+    two_players(d, rig, result)
 
+
+def two_players(d, rig, result):
     at = d.start(2)                                          # 5: two players, the plunge answers
     d.wait(OPEN, 60, at)
     time.sleep(4)
+    d.check("g5_the_second_start_does_not_answer", d.index(USED, at) is None)
+    d.shot("g5_question")
     rig("plunge")
     ln = d.wait(USED, 15, at)
-    d.check("g5_the_plunge_takes_the_one_shown", ln, next((x for x in d.lines[at:] if "the ball moved on" in x), ""))
+    how = next((x for x in d.lines[at:] if "the ball moved on" in x or "was launched" in x), "")
+    d.check("g5_the_plunge_takes_the_one_shown", ln and how, how)
     d.finish()
     p2 = [x for x in d.lines[at:] if "STORY ball_start, player 2" in x]
     d.check("g5_player_2_has_nothing_saved_and_is_not_asked", p2 and chapter(p2[0]) == 0 and

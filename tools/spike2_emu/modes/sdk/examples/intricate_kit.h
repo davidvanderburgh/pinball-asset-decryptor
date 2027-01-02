@@ -2060,8 +2060,11 @@ struct kit_menu {
     int open, at, top, taken, fresh;         /* taken: 1 + the item last picked (0 none); fresh: not yet answered */
     int film;                                /* PAD-1464: open, waiting for the game's start film to end */
     int first;                               /* PAD-2829: set by the app's saved progress question: every other menu
-                                              * waits for it as for the film (pm_start_busy) */
+                                              * waits for it as for the film (pm_start_busy), and Start stays the
+                                              * game's: it goes on adding players. Action picks, or the launch */
     unsigned long t0;
+    unsigned long lane;                      /* PAD-2829: a `first` menu's ball: 0 not seen in the shooter lane, 1 in it,
+                                              * else when it left */
     uint64_t left, right, pick, action, buttons;   /* the button shots (pm_shot), resolved at the open */
     unsigned levels;                         /* PAD-2829: this build's flipper buttons are no shots: the buttons read
                                               * with pm_input instead (1u << PM_BTN_LEFT ...); 0 = the shots */
@@ -2169,14 +2172,14 @@ static KIT_UNUSED int kit_menu_open(struct kit_menu *m, const char *head, const 
     m->left = pm_shot("Left flipper button");
     m->right = pm_shot("Right flipper button");
     m->action = pm_shot("Action button");
-    m->pick = m->action | pm_shot("Start button");
+    m->pick = m->action | (m->first ? 0 : pm_shot("Start button"));
     m->buttons = m->left | m->right | m->pick;
     m->levels = 0;
     if (!m->left || !m->right) {             /* PAD-2829: most Spike 3 builds: no flipper button shots */
         const struct pm_input *in = pm_input();
         if (in->b[PM_BTN_LEFT].known && in->b[PM_BTN_RIGHT].known) {
             for (k = 0; k < PM_BTN_N; k++)
-                if (in->b[k].known) m->levels |= 1u << k;
+                if (in->b[k].known && !(m->first && k == PM_BTN_START)) m->levels |= 1u << k;
             m->left = m->right = m->pick = m->action = m->buttons = 0;
         }
     }
@@ -2186,6 +2189,7 @@ static KIT_UNUSED int kit_menu_open(struct kit_menu *m, const char *head, const 
     m->at = m->dflt;
     m->top = kit_menu_top(m->at, 0, m->n, m->rows > 0 ? m->rows : KIT_MENU_ROWS);
     m->fresh = 0;
+    m->lane = 0;
     m->t0 = pm_ms();
     m->open = 1;
     m->film = kit_menu_waits(m);             /* PAD-1464: under the game's start film it waits (kit_menu_tick) */
@@ -2193,7 +2197,7 @@ static KIT_UNUSED int kit_menu_open(struct kit_menu *m, const char *head, const 
     pm_log("menu %s: open \"%s\", %d items, on %d, %lu ms, hold %s, buttons %s%s, %d held back from the game", m->node,
            m->head, n, m->at + 1, ms, hold == KIT_MENU_HOLD_SCOOP ? "scoop" : hold == KIT_MENU_HOLD_LANE ? "lane" : "none",
            (m->left && m->right) || m->levels ? "flippers" : "NO FLIPPERS",
-           kit_menu_action(m) ? " + Action + Start" : " + Start", k);
+           m->first ? kit_menu_action(m) ? " + Action" : "" : kit_menu_action(m) ? " + Action + Start" : " + Start", k);
     if (m->film) pm_log("menu %s: the game's start film is playing - it comes up when the film is over", m->node);
     else if (hold == KIT_MENU_HOLD_SCOOP && !pm_scoop_hold((unsigned)(ms + 1000u)))
         pm_log("menu %s: no scoop hold here (the ball is not held)", m->node);
@@ -2298,7 +2302,18 @@ static KIT_UNUSED void kit_menu_levels(struct kit_menu *m)
     int step = (int)in->b[PM_BTN_RIGHT].pressed - (int)in->b[PM_BTN_LEFT].pressed;
     m->at = ((m->at + step) % m->n + m->n) % m->n;
     if (in->b[PM_BTN_ACTION].pressed) kit_menu_take(m, m->at, "Action");
-    else if (in->b[PM_BTN_START].pressed) kit_menu_take(m, m->at, "Start");
+    else if (!m->first && in->b[PM_BTN_START].pressed) kit_menu_take(m, m->at, "Start");
+}
+
+/* PAD-2829: the ball launched: it was in the shooter lane and has been out of it for KIT_MENU_LAUNCH_MS. A shot says so
+ * too, but the first one this game names can be seconds up the playfield */
+#define KIT_MENU_LAUNCH_MS 300u
+static KIT_UNUSED int kit_menu_launched(struct kit_menu *m)
+{
+    int in = pm_ball_in_shooter_lane();
+    if (in > 0) m->lane = 1;
+    else if (in == 0 && m->lane == 1) m->lane = pm_ms() | 2ul;
+    return m->lane > 1 && pm_ms() > m->lane && pm_ms() - m->lane >= KIT_MENU_LAUNCH_MS;
 }
 
 /* every tick: the item taken since the last tick (0..n-1), once; else -1 */
@@ -2323,6 +2338,7 @@ static KIT_UNUSED int kit_menu_tick(struct kit_menu *m)
     if (m->open) {
         if (!pm_in_game()) kit_menu_close(m);
         else if (pm_ms() - m->t0 >= m->ms) kit_menu_take(m, m->at, "its time ran out");
+        else if (m->first && kit_menu_launched(m)) kit_menu_take(m, m->at, "the ball was launched");
         else if (!m->film) {
             kit_menu_hide(m, 1);
             if (m->levels) kit_menu_levels(m);
@@ -2362,7 +2378,7 @@ static KIT_UNUSED int kit_menu_tick(struct kit_menu *m)
             }
             secs = (long)((m->ms - (pm_ms() - m->t0) + 999u) / 1000u);
             if (m->foot && secs != m->shown_secs && secs >= 0) {
-                pm_snprintf(foot, sizeof foot, "FLIPPERS MOVE   %s PICKS   %ld", kit_menu_action(m) ? "ACTION" : "START", secs);
+                pm_snprintf(foot, sizeof foot, "FLIPPERS MOVE   %s PICKS   %ld", kit_menu_action(m) ? "ACTION" : m->first ? "LAUNCH" : "START", secs);
                 pm_set_text(m->foot, foot);
                 m->shown_secs = secs;
             }

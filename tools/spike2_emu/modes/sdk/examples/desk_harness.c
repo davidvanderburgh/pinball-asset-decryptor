@@ -1564,10 +1564,18 @@ int pm_display_priority(unsigned p)
 }
 int pm_display_covered(void) { return covered; }      /* PAD-658: held or not (a note looks too) */
 int pm_start_film(void) { return in_game && start_film; }   /* PAD-1464 */
-int pm_start_busy(void) { return pm_start_film(); }          /* PAD-2829: nobody is asked on the desk */
-int pm_saved_ask(int on) { (void)on; return 0; }
-int pm_saved_use(unsigned player, int on) { (void)player; return on != 0; }
-int pm_saved_using(unsigned player) { (void)player; return 1; }
+int pm_start_busy(void) { return pm_start_film(); }          /* PAD-2829 */
+/* nobody is asked on the desk, but with HARNESS_ASK=1 the player up is, once: "SAVEDUSE <player> <on>" is the answer */
+static int ask_told;
+static int ask_due(void) { const char *e = getenv("HARNESS_ASK"); return e && e[0] == '1' && in_game && !ask_told; }
+int pm_saved_ask(int on) { return on && ask_due(); }
+int pm_saved_use(unsigned player, int on)
+{
+    if (ask_due()) printf("%6lu SAVEDUSE %u %d\n", now_ms, player, on != 0);
+    ask_told = 1;
+    return on != 0;
+}
+int pm_saved_using(unsigned player) { (void)player; return ask_due() ? 2 : 1; }
 int pm_game_words(void) { return in_game && game_words; }   /* PAD-662 */
 int pm_end_holding(unsigned ms)
 {

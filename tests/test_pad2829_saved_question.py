@@ -4,6 +4,7 @@ directly. The machine's side is proven in the emulator (scripts/proof_pad2829_ri
 import json
 import os
 import pathlib
+import re
 
 import pytest
 
@@ -253,3 +254,47 @@ def test_the_saved_assets_say_their_rows(tmp_path):
     MW.code_mode_list(project)
     with open(os.path.join(SQ.folder(project), "assets.json"), encoding="utf-8") as f:
         assert json.load(f)["menus"] == [{"title": SQ.TITLE, "color": SQ.COLOR, "rows": 2}]
+
+
+def _asked(tmp_path, *args):
+    """saved_question.c played on the desk harness, the player up with something saved: (the answer, all it printed)"""
+    import subprocess
+    from tests.test_stern_block_modes import _cc
+    exe = tmp_path / "harness"
+    r = subprocess.run([_cc(), "-std=gnu17", "-Wall", "-Wextra", "-Wno-unused-parameter", "-I", str(SDK),
+                        "-I", str(SDK / "examples"), "-o", str(exe), str(SDK / "examples" / "desk_harness.c"),
+                        str(SDK / "saved_question.c")], capture_output=True, text=True)
+    assert r.returncode == 0 and "warning" not in r.stderr.lower(), r.stderr
+    r = subprocess.run([str(exe), "new_game", "ms", "300"] + [str(a) for a in args], capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stderr
+    return re.findall(r"SAVEDUSE 1 (\d)", r.stdout), r.stdout
+
+
+@pytest.mark.parametrize("shots", [True, False], ids=["button shots", "buttons read directly"])
+def test_start_goes_on_adding_players_and_action_answers(tmp_path, monkeypatch, shots):
+    monkeypatch.setenv("HARNESS_ASK", "1")
+    monkeypatch.setenv("HARNESS_NO_BUTTON_SHOTS", "0" if shots else "1")
+    got, out = _asked(tmp_path, "tap", "start", "tap", "start", "ms", 200)
+    assert got == [], "a group's second press of Start answered for player 1"
+    got, out = _asked(tmp_path, "tap", "start", "tap", "right", "ms", 100, "tap", "action", "ms", 100)
+    assert got == ["0"]
+    assert "ACTION PICKS" in out and "buttons flippers + Action," in out
+    assert _asked(tmp_path, "tap", "action", "ms", 100)[0] == ["1"]
+
+
+def test_with_no_action_button_the_launch_or_the_time_answers(tmp_path, monkeypatch):
+    monkeypatch.setenv("HARNESS_ASK", "1")
+    monkeypatch.setenv("HARNESS_NO_ACTION", "1")
+    monkeypatch.setenv("HARNESS_NO_BUTTON_SHOTS", "1")
+    got, out = _asked(tmp_path, "tap", "right", "tap", "start", "ms", 100, "shot", "Left ramp", "ms", 100)
+    assert got == ["0"] and "LAUNCH PICKS" in out
+    assert _asked(tmp_path, "secs", 16)[0] == ["1"]
+
+
+def test_launching_the_ball_answers_at_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("HARNESS_ASK", "1")
+    got, out = _asked(tmp_path, "lane", 1, "ms", 1000, "tap", "right", "ms", 1000)
+    assert got == []
+    got, out = _asked(tmp_path, "lane", 1, "ms", 1000, "tap", "right", "lane", 0, "ms", 500)
+    assert got == ["0"] and "the ball was launched" in out

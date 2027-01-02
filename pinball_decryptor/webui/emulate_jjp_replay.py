@@ -274,6 +274,8 @@ class JJPReplayMixin(ClipMixin):
             line = raw.decode("utf-8", "replace").rstrip()
             if line:
                 self._log("JJP replay: " + line)
+            if "making the video again at normal speed" in line:
+                self._post(self._clip_again)
 
     def _mr_poll(self, paths):
         try:

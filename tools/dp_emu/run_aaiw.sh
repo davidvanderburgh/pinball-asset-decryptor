@@ -203,6 +203,18 @@ if [ $AUDIO = 1 ] && [ -S /mnt/wslg/PulseServer ]; then
 elif [ -n "${PAD_BOX:-}" ]; then      # a run that can be saved: into the box's pipe (PAD-2523)
     touch "$R/tmp/pad_audio" && mount --bind "$PAD_BOX/audio.fifo" "$R/tmp/pad_audio"
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/tmp/pad_audio SDL_DISKAUDIODELAY=0"
+elif [ -n "${PAD_CLIP:-}" ]; then     # PAD-2803: still muted, kept for a video of a recorded game
+    . "$DP_TOOLS/../spooky_emu/clipsound.sh"
+    clip_sound sdl "$DP_RIG" "$DP_USER" "$PAD_CLIP" || exit 1
+    touch "$R/tmp/pad_audio" && mount --bind "$DP_RIG/pad_audio.fifo" "$R/tmp/pad_audio" || exit 1
+    AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/tmp/pad_audio SDL_DISKAUDIODELAY=0"
+    # the sound's format, for the reader: the game's own "audio: <rate> <SDL format> <channels>" line
+    setsid -f bash -c '
+        for _ in $(seq 1 600); do grep -q "^audio:" "$1" 2>/dev/null && break; sleep 0.1; done
+        set -- "$2" $(grep -m1 "^audio:" "$1")
+        case "$4" in 0x8120) f=" f32" ;; *) f="" ;; esac
+        [ -n "${5:-}" ] && echo "$3 $5$f" > "$1.t" && mv "$1.t" "$1"
+    ' format "$DP_RIG/rig.log" "$DP_RIG/mixer" < /dev/null > /dev/null 2>&1
 else
     AUDIO_ENV="SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=/dev/null"
 fi

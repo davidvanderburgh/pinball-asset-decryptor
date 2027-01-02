@@ -33,7 +33,7 @@ def platform_ok():
 
 
 def supported_file(path):
-    """Is *path* a SAM code file or a Whitestar ROM zip PinMAME can run?"""
+    """Is *path* a SAM code file, or a Whitestar, Sega or Data East ROM zip, PinMAME can run?"""
     from ..plugins.pinmame_classic import sam_play
     try:
         game = sam_play.open_game(path)

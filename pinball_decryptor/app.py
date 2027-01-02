@@ -3708,7 +3708,7 @@ class App:
 
         ``keep_network`` (PAD-1467) puts the project's network options (remote access, Wi-Fi, remote buttons) on
         a copy of the image first and writes that (:mod:`core.network_keep`), where a flash without it refuses an
-        image that lacks them.
+        image that lacks them.  With ``menu_only`` they go on the card after the menu instead (PAD-2852).
 
         ``menu_only`` writes ONLY the boot menu partition onto a card this
         image was already flashed from - 350 MB rather than the whole image,
@@ -3733,7 +3733,7 @@ class App:
             return
         from .core.ssh_card import guard_flash
         from .core.card_extras import ExtrasError
-        keep_network = bool(keep_network and not menu_only and getattr(mfr, "flash_keep_network", False))
+        keep_network = bool(keep_network and getattr(mfr, "flash_keep_network", False))
         if not keep_network:
             try:
                 guard_flash(self.window.write_assets_var.get().strip(), image_path)

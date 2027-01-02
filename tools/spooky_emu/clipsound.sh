@@ -3,8 +3,8 @@
 #
 #   clip_sound <alsa|sdl> <rig folder> <the game's user> <folder to keep it in> ["rate channels [f32]"]
 #
-# The game's sound goes into a pipe. jjpaudiocap.py empties it at the clock's own pace, which keeps the game's mixer in
-# time, and writes <folder>/sound.<n>.wav and sound.fmt. CLIP_ENV is what the game's environment needs for that.
+# The game's sound goes into a pipe. jjpaudiocap.py empties it as fast as the game runs (<rig folder>/padspeed, 1x without
+# one), which keeps its mixer in time, and writes <folder>/sound.<n>.wav and sound.fmt. CLIP_ENV is what the game's environment needs for that.
 #   alsa   Godot and Unity: ALSA's default device is a file over the null device
 #   sdl    the P-ROC games: SDL's disk driver, bare samples; spprun.py says their rate in <rig>/mixer
 clip_sound() {
@@ -15,7 +15,7 @@ clip_sound() {
     mkfifo "$fifo" && chown "$user": "$fifo" || return 1
     [ "$how" = sdl ] && raw=(--raw "$rig/mixer")
     setsid -f python3 "$(dirname "${BASH_SOURCE[0]}")/../jjp_emu/jjpaudiocap.py" --fifo "$fifo" --live \
-        --out "$keep/sound.log" --wav "$keep/sound" ${raw[@]+"${raw[@]}"} < /dev/null > "$keep/sound.err" 2>&1
+        --clock "$rig/padspeed" --out "$keep/sound.log" --wav "$keep/sound" ${raw[@]+"${raw[@]}"} < /dev/null > "$keep/sound.err" 2>&1
     CLIP_ENV="PAD_TRACE_SCORES=1"
     if [ "$how" = sdl ]; then
         CLIP_ENV="$CLIP_ENV SDL_DISKAUDIOFILE=$fifo"

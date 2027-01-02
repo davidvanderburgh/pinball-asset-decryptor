@@ -76,9 +76,11 @@ rig_clock "$CGCPF_RIG" padspeed_arm.so || exit 1    # the game's clock, which Re
 python3 "$CGCPF_TOOLS/sw.py" home               # balls home, the coin door shut
 python3 "$CGC/cgcswitches.py" --rig cgcpf "$CGCPF_RIG" || echo "run_game.sh: no switch table" >&2
 [ "$AUDIO" = 1 ] && mkfifo "$CGCPF_RIG/io/audio.fifo"
-MODS= NONET=-n                              # $OWN in ENVS is ns.sh's: the card's own custom modes
+MODS= HOUSE= NONET=-n                              # $OWN in ENVS is ns.sh's: the card's own custom modes
 for f in "${PAD_MODS:-/nonexistent}"/*.so; do
-    [ -f "$f" ] && cp "$f" "$CGCPF_RIG/io/" && MODS="$MODS:/pfrig/io/$(basename "$f")"
+    [ -f "$f" ] && cp "$f" "$CGCPF_RIG/io/" || continue
+    # the house rules' library (PAD-2815) works where the game sleeps, and padspeed.so answers a sleep itself
+    [ "${f##*/}" = cgc_house.so ] && HOUSE=/pfrig/io/cgc_house.so: || MODS="$MODS:/pfrig/io/$(basename "$f")"
 done
 [ -f "${PAD_FEED_DIR:-/nonexistent}/scorefeed.cfg" ] && cp "$PAD_FEED_DIR/scorefeed.cfg" "$CGCPF_RIG/io/" && NONET=
 # PAD-2616: the app's drawn room follows a run that has PAD's code
@@ -100,8 +102,8 @@ chown -R "$UID_:$GID_" "$CGCPF_RIG/io" "$CGCPF_RIG/tmp" "$NV"
 echo "$BUILD" > "$CGCPF_RIG/build"
 
 ENVS="PATH=/usr/bin:/bin HOME=/home/ubuntu PF_RIG=/pfrig/io PF_NV=/pfnv PF_MODES=${CGCPF_MODES:-} \
-PF_SHIMLOG=/pfrig/io/shim.log PAD_SPEED=/pfrig/padspeed LD_PRELOAD=/pfrig/padspeed.so:/pfrig/io/pfshim.so\$OWN$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
-SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy CGCPF_MARK=$CGCPF_RIG $PLAYLOG_ENV"
+PF_SHIMLOG=/pfrig/io/shim.log PAD_SPEED=/pfrig/padspeed LD_PRELOAD=${HOUSE}/pfrig/padspeed.so:/pfrig/io/pfshim.so\$OWN$MODS PAD_FEED_DIR=/pfrig/io PAD_FEED_LOG=/pfrig/io/feed.log \
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy PAD_HOUSE_DIR=/pfrig/io CGCPF_MARK=$CGCPF_RIG $PLAYLOG_ENV"
 # The disk driver writes inside the chroot: the io folder is /pfrig/io there.
 if [ "$AUDIO" = 1 ]; then
     # the pipe paces the game (no delay of SDL's own): its reader comes first

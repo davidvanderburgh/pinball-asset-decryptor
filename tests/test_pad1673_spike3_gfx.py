@@ -127,7 +127,8 @@ def _harness():
     # the fakes (the section's flip_drm_fb and fx, the fake GL's state) go before swap(), which flips
     h = h.replace("@SECTION@", "static int close(int fd);\n" + section)
     h = h.replace("static unsigned swaps_on;\n", FAKES + "static unsigned swaps_on;\n")
-    return h + MAIN
+    # the music screen (PAD-2802) is not up: its stand-ins were in the part of the harness cut off above
+    return h + "static int mvz_take(void) { return 0; }\nstatic void mvz_draw(void) { }\n" + MAIN
 
 
 @pytest.fixture(scope="module")

@@ -558,6 +558,7 @@ text block_name_79      Spider Sense
 site block_start_81     0x00150a6c 0xe92d43f0 0xe1a07000
 data block_obj_81       0x00732fb8
 text block_name_81      Million Plus Pops
+value practice_out_block_81 1         # PAD-2845: the Pro's cmillion_plus_rule::v[40] never starts it (the LE's does)
 site block_start_83     0x00134d58 0xe92d4010 0xe3a02000
 data block_obj_83       0x00733110
 text block_name_83      Klyntar Ul Hurry Up

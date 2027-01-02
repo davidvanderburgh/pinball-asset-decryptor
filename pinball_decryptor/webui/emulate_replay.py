@@ -357,11 +357,6 @@ class MachineReplayMixin(ClipMixin):
     def mreplay_start(self):
         return False if self._clip_busy() else self._mr_begin()
 
-    def _clip_pace(self, g):
-        if MRP.platform_of(g) == "spike2":      # parity: only this rig films faster than the game was played (PAD-2709)
-            return 60, 0.4                      # a quarter of the time to film, and the drawing
-        return super()._clip_pace(g)
-
     def _clip_begin(self, cut):
         return self._mr_begin()
 

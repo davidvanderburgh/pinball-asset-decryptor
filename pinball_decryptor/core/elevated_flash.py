@@ -83,20 +83,23 @@ class NetworkNotKept(FlashError):
     """PAD-2380: the image is on the card, but the project's network settings did not go on after it."""
 
 
-def _put_network(device, network, log, progress, cancel):
+def _put_network(device, network, log, progress, cancel, menu_only=False):
     """The network settings onto the card just flashed, or :class:`NetworkNotKept`.  The flash left the card in
-    the reader (``eject=False``) for this; it is ejected here, and stays in when the settings did not go on."""
+    the reader (``eject=False``) for this; it is ejected here, and stays in when the settings did not go on.  A
+    menu-only write (PAD-2852) never ejects the card, so neither does this after one."""
     from . import network_apply
     from .rawdevice import _eject_device
     if log is not None:
-        log("The image is on the card. Putting your network settings on it...", "info")
+        log("The %s is on the card. Putting your network settings on it..."
+            % ("boot menu" if menu_only else "image"), "info")
     try:
         network_apply.after_flash(device, network, log=log, progress=progress, cancel=cancel)
     except Exception as e:                      # noqa: BLE001 - the image is written: say what is not
         text = str(e) or repr(e)
         raise NetworkNotKept("it was canceled before they were written." if text.startswith("Canceled")
                              else text) from e
-    _eject_device(device, log)
+    if not menu_only:
+        _eject_device(device, log)
 
 
 def flash_image_with_privileges(image_path, device_path, *, log=None,
@@ -147,8 +150,8 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
             image_path, device_path, log=log, progress=progress,
             cancel=cancel, verify=verify, on_verify_start=on_verify_start,
             **keep, **card_kw(on_card))
-        if network and not menu_only:
-            _put_network(device_path, network, log, progress, cancel)
+        if network:
+            _put_network(device_path, network, log, progress, cancel, menu_only)
         return written
 
     if log is not None:
@@ -163,7 +166,7 @@ def flash_image_with_privileges(image_path, device_path, *, log=None,
                        "menu_only": bool(menu_only),
                        "keep_data": bool(keep.get("keep_data")),
                        "full_check": bool(full_check),
-                       "network": network if not menu_only else None}, f)
+                       "network": network}, f)
 
         run = _spawn_elevated_helper(ipc)
         if run is None:
@@ -819,8 +822,8 @@ def run_helper_main(argv):
                 image, device, log=_log, progress=_progress, cancel=_cancel,
                 verify=verify, on_verify_start=_on_verify_start,
                 on_card=_on_card, **keep)
-            if job.get("network") and not menu_only:
-                _put_network(device, job["network"], _log, _progress, _cancel)
+            if job.get("network"):
+                _put_network(device, job["network"], _log, _progress, _cancel, menu_only)
         _write_json_atomic(result_path, {"ok": True, "written": written})
     except NetworkNotKept as e:
         _write_json_atomic(result_path, {"ok": False, "network_not_kept": str(e)})

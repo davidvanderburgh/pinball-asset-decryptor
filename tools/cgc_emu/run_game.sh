@@ -144,10 +144,12 @@ card_mods() {       # <game folder> <where to>
 }
 preload_of() {      # <folder of libraries>: the LD_PRELOAD with them in front
     local f l=${CGC_PRELOAD:-}
-    for f in "$1"/*.so; do [ -f "$f" ] && l="$f${l:+:$l}"; done
+    for f in "$1"/*.so; do [ -f "$f" ] && [ "${f##*/}" != cgc_house.so ] && l="$f${l:+:$l}"; done
     echo "$l"
 }
 card_mods "$G" "$CGC_RIG/mods"
+# The house rules' library (PAD-2815) works where the game sleeps, and padspeed.so answers a sleep itself: it goes first
+HOUSE=; [ -f "$CGC_RIG/mods/cgc_house.so" ] && HOUSE=$CGC_RIG/mods/cgc_house.so:
 # PAD-2616: the app's drawn room follows a run that has PAD's code
 # (its modes, its score feed, or PAD_ROOM=1: the room's own Start); the feed's library says the moments.
 # Its folder is this rig's own, so the card's lights are not told what an emulator does unless PAD_FEED_DIR asks.
@@ -254,8 +256,9 @@ fi
 [ -n "${PAD_FEED_LOG:-}" ] && ENVS="$ENVS PAD_FEED_LOG=$PAD_FEED_LOG"
 [ -n "${ROOM_ENV:-}" ] && ENVS="$ENVS $ROOM_ENV"
 [ -n "$PLAYLOG_ENV" ] && ENVS="$ENVS $PLAYLOG_ENV"
-# PAD-2513: the remote buttons' library (cgc_buttons.c) keeps its two files in this rig's folder, not in this PC's /dev
-ENVS="$ENVS PAD_BUTTONS_DIR=${PAD_BUTTONS_DIR:-$CGC_RIG/tmp}"
+# The remote buttons' library (PAD-2513, cgc_buttons.c) and the house rules' (PAD-2815, cgc_house.c) keep their files in
+# this rig's folder, which the game sees as its /tmp, not in this PC's /dev
+ENVS="$ENVS PAD_BUTTONS_DIR=${PAD_BUTTONS_DIR:-/tmp} PAD_HOUSE_DIR=${PAD_HOUSE_DIR:-/tmp}"
 [ "${CGC_STRACE:-0}" = 1 ] && ENVS="$ENVS QEMU_STRACE=1"
 # ns.sh: a private /tmp for the game's z4.log, then the game.  Detached
 # whole (setsid -f, stdin closed): a child of runuser dies with the wsl.exe
@@ -268,13 +271,13 @@ if [ $MULTI = 1 ]; then
 menu_run() {
     cd $G || return
     $LAUNCH PAD_BOOT="\$PAD_BOOT" \${PAD_BOOT_FINISH:+PAD_BOOT_FINISH=1} \\
-        $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/padspeed.so:$CGC_RIG/pad_boot.so:$CGC_RIG/cgcshim.so ./$PROG
+        $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${HOUSE}$CGC_RIG/padspeed.so:$CGC_RIG/pad_boot.so:$CGC_RIG/cgcshim.so ./$PROG
 }
 play() {
     p=\$(cat "$CGC_RIG/preload/\${V:-\$FIRST}" 2>/dev/null || cat "$CGC_RIG/preload/\$FIRST")
     touch $CGC_RIG/playing
     cd $G || exit 1
-    exec $LAUNCH $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/padspeed.so:\${p:+\$p:}$CGC_RIG/cgcshim.so ./$PROG
+    exec $LAUNCH $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${HOUSE}$CGC_RIG/padspeed.so:\${p:+\$p:}$CGC_RIG/cgcshim.so ./$PROG
 }
 EOF
     cat > "$CGC_RIG/ns.sh" <<EOF
@@ -294,7 +297,7 @@ mount -t proc proc proc || exit 97
 for fd in 3 4 5 6 7 8 9 10 11 12; do eval "exec \$fd>&-"; done
 pivot_root . old && cd / && umount -l /old && cd $V_RIG/home/$PROG || exit 97
 exec setpriv --reuid $(id -u "$CGC_USER") --regid $(id -g "$CGC_USER") --clear-groups env -i $ENVS CGC_BALLS="$(cat "$CGC_RIG/balls")" \
-    $CGC_QEMU -L $V_BUILD/sysroot -E LD_PRELOAD=$V_RIG/padspeed.so:${CGC_PRELOAD:+${CGC_PRELOAD//$CGC_RIG/$V_RIG}:}$V_RIG/cgcshim.so ./$PROG \
+    $CGC_QEMU -L $V_BUILD/sysroot -E LD_PRELOAD=${HOUSE/$CGC_RIG/$V_RIG}$V_RIG/padspeed.so:${CGC_PRELOAD:+${CGC_PRELOAD//$CGC_RIG/$V_RIG}:}$V_RIG/cgcshim.so ./$PROG \
     < /dev/null > $V_RIG/game.out 2>&1
 EOF
     } > "$CGC_RIG/ns.sh"
@@ -304,7 +307,7 @@ echo \$\$ > $CGC_RIG/ns.pid
 mount --bind $CGC_RIG/tmp /tmp || exit 1
 cd $G || exit 1
 exec $LAUNCH \
-    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=$CGC_RIG/padspeed.so:${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_RIG/cgcshim.so ./$PROG
+    $CGC_QEMU -L $BUILD/sysroot -E LD_PRELOAD=${HOUSE}$CGC_RIG/padspeed.so:${CGC_PRELOAD:+$CGC_PRELOAD:}$CGC_RIG/cgcshim.so ./$PROG
 EOF
 fi
 launch() {

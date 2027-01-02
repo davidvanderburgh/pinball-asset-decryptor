@@ -1,0 +1,9 @@
+godzilla_pro-before_themes|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=themes PADBT_RUNTIME=/mnt/c/tmp/PAD-2843/mode_before.so
+godzilla_pro-after_themes|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=themes
+godzilla_pro-before_picture|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=picture PADBT_RUNTIME=/mnt/c/tmp/PAD-2843/mode_before.so
+godzilla_pro-after_picture|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=picture
+godzilla_pro-before_speaker|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=speaker PADBT_RUNTIME=/mnt/c/tmp/PAD-2843/mode_before.so
+godzilla_pro-after_all|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=themes+picture+speaker
+godzilla_pro-before_bright|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=picture PADBT_RUNTIME=/mnt/c/tmp/PAD-2843/mode_before.so PADBT_BRIGHT=1
+godzilla_pro-after_bright|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=picture PADBT_BRIGHT=1
+godzilla_pro-after_speaker|/mnt/wsl/cards/cardcache/gz_pro117_oi2091.raw|PADBT_SEQ=SEL_SEL_MINUS_SEL_SEL_w6 PADBT_WITH=speaker

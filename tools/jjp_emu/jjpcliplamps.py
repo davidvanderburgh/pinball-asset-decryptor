@@ -34,7 +34,7 @@ class Lamps:
                 "names": [s.get("symbol") or s.get("name") or "" for s in spots],
                 "radius": self.lamp_r, "glow": self.lamp_r * 2.2}
 
-    def tick(self):
+    def tick(self, _speed=1.0):
         if not self.shm.led_write_total():
             return None
         jjpsw.MatrixUI._accumulate_leds(self)

@@ -44872,6 +44872,51 @@ static void sndm_arm(void)
 extern void *dlopen(const char *, int);
 extern void *dlsym(void *, const char *);
 
+/* PAD-2843: what an import slot of the game that still holds its lazy-binding stub would have been bound to: the first
+ * definition in the order the objects were loaded. On a card that is not always the library's own. padmenu.so (its
+ * hold ring, loaded before this object) and spike-pinball-bluetooth's menu.so (its page in the operator menu, loaded
+ * after it) both define eglSwapBuffers and draw in it: a hook that calls libEGL by name leaves them out, and the
+ * plugin's Bluetooth row then opens a page nobody sees. dlsym cannot be asked for it: RTLD_DEFAULT answers with the
+ * game's own PLT address, and RTLD_NEXT leaves out what was loaded before this object. So each object in turn is asked
+ * for a definition that is its own; `lib`'s when none has one.
+ * The plugin also looks at its caller, and draws only for the game. So every hook of eglSwapBuffers here must end in
+ * `return next(dpy, surf)`, which the compiler makes a jump that leaves the game as the caller. */
+struct scope_phdr { pm_addr addr; const char *name; };                   /* dl_phdr_info's first two fields */
+struct scope_info { const char *fname; void *fbase; const char *sname; void *saddr; };                   /* Dl_info */
+extern int dl_iterate_phdr(int (*)(struct scope_phdr *, unsigned long, void *), void *);
+extern int dladdr(const void *, struct scope_info *);
+#define SCOPE_MAX 96
+static const char *scope_name[SCOPE_MAX];
+static int scope_n;
+
+static int scope_note(struct scope_phdr *o, unsigned long size, void *u)
+{
+    (void)size, (void)u;
+    if (o->name && o->name[0] && scope_n < SCOPE_MAX) scope_name[scope_n++] = o->name;     /* the program has no name */
+    return 0;
+}
+
+static void *scope_first(const char *sym, const char *lib, const char **how)
+{
+    struct scope_info me, at;
+    void *h, *f;
+    int i;
+    if (!dladdr((const void *)scope_note, &me)) me.fbase = 0;
+    scope_n = 0;
+    dl_iterate_phdr(scope_note, 0);
+    for (i = 0; i < scope_n; i++) {
+        h = dlopen(scope_name[i], PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+        f = h ? dlsym(h, sym) : 0;                                       /* its own, or one of a library it needs */
+        if (!f || !dladdr((const void *)((unsigned long)f & ~1ul), &at) || at.fbase == me.fbase || !at.fname
+            || __builtin_strcmp(at.fname, scope_name[i])) continue;
+        *how = scope_name[i];
+        return f;
+    }
+    h = dlopen(lib, PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
+    *how = lib;
+    return h ? dlsym(h, sym) : 0;
+}
+
 static const char *const PIC_FILES[] = { "/usr/local/padmode/picture.cfg", "/dump/picture.cfg" };
 enum { PIC_B, PIC_C, PIC_S, PIC_N };
 static const char *const PIC_NAMES[PIC_N] = { "brightness", "contrast", "saturation" };
@@ -45340,6 +45385,11 @@ static void pic_arm(void)
         }
         {
             unsigned v = *(volatile const unsigned *)(unsigned long)pic_got[k];
+            if (k == PIC_SWAP) {                                         /* PAD-2843: whoever draws in it too */
+                const char *how;
+                void *first = scope_first(PIC_SYMS[k], "libEGL.so.1", &how);
+                if (first) real[k] = first;
+            }
             if (v != (unsigned)(unsigned long)real[k] && !maps_has(v & ~1u, 4, MAP_R | MAP_X | MAP_GAME)) {
                 say("picture: off - %s's slot 0x%08x holds 0x%08x, not the game's own import", PIC_SYMS[k],
                     pic_got[k], v);
@@ -45965,6 +46015,7 @@ static int msub_names_put(void)
 struct mset_ts { long s, ns; };
 typedef int (*mset_nap_fn)(const struct mset_ts *, struct mset_ts *);
 static mset_nap_fn mset_nap;
+static void scnv_help_shared(void);
 static void *mset_loop(void *u)
 {
     static const struct mset_ts nap = { 0, (long)MSET_NAP * 1000000L };
@@ -45974,6 +46025,7 @@ static void *mset_loop(void *u)
     for (;;) {
         if (mset_sel) mset_step();
         if (msub_slots) msub_step();                         /* Simon (2026-12-02): the sub-pages */
+        scnv_help_shared();                                  /* PAD-2846: the picked theme's name in its help line */
         mset_nap(&nap, 0);
     }
     return 0;
@@ -47530,6 +47582,10 @@ int pm_cfg_setting(const char *name, int fallback)
  *                                               day, both included, every year; a <to> before the <from> runs over
  *                                               New Year). The first line that fits the day the game starts wins
  *
+ *     helpat <TAB> theme|image <TAB> <help string> <TAB> <room>   PAD-2846: where that row's help line is (0: on
+ *                                               settings.cfg's shared rows), and one line a value to put there:
+ *     help <TAB> theme|image <TAB> <value> <TAB> <line>
+ *
  * THEMES BY DATE (PAD-2550). The day is read once, as the game starts (scnv_calendar): on a theme's dates this start
  * shows that theme - pictures, clips, video look and music - whatever THEMES says, and the row and the state file keep
  * the operator's own pick, so the first start after the dates shows it again. An operator who changes THEMES or IMAGE
@@ -47599,6 +47655,12 @@ static unsigned scnv_pool_at;
 static char vth_src[VTH_SRC_MAX];
 static void (*vth_real_source)(unsigned, int, const char *const *, const int *);
 static unsigned vth_rewritten, vth_passed, vth_long;
+
+/* PAD-2846: the help lines of THEMES and IMAGE SET, one a value ("2 = Dark Kaiju. Restart required to apply theme
+ * change"): written over the row's help string as its value changes, where the names do not all fit in one line
+ * (menu_settings.live_help). `at` 0: the row is one of settings.cfg's shared ones, whose help the "more settings"
+ * thread puts up */
+static struct scnv_help { pm_addr at; unsigned room, put; const char *line[SCNV_SETS + 1]; } scnv_help[2];
 
 static unsigned scnv_strlen(const char *s)
 {
@@ -47736,6 +47798,21 @@ static void scnv_line_read(char *s)
         p = f[2];
         k = (unsigned)number(&p, &ok);
         if (ok && k >= 2 && k <= SCNV_SETS && !scnv_sets) scnv_sets = k;
+        return;
+    }
+    if (n >= 4 && (str_eq(f[0], "help") || str_eq(f[0], "helpat"))) {           /* PAD-2846 */
+        struct scnv_help *h = &scnv_help[str_eq(f[1], "theme") ? 1 : 0];
+        p = f[2];
+        if (str_eq(f[0], "helpat")) {
+            pm_addr at = (pm_addr)number(&p, &ok);
+            if (ok) { p = f[3]; h->room = (unsigned)number(&p, &ok); }
+            if (!ok || !h->room) { h->room = 0; scnv_bad++; return; }
+            h->at = at ? at + (pm_addr)game_base : 0;
+            return;
+        }
+        k = (unsigned)number(&p, &ok);
+        if (!ok || k < 1 || k > SCNV_SETS) { scnv_bad++; return; }
+        h->line[k] = f[3];
         return;
     }
     if (n >= 2 && str_eq(f[0], "force")) {
@@ -48048,6 +48125,59 @@ static int scnv_dated_note(void)
     return 1;
 }
 
+/* PAD-2846: the help line that goes with the value a row (0 IMAGE SET, 1 THEMES) has now, 0 when it is up already or
+ * the row has none */
+static const char *scnv_help_due(unsigned w, pm_addr live, unsigned *v)
+{
+    if (!live) return 0;
+    *v = *(volatile const unsigned *)(unsigned long)live;
+    if (*v < 1 || *v > scnv_sets || *v == scnv_help[w].put) return 0;
+    return scnv_help[w].line[*v];
+}
+
+/* ... on rows of their own: once a frame, over the program's own string */
+static void scnv_help_own(void)
+{
+    unsigned w, v;
+    for (w = 0; w < 2; w++) {
+        struct scnv_help *h = &scnv_help[w];
+        const char *s = h->at && h->room ? scnv_help_due(w, w ? scnv_tlive : scnv_live, &v) : 0;
+        if (!s) continue;
+        if (!h->put) {
+            unsigned long span = ((unsigned long)h->at & 0xffful) + h->room + 1u;
+            if (!maps_has(h->at, h->room + 1, MAP_R)) {
+                say("themes: a help line at 0x%08" PMA " is not in the game's memory - it stays as written", h->at);
+                h->room = 0;
+                continue;
+            }
+            mprotect((void *)((unsigned long)h->at & ~0xffful), (span + 0xffful) & ~0xffful, 7);
+        }
+        mset_text(h->at, h->room, s);
+        h->put = v;
+        say("themes: %s's help line reads \"%s\"", w ? "THEMES" : "IMAGE SET", s);
+    }
+}
+
+/* ... and on shared rows or a sub-page: on the "more settings" thread, which puts those rows' words up */
+static void scnv_help_shared(void)
+{
+    unsigned w, v, k, s;
+    if (!scnv_on) return;
+    for (w = 0; w < 2; w++) {
+        pm_addr live = w ? scnv_tlive : scnv_live;
+        const char *t = scnv_help[w].at ? 0 : scnv_help_due(w, live, &v);
+        if (!t) continue;
+        for (k = 1; k <= mset_n && live != (pm_addr)(unsigned long)&mset_word[k]; k++) {}
+        if (k > mset_n) continue;
+        mset_copy(mset_opt[k].help, sizeof mset_opt[k].help, t);
+        if (mset_cur == k && mset_val) mset_text(mset_help, mset_help_room, t);
+        for (s = 0; s < msub_slots; s++)
+            if (msub_slot[s].k == k) mset_text(msub_slot[s].help, msub_slot[s].help_room, t);
+        scnv_help[w].put = v;
+        say("themes: %s's help line reads \"%s\"", w ? "THEMES" : "IMAGE SET", t);
+    }
+}
+
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
 static void scnv_note(void)
 {
@@ -48072,6 +48202,7 @@ static void scnv_note(void)
         keep = 1;
     }
     if (keep) scnv_state_write(scnv_ran);
+    scnv_help_own();
 }
 
 __attribute__((unused)) static unsigned scnv_swap(void *dpy, void *surf)
@@ -48237,7 +48368,7 @@ static void scnv_arm(void)
 #else
     /* eglSwapBuffers: the game program's import slot, re-pointed to note the setting once a frame. What is called on:
      * a slot already bound (to the library, or to the picture settings' hook, armed before this) is kept; a slot still
-     * holding the program's own lazy-binding stub cannot be called from C, so the function is looked up in libEGL */
+     * holding the program's own lazy-binding stub cannot be called from C: scope_first has what it would be bound to */
     k = SCNV_SWAP;
     if (!scnv_got[k] || !maps_has(scnv_got[k], 4, MAP_R | MAP_GAME)) {
         say("image sets: off - scenes.cfg names no import slot of the game's program for %s", SCNV_SYMS[k]);
@@ -48252,8 +48383,9 @@ static void scnv_arm(void)
     if (!maps_has(v & ~1u, 4, MAP_R | MAP_X | MAP_GAME))
         scnv_real_swap = (unsigned (*)(void *, void *))(unsigned long)v;
     else {
-        void *egl = dlopen("libEGL.so.1", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
-        scnv_real_swap = egl ? (unsigned (*)(void *, void *))dlsym(egl, SCNV_SYMS[k]) : 0;
+        const char *how;
+        scnv_real_swap = (unsigned (*)(void *, void *))scope_first(SCNV_SYMS[k], "libEGL.so.1", &how);
+        if (scnv_real_swap) say("image sets: each frame goes on to %s", how);
     }
     if (!scnv_real_swap) { say("image sets: off - no %s to call on", SCNV_SYMS[k]); return; }
     /* fopen64: this object's own export (above) */
@@ -49936,7 +50068,8 @@ static void see_tick(void)
 #define STARTM_SEEN_MS 10000u              /* PAD-2379: how long a gmode's start may take to show as running */
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
 static struct { int on, pending, waited, called; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
-                char text[96]; } startm;              /* PAD-2289: `text` - a clip's name, a sound's record key */
+                char text[96];                        /* PAD-2289: `text` - a clip's name, a sound's record key */
+                int practice; } startm;               /* PAD-2845: a practice ball's start, not the Emulate tab's */
 
 static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
 {
@@ -50038,6 +50171,8 @@ static int startm_call(const char *route, unsigned n, const char **why)
 
 static void msel_ball_tick(void);        /* PAD-2004, below */
 static void prc_tick(void);              /* PAD-2004 round 2, below */
+static void pfree_begin(void);           /* PAD-2845, below */
+static void pfree_end(int ok);
 static void ftq_tick(void);              /* Simon (2026-12-12), below */
 static void on_startm_tick(pm_reg *regs)
 {
@@ -50065,6 +50200,7 @@ static void on_startm_tick(pm_reg *regs)
         startm.text[i] = 0;
         startm.pending = ok && startm.route[0];
         startm.called = 0;
+        startm.practice = 0;
         if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
         startm.waited = 0;
         startm.at = pm_ms();
@@ -50114,7 +50250,9 @@ static void on_startm_tick(pm_reg *regs)
         return;
     }
     refused = block_refusals;
+    if (startm.practice) pfree_begin();                       /* PAD-2845: its own start award is left out */
     ok = startm_call(startm.route, startm.n, &why);
+    if (startm.practice) pfree_end(ok);
     if (ok && block_refusals != refused) {                    /* PAD-2506: called, and turned away by a mode of ours */
         say("start a mode: %s not started - %s holds the game's modes off", startm_name(startm.route, startm.n, nm, sizeof nm),
             block_who);
@@ -50161,6 +50299,7 @@ static void startm_queue(const char *route, unsigned n, unsigned long after)
     startm.n = n;
     startm.pending = 1;
     startm.called = 0;
+    startm.practice = 0;
     startm.waited = 0;
     startm.at = pm_ms();
     startm.after = after;
@@ -51163,12 +51302,92 @@ static void prc_save_tick(void)
     if (!pm_ball_save(total)) say("practice mode: the game did not take the practice ball save");
 }
 
+/* ---- PAD-2845: a practice mode starts with the score the ball had -------------------------------------------------
+ * DoomWalrus666: "Monster Zero mode, player started with 25 million points before the mode began". A mode's own start
+ * pays for getting there (Monster Zero 25,000,000, most Godzilla modes 100,000 to 500,000), and practice calls that
+ * same start. So while practice calls it, the game's award function (`site caward_add`) adds 0: the award's own totals,
+ * which the mode's end shows, stay in step with the score. What is paid another way - a port with no such site, a start
+ * that adds to the score itself, a process the start launched - is taken off the score again, until the ball leaves
+ * the shooter lane: nothing the player did can score before that. With no lane to read only the start's own call is
+ * covered. The Emulate tab's Start a mode is not practice and keeps the award. */
+static struct { int armed, calling, watch; unsigned player, ends; uint64_t base, out; } pfree;
+
+#if PM_A64
+typedef uint64_t (*pfree_award_fn)(pm_addr, pm_addr, uint64_t, pm_addr);
+static pfree_award_fn pfree_award_orig;
+static uint64_t pfree_award_wrap(pm_addr award, pm_addr zero, uint64_t value, pm_addr src)
+#else
+typedef uint64_t (*pfree_award_fn)(unsigned, unsigned, uint64_t, unsigned);      /* value in r2:r3, src at [sp] */
+static pfree_award_fn pfree_award_orig;
+static uint64_t pfree_award_wrap(unsigned award, unsigned zero, uint64_t value, unsigned src)
+#endif
+{
+    if (pfree.calling || (pfree.watch && msel_lane() > 0)) { pfree.out += value; value = 0; }
+    return pfree_award_orig(award, zero, value, src);
+}
+
+static void pfree_arm(void)
+{
+    if (pfree.armed) return;
+    pfree.armed = 1;
+    if (fn("caward_add")) pfree_award_orig = (pfree_award_fn)hook_wrap(fn("caward_add"), (void *)pfree_award_wrap);
+    say("practice mode: a mode's own start award is %s", pfree_award_orig ? "left out (the game's award function)"
+        : "taken off the score again");
+}
+
+/* the score above the ball's own, taken off. What was taken */
+static uint64_t pfree_take(void)
+{
+    uint64_t now = pm_score(pfree.player);
+    return now > pfree.base ? pm_score_sub(pfree.player, now - pfree.base) : 0;
+}
+
+static void pfree_say(uint64_t took)
+{
+    if (!(took += pfree.out)) return;
+    pfree.out = 0;
+    say("practice mode: %s's own start award (%llu) is left out - player %u's score is %llu", msel_mode[prc.mode].name,
+        (unsigned long long)took, pfree.player, (unsigned long long)pm_score(pfree.player));
+}
+
+static void pfree_begin(void)
+{
+    pfree.player = pm_player();
+    pfree.ends = stock_ball_ends;
+    pfree.base = pm_score(pfree.player);
+    pfree.out = 0;
+    pfree.watch = 0;
+    pfree.calling = 1;
+}
+
+static void pfree_end(int ok)
+{
+    pfree.calling = 0;
+    if (!ok || !pfree.player) return;
+    pfree_say(pfree_take());
+    pfree.watch = msel_lane() > 0;
+}
+
+/* every practice tick */
+static void pfree_tick(void)
+{
+    if (!pfree.watch) return;
+    if (!pm_in_game() || stock_ball_ends != pfree.ends || pm_player() != pfree.player || msel_lane() <= 0) {
+        pfree.watch = 0;
+        return;
+    }
+    pfree_say(pfree_take());
+}
+
 static void prc_start_ball(void)
 {
     psv.given = 0;                            /* round 7: this ball's PRACTICE BALL SAVE is still to come */
     psv.lane_was = 0;
     pidle.press = pm_ms() | 1;                /* PAD-2069: PRACTICE AUTO QUIT counts from each practice ball */
     startm_queue(msel_mode[prc.mode].route, msel_mode[prc.mode].n, MSEL_AFTER_MS);
+    startm.practice = 1;                      /* PAD-2845 */
+    pfree.watch = 0;
+    pfree.out = 0;
     prc.state = PRC_QUEUED;
     prc.at = pm_ms();
     prc.quiet = 0;
@@ -51325,6 +51544,7 @@ static void prc_tick(void)
     if (!pm_player()) { prc_off("the game ended"); return; }
     if (prc.menu) return;                      /* the menu has the game's thread: nothing to start or end */
     prc_save_tick();                           /* round 7: PRACTICE BALL SAVE at the ball's launch */
+    pfree_tick();                              /* PAD-2845: a start award paid a moment later */
     if (prc_reset_seen() && !pm_in_game()) {   /* PAD-2021: no game_over and the player byte kept: the reset's end */
         prc_off("the game was reset with Start + left flipper");
         return;
@@ -52575,6 +52795,7 @@ static void prc_ball_end(void)
 static void prc_arm(void)
 {
     chg_getters_hook();
+    pfree_arm();                             /* PAD-2845 */
     balls_at_arm();                          /* PAD-2141: Spike 3's balls reads say the practice game's rounds */
     if (coop_ball_msg < 0) coop_ball_find();
     msel_live = 1;
@@ -54399,9 +54620,9 @@ static int gfx_arm(void)
     v = (unsigned long)*(volatile const pm_addr *)(unsigned long)gfx_slot;
     if (!v) { say("gfx: off - eglSwapBuffers' slot 0x%08" PMA " is empty", gfx_slot); return 0; }
     if (maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME)) {
-        /* still the program's lazy-binding stub, which cannot be called from C: the library's own */
-        void *egl = dlopen("libEGL.so.1", PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
-        gfx_next = egl ? (unsigned (*)(void *, void *))dlsym(egl, "eglSwapBuffers") : 0;
+        /* still the program's lazy-binding stub, which cannot be called from C */
+        const char *how;
+        gfx_next = (unsigned (*)(void *, void *))scope_first("eglSwapBuffers", "libEGL.so.1", &how);
     } else
         gfx_next = (unsigned (*)(void *, void *))v;           /* libEGL's, or the picture settings' / image sets' hook */
     if (!gfx_next) { say("gfx: off - no eglSwapBuffers to call on"); return 0; }
@@ -58493,25 +58714,12 @@ static void *hl_slot(const char *sym, const char *lib, void *wrap)
     v = *(volatile const pm_addr *)(unsigned long)s;
     if (!v) return 0;
     if (maps_has(v & ~1ul, 4, MAP_R | MAP_X | MAP_GAME)) {
-        /* PAD-1889: the lazy stub would have bound the FIRST definition in the global scope, not lib's own: asking
-         * lib alone skipped anything preloaded ahead of it, so on the emulator the game's sound went past the fake
-         * card into a real libasound with no card, and the rig heard nothing from a PAD-built card. The game's own
-         * dynsym answers the global lookup with its PLT address (an undefined symbol with a value), so that answer
-         * is refused and the next definition after this runtime is taken: the preload's on the emulator, lib's on
-         * the machine. lib's own only when neither has one. */
-        const char *how = "global";
-        next = dlsym((void *)0 /* RTLD_DEFAULT */, sym);
+        /* PAD-1889: the lazy stub would have bound the FIRST definition in load order, not lib's own: asking lib alone
+         * skipped anything preloaded ahead of it, so on the emulator the game's sound went past the fake card into a
+         * real libasound with no card, and the rig heard nothing from a PAD-built card. */
+        const char *how;
+        next = scope_first(sym, lib, &how);
         if (next && maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) next = 0;
-        if (!next) {
-            how = "next";
-            next = dlsym((void *)-1L /* RTLD_NEXT */, sym);
-            if (next && maps_has((unsigned long)next & ~1ul, 4, MAP_GAME)) next = 0;
-        }
-        if (!next) {
-            void *h = dlopen(lib, PIC_RTLD_NOW | PIC_RTLD_NOLOAD);
-            how = lib;
-            next = h ? dlsym(h, sym) : 0;
-        }
         say("health: %s's slot was the lazy stub; calls on to 0x%08lx (%s)", sym, (unsigned long)next, how);
     } else {
         next = (void *)v;

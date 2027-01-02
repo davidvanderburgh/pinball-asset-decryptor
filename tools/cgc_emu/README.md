@@ -231,10 +231,26 @@ one function that turns the wheel of the game: `Exec6809` on Medieval Madness, A
   Back, Minus, Plus, Enter and bit 8 is the coin door (1 is open). A press longer than 3 s is ignored.
 - `/dev/pad-buttons.state`: the buttons as the game sees them, written twice a second.
 - Both live in `/dev` because that is memory on these systems, and nothing is written if it isn't.
-  `PAD_BUTTONS_DIR` moves them (the rig uses the game folder's `tmp`).
+  `PAD_BUTTONS_DIR` moves them (`run_game.sh` sets it).
 
 Pulp Fiction (no symbols in its program) and Cactus Canyon 1.1.7 are left alone. Build it with
 `python tools/cgc_emu/build_buttons.py <sysroot>` and commit the `.so` and the `.sha256` together.
+
+## House rules (PAD-2815)
+
+`cgc_house.c` lets the app read and change seven operator settings (balls per game, extra balls, ball save, tilt
+warnings, volume, free play, competition) of all five games, Pulp Fiction included, while the game runs. It is a second
+library loaded with the game. It works on the game's own main thread, between two turns of its loop, and has the game
+store each setting the way its service menu does.
+
+- `/dev/pad-house`, written by the app: `<number> <name>=<value> ... end`.
+- `/dev/pad-house.state`, written by the library: `pad-house 1 <uptime, 1/100 s> <idle> <number> <result>`, then
+  `<name> <value> <smallest> <largest>` a line. Results: 0 none yet, 1 done, 2 a game is being played, 3 not
+  understood or out of limits, 4 not held. On 2 and 3 nothing was changed.
+- It knows a game by bytes of its program. On a version it doesn't know it does nothing, and writes no state.
+- `PAD_HOUSE_DIR` moves the two files for the rig.
+
+Build it with `python tools/cgc_emu/build_house.py <sysroot>` and commit the `.so` and the `.sha256` together.
 
 ## On a Mac (PAD-2501)
 

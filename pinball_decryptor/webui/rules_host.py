@@ -37,6 +37,7 @@ class RulesHost:
         self.shell, self.window, self.loop = shell, shell.window, shell.ctx.loop
         self.rules, self._clock = rules, clock
         self._rows = {}                                 # key -> (name, address) of the machines that can have rules
+        self._makers = {}                               # key -> whose machine it is
         self._now = {}                                  # key -> what core's current() said last
         self._next, self._reading = {}, set()           # key -> when to read it again
         self._missed = set()                            # did not answer the last time; still shown
@@ -53,6 +54,7 @@ class RulesHost:
         got = (self.shell._mach_settings() or {}).get("house_rules")
         got = got if isinstance(got, dict) else {}
         return {"sets": self.rules.clean(got.get("sets")), "pin": got.get("pin") is True,
+                "code": self.rules.clean_code(got.get("code")),     # never in the state, on a phone or in the log
                 "last": got["last"] if isinstance(got.get("last"), dict) else {}}
 
     def _keep(self, **changed):
@@ -69,6 +71,8 @@ class RulesHost:
         # what remote access found by itself is a Stern machine, as everywhere on that page
         mine.update({"net:" + n["address"]: (n.get("name") or n.get("title") or "", n["address"]) for n in network
                      if n.get("known")})
+        self._makers = dict({r["id"]: r.get("mfr") for r in rows if r["id"] in mine},
+                            **{k: "stern" for k in mine if k.startswith("net:")})
         for key in [k for k in self._now if mine.get(k, ("", ""))[1] != self._rows.get(k, ("", ""))[1]]:
             del self._now[key]
             self._next.pop(key, None)
@@ -90,7 +94,8 @@ class RulesHost:
         for key in self._rows:
             now = self._now.get(key)
             views[key] = {"on": self.rules.which_on(now, sets, kept["last"].get(key, "")) if now else "",
-                          "known": bool(now), "going": self._going.get(key, ""), "asking": key in self._pressed}
+                          "known": bool(now), "going": self._going.get(key, ""), "asking": key in self._pressed,
+                          "live": self.rules.live(self._makers.get(key))}
         named = [{"id": s["id"], "name": s["name"]} for s in sets]
         self.shell.set(rules={"sets": named, "machines": views})
         self._phones = {"sets": named, "pin": kept["pin"], "machines": [
@@ -176,17 +181,24 @@ class RulesHost:
         if now:
             self.loop.post(lambda: key in self._rows and key not in self._going and self._learn(key, now))
         return {"key": key, "name": self._name(key), "sets": kept["sets"] or self.rules.starters((now or {}).get("values")),
-                "saved": bool(kept["sets"]), "pin": kept["pin"], "now": now, "why": why, "most": self.rules.MOST_SETS,
+                "saved": bool(kept["sets"]), "pin": kept["pin"], "code": bool(kept["code"]),
+                "live": self.rules.live(self._makers.get(key)), "card_pin": self.rules.own_pin(self._makers.get(key)), "now": now, "why": why, "most": self.rules.MOST_SETS,
                 "longest": self.rules.LONGEST_NAME,
                 "settings": [{"id": k, "label": label, "low": low, "high": high, "words": {str(n): w for n, w in words.items()}}
                              for k, (label, low, high, words) in self.rules.SETTINGS.items()]}
 
-    def save(self, sets, pin):
-        """'' when they are kept, else what has to be changed first."""
+    def save(self, sets, pin, code="", key=""):
+        """'' when they are kept, else what has to be changed first.  *code* '' leaves the app's own PIN as it is; *key* is
+        the machine the window is open for."""
         why = self.rules.wrong(sets)
         if why:
             return why
-        self._keep(sets=self.rules.clean(sets), pin=pin is True)
+        code = str(code or "").strip()
+        new = self.rules.clean_code(code)
+        none = not new and not self._kept()["code"] and key in self._makers and not self.rules.own_pin(self._makers[key])
+        if pin is True and ((code and not new) or none):
+            return house_rules.NEED_CODE
+        self._keep(sets=self.rules.clean(sets), pin=pin is True, **({"code": new} if new else {}))
         self._publish()
         return ""
 
@@ -215,7 +227,7 @@ class RulesHost:
         with self._lock:
             if self._clock() < self._wait_until:
                 return TOO_MANY
-            why = self.rules.check_pin(machine, typed, name)
+            why = self.rules.check_pin(machine, typed, name, self._kept()["code"])
             if why == house_rules.WRONG_PIN:
                 self._wrong += 1
                 if self._wrong >= TRIES:
@@ -280,6 +292,7 @@ class RulesHost:
                 return house_rules.UNSURE % name, True, ""
             now = res["now"]
             text = ("%s already plays by %s." if res["status"] == "same" else
+                    "%s plays by %s now." if res.get("live") else
                     "%s plays by %s now. Its game is starting again.") % (name, one["name"])
             if res["lacks"]:
                 text += " This game has no setting for: %s." % ", ".join(res["lacks"])

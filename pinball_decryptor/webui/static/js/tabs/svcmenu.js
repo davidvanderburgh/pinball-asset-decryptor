@@ -88,10 +88,18 @@ function shownRows(page, picks) {
     if (r.key === "more_select" && r.pick_helps && r.pick_helps[pick - 1]) return { ...r, help: r.pick_helps[pick - 1] };
     if (r.shared_value && more && more.options && more.options[pick - 1]) {
       const o = more.options[pick - 1];
-      return { ...o, key: "more_value", shared_value: true };
+      return valueHelp({ ...o, key: "more_value", shared_value: true }, picks);
     }
-    return r;
+    return valueHelp(r, picks);
   });
+}
+
+// PAD-2846: a row whose help line names the value it is on (the runtime rewrites it as the value changes)
+function valueHelp(r, picks) {
+  if (!r.value_helps) return r;
+  const v = picks[r.shared_value ? r.setting : r.key];
+  const line = r.value_helps[r.values.findIndex((x) => (v === undefined ? x.text === r.value : x.v === v))];
+  return line ? { ...r, help_shown: line } : r;
 }
 
 function valueText(r, picks) {
@@ -190,7 +198,7 @@ function HelpBox({ r, now, ed, extra }) {
         shown=${r.caption} owned=${e.name && e.name.owned} max=${e.name ? e.name.max : 24} rows=${1}
         onSave=${e.name ? e.name.save : null} reset="Use PAD's name again" />
       <${InPlace} cls="sm-help-text" what=${r.link != null ? "help line the menu shows for this folder" : "help line"}
-        text=${r.help} owned=${e.help && e.help.owned} max=${e.help ? e.help.max : 63}
+        text=${r.help} shown=${r.help_shown} owned=${e.help && e.help.owned} max=${e.help ? e.help.max : 63}
         onSave=${e.help ? e.help.save : null} lock=${e.help ? null : e.lock || null}
         reset=${r.link != null ? "Use PAD's line again: it names what is in the folder" : "Use PAD's line again"} />
       ${now !== "" && !r.link ? html`<div class="sm-help-vals">Current Value = ${now}<br />Default Value = ${r.default}</div>` : null}`

@@ -7,13 +7,14 @@
  * D&D's saved characters), PAD's own achievement list and the achievements each player earned.
  * docs/plans/pad2091_offline_insider.md has the protocol.
  *
- *   padagent [-c CFGDIR] [-s STOREDIR] [-l LOG] [-u SOCKETNAME] [-1] [-v]
+ *   padagent [-c CFGDIR] [-s STOREDIR] [-l LOG] [-u SOCKETNAME] [-d CACHEDIR] [-1] [-v]
  *
  * CFGDIR (default: the program's own folder) holds padinsider.cfg ("user <uuid> <initials> <name>" lines, the Home
- * Team) and achievements/<title>.json (the descriptor list). STOREDIR (default /dump/pad_insider) is the machine's.
- * -u names another abstract socket than the game's (tests); -1 serves one connection and exits (tests); -v logs
+ * Team; "model" and "title", the game's own codes), icons/ and achievements/<title>.json (the descriptor list). STOREDIR (default /dump/pad_insider) is the machine's.
+ * -u names another abstract socket than the game's (tests); -d another cache folder (tests); -1 serves one connection and exits (tests); -v logs
  * every frame in and out. */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -47,6 +48,7 @@ static const char *sockname = "/usr/local/spike/agent.uds";
 static char title[64] = "unknown", model[64] = "", machine_uuid[40] = "";
 static long long session_no;
 static char game_code[16];             /* the game's own title code ("POK"), learned from its reports */
+static char card_code[16];             /* the same from the card's padinsider.cfg, known before any report (PAD-2839) */
 
 /* ---------- log ---------- */
 static void lg(const char *fmt, ...)
@@ -282,6 +284,10 @@ static void load_users(void)
         line[strcspn(line, "\r\n")] = 0;
         if (sscanf(line, "model %15s", code) == 1) {
             snprintf(status_model, sizeof status_model, "%s", code);
+            continue;
+        }
+        if (sscanf(line, "title %15s", code) == 1) {
+            if (safe_name(code)) snprintf(card_code, sizeof card_code, "%s", code);
             continue;
         }
         if (sscanf(line, "user %39s %7s %n", u.uuid, u.initials, &off) >= 2 && off > 0) {
@@ -538,10 +544,13 @@ static void kv_json(buf *b, const kv *a, int n)
     b_str(b, "}");
 }
 /* the game's own title code: its replies to player_properties are dropped unless game_title matches it. The
- * agent title (UNUSED on most cards) is not it; every session report carries it as game_title_code. */
+ * agent title (UNUSED on most cards) is not it. The card's "title" line names it, read from the game's program by the
+ * app: the game asks for its players' progress at start-up, before its first session report (which carries the code as
+ * game_title_code), and keeps nothing of a whole game's catches until an answer is accepted. */
 static const char *reply_title(void)
 {
     char path[512];
+    if (!game_code[0] && card_code[0]) return card_code;
     if (!game_code[0]) {
         size_t n = 0;
         snprintf(path, sizeof path, "%s/%s/game_code", storedir, title);
@@ -576,7 +585,8 @@ static void learn_game_code(const char *js, size_t jn)
 /* properties.txt (written by the app from the program's table): "<name> <flags>" per line. Events name a
  * property without Pokemon's "_pk_" (PROP_POK_BERRIES_COLLECTED for pok_pk_berries_collected); the game reads
  * back only the table's name. Flag 0x80 marks a counter whose events are steps, each added to the player's total
- * (the totals Pokemon posts after a game are the same sums). */
+ * (the totals Pokemon posts after a game are the same sums). Flag 0x100 keeps the highest value and 0x800 is a set of
+ * bits that only grows (PAD-2839). */
 #define MAXT 600
 static struct { char k[72]; unsigned flags; } tbl[MAXT];
 static int ntbl = -1;
@@ -636,7 +646,14 @@ static void progress_from_events(const char *js, const char *e)
                 if (k < ng && got[k].v[0] == '+')
                     snprintf(got[k].v, sizeof got[k].v, "+%lld", strtoll(got[k].v + 1, NULL, 10) + strtoll(val + 1, NULL, 10));
                 else ng = kv_set(got, ng, key, val);
-            } else ng = kv_set(got, ng, key, val);
+            } else {
+                int k = 0;
+                while (k < ng && strcmp(got[k].k, key) != 0) k++;
+                long long was = k < ng ? strtoll(got[k].v, NULL, 10) : 0, now = strtoll(val, NULL, 10);
+                if (k < ng && (fl & 0x800) && was >= 0 && now >= 0) snprintf(val, sizeof val, "%lld", was | now);
+                else if (k < ng && (fl & 0x100) && was > now) snprintf(val, sizeof val, "%lld", was);
+                ng = kv_set(got, ng, key, val);
+            }
         }
         s = j_ws(end, ve);
         if (s < ve && *s == ',') s++;
@@ -660,6 +677,15 @@ static void progress_from_events(const char *js, const char *e)
             for (int k = 0; k < nl; k++) if (strcmp(list[k].k, got[i].k) == 0) saved = list[k].v;
             long long t = (saved ? strtoll(saved, NULL, 10) : 0) + strtoll(got[i].v + 1, NULL, 10);
             snprintf(got[i].v, sizeof got[i].v, "%lld", t);
+        } else {
+            unsigned fl = table_name(got[i].k, sizeof got[i].k);
+            for (int k = 0; (fl & 0x900) && k < nl; k++) {
+                if (strcmp(list[k].k, got[i].k) != 0) continue;
+                long long was = strtoll(list[k].v, NULL, 10), now = strtoll(got[i].v, NULL, 10);
+                if ((fl & 0x800) && was >= 0 && now >= 0) now |= was;
+                else if (was > now) now = was;
+                snprintf(got[i].v, sizeof got[i].v, "%lld", now);
+            }
         }
         nl = kv_set(list, nl, got[i].k, got[i].v);
         nv = kv_set(ver, nv, got[i].k, got[i].v);
@@ -842,6 +868,50 @@ static void on_request(unsigned kind, uint64_t req, const char *ep, size_t elen,
     free(out.p);
 }
 
+/* ---------- pictures ----------
+ * PAD-2839: an achievement's icon is one of PAD's own, in CFGDIR/icons. The game names it by the web address the
+ * achievement list gave it and says where it wants the file. Only PAD's icons, and only into the game's own cache
+ * folder. Returns the file's size, or 0. */
+#define ICON_URL "http://127.0.0.1:9/pad-icons/"
+static const char *cachedir = "/connectivity/cache/";      /* -d: another (tests) */
+/* copy CFGDIR/icons/<name> to `to`, unless it is there already (many achievements share a picture) */
+static size_t copy_icon(const char *name, const char *to)
+{
+    char from[700];
+    size_t n = 0, have = 0;
+    snprintf(from, sizeof from, "%s/icons/%s", cfgdir, name);
+    char *d = get_file(from, &n), *old = d && n ? get_file(to, &have) : NULL;
+    if (!d || (n && !(old && have == n && memcmp(old, d, n) == 0) && !put_file(to, d, n))) n = 0;
+    free(old);
+    free(d);
+    return n;
+}
+static size_t give_icon(const char *url, size_t ul, const char *lp, size_t pl)
+{
+    char name[130], to[512];
+    size_t pre = sizeof ICON_URL - 1;
+    if (ul <= pre || ul - pre >= sizeof name || memcmp(url, ICON_URL, pre) != 0) return 0;
+    memcpy(name, url + pre, ul - pre);
+    name[ul - pre] = 0;
+    if (!safe_name(name) || pl >= sizeof to || memchr(lp, 0, pl)) return 0;
+    memcpy(to, lp, pl);
+    to[pl] = 0;
+    if (strncmp(to, cachedir, strlen(cachedir)) != 0 || strstr(to, "..") || !safe_name(strrchr(to, '/') + 1)) return 0;
+    size_t n = copy_icon(name, to);
+    /* the game never asks for the first achievement's picture, and a game with one counter (Rush, Sword of Rage)
+     * uses it nowhere else: the card's others go beside the one asked for */
+    char path[700];
+    snprintf(path, sizeof path, "%s/icons", cfgdir);
+    DIR *dir = n ? opendir(path) : NULL;
+    for (struct dirent *f; dir && (f = readdir(dir));) {
+        if (!safe_name(f->d_name) || strcmp(f->d_name, name) == 0) continue;
+        snprintf(path, sizeof path, "%.*s/%s", (int)(strrchr(to, '/') - to), to, f->d_name);
+        copy_icon(f->d_name, path);
+    }
+    if (dir) closedir(dir);
+    return n;
+}
+
 /* ---------- the messages from the game ---------- */
 static void accept_cfg(unsigned which)
 {
@@ -921,7 +991,8 @@ static void on_message(unsigned type, const unsigned char *body, size_t n)
     case T_FILE_REQUEST: {
         /* The game asks the agent to fetch a file, a Home Team player's avatar on Pokemon, and waits for the
          * answer: a player stays a loading spinner on its Home Team screen until one comes. Offline there is
-         * nothing to fetch, so the answer is at once "failed", and the game shows its own default avatar.
+         * nothing to fetch, so the answer is at once "failed", and the game shows its own default avatar. An
+         * achievement's icon is the exception: PAD's own, copied from the card.
          * Request: u64 id, u64, u32 x3, url, local path. Status: u64 id, bytes, u64 x2, u32 x5 (the 4th is the
          * transfer's state: 5 done, 0-2 or 6-7 failed), url, local path. */
         uint64_t id = r_u64(&r);
@@ -930,13 +1001,15 @@ static void on_message(unsigned type, const unsigned char *body, size_t n)
         const char *url = r_str(&r, &ul);
         const char *lp = r_str(&r, &pl);
         if (r.bad) { url = lp = ""; ul = pl = 0; }
+        size_t got = give_icon(url, ul, lp, pl);
         buf b = { 0 };
-        b_u64(&b, id); b_u64(&b, 0); b_u64(&b, 0); b_u64(&b, 0);
-        b_u32(&b, 0); b_u32(&b, 404); b_u32(&b, 0); b_u32(&b, 2); b_u32(&b, 0);
+        b_u64(&b, id); b_u64(&b, got); b_u64(&b, got); b_u64(&b, 0);
+        b_u32(&b, 0); b_u32(&b, got ? 200 : 404); b_u32(&b, 0); b_u32(&b, got ? 5 : 2); b_u32(&b, 0);
         b_wstr(&b, url, ul);
         b_wstr(&b, lp, pl);
         queue(T_FILE_STATUS, b);
-        lg("file %llu %.*s: nothing to fetch offline, answered failed", (unsigned long long)id, (int)pl, lp);
+        if (got) lg("file %llu %.*s: icon put there (%zu bytes)", (unsigned long long)id, (int)pl, lp, got);
+        else lg("file %llu %.*s: nothing to fetch offline, answered failed", (unsigned long long)id, (int)pl, lp);
         break;
     }
     case T_POST: {
@@ -1066,6 +1139,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) storedir = argv[++i];
         else if (!strcmp(argv[i], "-l") && i + 1 < argc) logpath = argv[++i];
         else if (!strcmp(argv[i], "-u") && i + 1 < argc) sockname = argv[++i];
+        else if (!strcmp(argv[i], "-d") && i + 1 < argc) cachedir = argv[++i];
         else if (!strcmp(argv[i], "-1")) one_shot = 1;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
     }

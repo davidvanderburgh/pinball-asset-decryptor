@@ -3,6 +3,7 @@
 import base64
 import contextlib
 import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -411,9 +412,39 @@ def say_who_gets_in(original, config, log, key_source=None):
     return said
 
 
+def is_multiboot(image):
+    """PAD-2852: whether the card image *image* is a multi-boot card: PAD's record of it, beside its menu, names more
+    than one game.  A test card's names one or none.  False when that can't be read."""
+    def names_more_than_one(reader, path):
+        raw = _read(reader, path, 4 << 20)
+        images = json.loads(raw.decode('utf-8')).get('images') if raw else None
+        return isinstance(images, list) and len(images) > 1
+    try:
+        with open(image, 'rb') as f:
+            part, encrypted = system_partition(f, os.fstat(f.fileno()).st_size)
+            if not encrypted:
+                return names_more_than_one(Ext4Reader(f, part[2], part[3]), '/usr/local/codeselect/build.json')
+        from . import ssh_spike3
+        with ssh_spike3.open_volume(image, 'games') as vol:     # parity: dispatch, a Spike 3 menu is in its games tree
+            return names_more_than_one(Ext4Reader(vol, 0, vol.size), '/pad/build.json')
+    except Exception:                                   # noqa: BLE001 - not a card this can read: treated as any image
+        return False
+
+
 def guard_flash(project, image):
-    """Flash-only may consume a completed image, never omit pending intent."""
+    """Flash-only may consume a completed image, never omit pending intent.
+
+    PAD-2852: a multi-boot card is made from finished images by the Multi-boot tab and is never the open project's
+    build, so no build could ever make it match: only what is wrong with the image itself refuses one."""
     ensure_not_incomplete(image)
+    try:
+        _guard_project(project, image)
+    except ExtrasError:
+        if not is_multiboot(image):
+            raise
+
+
+def _guard_project(project, image):
     from . import wifi_card
     wifi_card.guard_flash(project, image)       # PAD-1467: the Wi-Fi start-up choice is pending intent too
     from . import remote_buttons

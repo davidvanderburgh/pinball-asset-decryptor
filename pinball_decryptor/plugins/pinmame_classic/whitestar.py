@@ -1,6 +1,6 @@
-"""Stern Whitestar (1999-2005) ROM zips for the emulator (PAD-2809).
+"""Sega and Stern Whitestar (1995-2005) ROM zips for the emulator (PAD-2809, PAD-2812).
 
-A Whitestar game is a zip of its chips, and PinMAME finds it by the zip's name and the
+A game of this board, or of Data East's before it (:mod:`.data_east`), is a zip of its chips, and PinMAME finds it by the zip's name and the
 chips by theirs.  A zip can be called anything, and one built by Write has some chips
 changed, so :func:`identify` goes by what is in it: the chips PinMAME knows (by CRC32,
 free from the zip's directory), then the chips' names, then the zip's own name.
@@ -17,7 +17,7 @@ from .whitestar_games import ROMS, ROMSETS
 
 
 @dataclass(frozen=True)
-class WhitestarMatch:
+class RomMatch:
     """What :func:`identify` found in a zip."""
     romset: str             # the PinMAME romset to run ("lotr")
     title: str              # its name and version
@@ -34,11 +34,27 @@ def _base(name):
     return name.replace("\\", "/").rsplit("/", 1)[-1].lower()
 
 
-def _place(romset, by_crc, by_name):
+@dataclass(frozen=True)
+class Table:
+    """The games of one board: *roms* and *romsets* as the generated modules have them.
+    *own(romset)* is the files that say which version a zip is: the program's and the
+    display's.  The sound chips and the sound processor's program are shared by many."""
+    roms: tuple
+    romsets: dict
+    own: object
+
+    def name(self, i):
+        return self.roms[i][0]
+
+
+TABLE = Table(ROMS, ROMSETS, lambda romset: ROMSETS[romset][3][:2])
+
+
+def _place(table, romset, by_crc, by_name):
     """``(members by CRC, members by name only, missing)`` of a romset's files."""
     sure, named, missing = {}, {}, []
-    for i in ROMSETS[romset][3]:
-        name, crc = ROMS[i]
+    for i in table.romsets[romset][3]:
+        name, crc = table.roms[i]
         if crc in by_crc:
             sure[name] = by_crc[crc]
         elif name.lower() in by_name:
@@ -48,8 +64,8 @@ def _place(romset, by_crc, by_name):
     return sure, named, missing
 
 
-def identify(path) -> Optional[WhitestarMatch]:
-    """The Whitestar game in the zip *path*, or None."""
+def identify(path, table=TABLE) -> Optional[RomMatch]:
+    """The game of *table* in the zip *path*, or None."""
     if not path.lower().endswith(".zip") or not os.path.isfile(path):
         return None
     try:
@@ -61,19 +77,17 @@ def identify(path) -> Optional[WhitestarMatch]:
     by_name = {_base(i.filename): i.filename for i in members}
     stem = _base(path)[:-4]
     best, found = None, None
-    for romset, (_title, _year, parent, files) in ROMSETS.items():
-        sure, named, missing = _place(romset, by_crc, by_name)
-        # the program or the display chip says which version it is; the sound chips and the
-        # sound processor's program are shared by many
-        if not any(ROMS[i][0] in sure or ROMS[i][0] in named for i in files[:2]):
+    for romset, row in table.romsets.items():
+        sure, named, missing = _place(table, romset, by_crc, by_name)
+        if not any(table.name(i) in sure or table.name(i) in named for i in table.own(romset)):
             continue
-        rank = len(sure) + len(named), len(sure), romset == stem, not parent
+        rank = len(sure) + len(named), len(sure), romset == stem, not row[2]
         if best is None or rank > best:
             best, found = rank, (romset, sure, named, missing)
     if found is None:
         return None
     romset, sure, named, missing = found
-    return WhitestarMatch(romset, ROMSETS[romset][0], not named and not missing,
+    return RomMatch(romset, table.romsets[romset][0], not named and not missing,
                           tuple(dict(sure, **named).items()), tuple(missing))
 
 
@@ -89,8 +103,9 @@ def stage(path, match, work_dir):
     return out
 
 
-def chip(path, match, which):
-    """The bytes of the game's program (0) or its display chip (1)."""
-    name = ROMS[ROMSETS[match.romset][3][which]][0]
+def chip(path, match, which, table=TABLE):
+    """The bytes of one of the game's files, by its place in the table: here the program is 0
+    and the display chip 1."""
+    name = table.name(table.romsets[match.romset][3][which])
     with zipfile.ZipFile(path) as zf:
         return zf.read(dict(match.files)[name])

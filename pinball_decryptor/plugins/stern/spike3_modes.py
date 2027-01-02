@@ -961,7 +961,7 @@ def _quiet_cfg(work, setting, project, program, only):
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
-         online_setting=0, scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
+         online_setting=0, scene_sets=None, image_setting=0, theme_setting=0, scene_helps=(), battle_rows=None, cap_setting=0,
          look_settings=None, quiet_setting=0, start_rows=None, play_setting=0, race_setting=0,
          progress=None, cancel=None):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
@@ -1271,6 +1271,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 if scn is not None and (image_setting or theme_setting):    # PAD-2144, PAD-2377: the same grow's
                     image_setting = live.get(MS.IMAGE_SET, 0)
                     theme_setting = live.get(MS.THEMES, 0)
+                    scene_helps = _placed                   # PAD-2846: that grow's help lines too
                     if not image_setting and not theme_setting:
                         log("Themes: left out of this build: the game's operator menu has no room for THEMES or IMAGE "
                             "SET beside MUSIC MODE.", "warning")
@@ -1312,7 +1313,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             project, scn, game_raw,
             lambda rel: (lambda n: bytes(reader.read_file_bytes(n)) if n is not None else None)(MW.lookup(reader, rel)),
             os.path.join(scratch, "scenes"), live=image_setting, theme=theme_setting,
-            only=not (modes or code), log=log, arch="a64")
+            only=not (modes or code), log=log, arch="a64", helps=scene_helps)
     if (not modes and not code and not feed and not speaker and not lights and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice

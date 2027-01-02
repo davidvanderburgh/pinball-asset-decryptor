@@ -15,6 +15,7 @@
 # 5 stopped (<out>/ctl said "stop").
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
+ASKED=("$@")
 REC=${1:?usage: jjpreplayrun.sh <recording folder> [<out folder>] [--clip FROM:TO]}
 shift
 OUT=$REC/replay CLIP=""
@@ -68,6 +69,7 @@ if [ -n "$CLIP" ]; then
     bash "$S2/cliprelay.sh" $$ "$OUT/ctl" "$CTL" "$STATE" "$OUT/state.json" &
     RELAY=$!
     JJP_PF_PNG=${JJP_PF_PNG:-$JJP_BASE/pf_image.png} python3 -u "$S2/clipcap.py" --out "$SPOOL" --state "$STATE" --ctl "$CTL" --jump \
+        --speed "${PAD_CLIP_SPEED:-4}" --block "$JAIL/tmp/padspeed" \
         --from "${CLIP%%:*}" --to "${CLIP##*:}" --x11 "$JJP_NESTED" --x11-size "$JJP_MAIN_MODE" \
         --pcm "$SPOOL/sound.*.wav" --pcm-fmt "$SPOOL/sound.fmt" --lamps "$HERE/jjpcliplamps" > "$OUT/clip.log" 2>&1 &
     CLIPPER=$!
@@ -78,7 +80,8 @@ rc=$?
 if [ -n "$CLIPPER" ]; then
     # clipcap ends the replay itself (rc 5) when it has the stretch; any other end leaves it nothing to wait for
     [ "$rc" = 0 ] || { sleep 2; kill "$CLIPPER" 2>/dev/null; }
-    if wait "$CLIPPER"; then rc=0; elif [ "$rc" = 0 ]; then rc=1; fi
+    wait "$CLIPPER"; CRC=$?
+    if [ "$CRC" = 0 ]; then rc=0; elif [ "$rc" = 0 ]; then rc=1; fi
     kill "$RELAY" 2>/dev/null
     cat "$OUT/clip.log"
 fi
@@ -89,5 +92,11 @@ put_back
 if [ -n "$CLIP" ]; then
     cp "$SPOOL"/clip* "$OUT/" 2>/dev/null || { echo "jjpreplayrun: the video's files could not be copied to $OUT" >&2; [ "$rc" = 0 ] && rc=1; }
     rm -rf "$SPOOL"
+fi
+# PAD-2709: a PC that fell behind inside the stretch (clipcap.py BEHIND) gets the video the slow way, from the start
+if [ "${CRC:-0}" = 7 ] && [ "${PAD_CLIP_SPEED:-4}" != 1 ]; then
+    echo "jjpreplayrun: this PC did not keep up; making the video again at normal speed"
+    rm -f "$OUT"/clip*
+    PAD_CLIP_SPEED=1 exec bash "$HERE/jjpreplayrun.sh" "${ASKED[@]}"
 fi
 exit $rc

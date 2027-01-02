@@ -1,6 +1,6 @@
 """PAD-2727 proof shots: Record a clip counts you in, stops at the slot's length and lands the clip on its row.
 
-    python scripts/shot_pad2727.py <repo to run> <out dir> [--prefix before] [--reduced]
+    python scripts/shot_pad2727.py <repo to run> <out dir> [--prefix before] [--reduced] [--maker jjp]
 
 Serves <repo> on scratch settings with a scratch project of three 5 second clips.  The webcam, the screen and the
 microphone are drawn ones, so no real camera, desktop or sound is in a picture.  Without --prefix before it also makes
@@ -76,6 +76,7 @@ def reel(frames, gif, width=840, fps=16):
 def main():
     repo, out = (os.path.abspath(a) for a in sys.argv[1:3])
     prefix = sys.argv[sys.argv.index("--prefix") + 1] if "--prefix" in sys.argv else "after"
+    maker = sys.argv[sys.argv.index("--maker") + 1] if "--maker" in sys.argv else "stern"
     after, reduced = prefix != "before", "--reduced" in sys.argv
     os.makedirs(out, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="PAD-2727-")
@@ -98,8 +99,8 @@ def main():
         f.write(body[:at] + (STAND_INS % drawn).lstrip() + body[at:])
     settings = os.path.join(scratch, "settings.json")
     with open(settings, "w", encoding="utf-8") as f:
-        json.dump({"disclaimer_accepted": True, "last_manufacturer": "stern",
-                   "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}, f)
+        json.dump({"disclaimer_accepted": True, "last_manufacturer": maker,
+                   "manufacturers": {maker: {"extract_output": project, "write_assets": project}}}, f)
     proc, url = webui_shot.start_server(
         settings, scratch, app_cmd=[sys.executable, launcher],
         extra_env={"PYTHONPATH": site.getusersitepackages(), "PAD_UI_NO_RIG": "1"})
@@ -141,9 +142,10 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge", args=["--autoplay-policy=no-user-gesture-required", "--mute-audio"])
             page = opened(browser, **({"reduced_motion": "reduce"} if reduced else {}))
-            api("ui.pick_manufacturer", "stern")
+            api("ui.pick_manufacturer", maker)
             time.sleep(1)
-            api("ui.set_era", "spike2")
+            if maker == "stern":
+                api("ui.set_era", "spike2")
             time.sleep(1)
             api("ui.select_tab", "video")
             modal = window(page)

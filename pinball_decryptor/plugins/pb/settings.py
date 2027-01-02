@@ -244,7 +244,8 @@ def high_scores(raw):
             if len(sc) < 25 or not _bcd(sc):
                 continue
             nums = [int(sc[i:i + 5].hex()) for i in range(0, 25, 5)]
-            if not nums[0] or nums != sorted(nums, reverse=True):
+            # a real table has no score of 0 (ABBA 1.45 has other data of this shape before it, PAD-2798)
+            if not all(nums) or nums != sorted(nums, reverse=True):
                 continue
             ini = raw[o:o + 15].decode("ascii")
             return o, [(ini[i:i + 3], nums[i // 3])

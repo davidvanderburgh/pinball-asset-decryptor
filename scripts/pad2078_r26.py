@@ -13,13 +13,14 @@ song=125     and the game's sound of that number has a file of its own in that M
 mb=2         balls in play each round
 tmusic=1     music (660 Hz) for the tiebreaker alone; 2: round 1 440, tiebreaker 660 and in mode 5 990, ending 1320 Hz
 own=0          with song=: the song itself stays the game's (only the Music Mode has a file)
+fv=1         round 28: every fighter freezes 5 s, its bar fills at 10; in the tournament 2 s, 5 and size 60
 """
 import os
 import re
 import threading
 import time
 
-R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1, mb=1, tmusic=0)
+R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1, mb=1, tmusic=0, fv=0)
 WORDS = ("wins", "tie")
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
@@ -140,6 +141,13 @@ def setup(SB, d, names, folder):
         for f, n in zip(side, said):
             f["name"] = n[:SB.NAME_MAX]
     art(folder, d["fighters"])
+    if R["fv"]:                                            # round 28: fighters with values of their own in the tournament
+        d["power_fill"] = 10
+        for side in d["fighters"]:
+            for f in side:
+                f.update(size=100, ability={"name": "ICE BREATH", "kind": "freeze", "value": 5},
+                         tour={"ability": {"kind": "freeze", "value": 2}, "ability_name": "COLD SNAP", "size": 60,
+                               "power": {"own": True, "fill": 5}})
     if R["music"]:
         music(SB, d, os.path.dirname(folder))
     if R["tmusic"]:

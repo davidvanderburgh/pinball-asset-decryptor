@@ -1032,7 +1032,8 @@ def write_pad_modes(label, folder=None):
         return m.patch_file(rel, data, port)[0]
     rewrite.names = m.patched_names(port)
     pad = m.PAD_DIR
-    if folder and os.path.isfile(os.path.join(folder, "uptest", "main.x86_64")):
+    # (PAD-2811: not Alice Cooper, whose uptest/ is only its screen: the game imports pad.padmodes_proc from its own folder)
+    if m.engine(port) != "proc" and folder and os.path.isfile(os.path.join(folder, "uptest", "main.x86_64")):
         pad = "uptest/" + m.PAD_DIR
     return files, rewrite, pad, m.top_files(port)
 

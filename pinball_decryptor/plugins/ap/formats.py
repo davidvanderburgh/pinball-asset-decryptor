@@ -7,7 +7,7 @@ import zipfile
 from ...core.checksums import CHECKSUMS_FILE
 from ...core.extract_feed import NO_FEED
 from ...core.project_carrier import is_ours
-from ...core.zip_patch import ZipPlan
+from ...core.zip_patch import ZipPlan, with_twins
 from .crypto import looks_like_ap_pkg
 from .games import GAME_DB, PKG_FILENAME_PATTERNS
 
@@ -115,8 +115,8 @@ def plan_tree(source_dir, src=None, same=(), replace=None, extras=None):
     *replace* of it)."""
     extra = {name: (data, mode) for name, data, mode in (extras or ())}
     replace = {k.replace("\\", "/"): v for k, v in (replace or {}).items()}
-    files, same = _tree_files(source_dir), set(same)
     plan = ZipPlan(src)
+    files, same, replace = with_twins(plan.namelist(), _tree_files(source_dir), same, replace)
     for name in plan.namelist():
         if is_ours(name) or not (name.endswith("/") or name in files or name in extra):
             plan.drop(name)

@@ -109,6 +109,8 @@ static int at_attract(void)
            && !(ini_active && (ini_active() & 0xff));
 }
 
+static int spk_wanted;                         /* PAD-2799: jjp_speaker.c plays in the game's attract */
+
 /* the install: the game's attract and service-menu hooks (shared with the game type menu) and its flipper buttons */
 static void at_install(void)
 {
@@ -118,13 +120,13 @@ static void at_install(void)
         memset(it, 0, sizeof *it);
         it->kind = 2; it->ms = 8000; it->week = k + 1;
     }
-    if (!nat_items && at_champions) return;
+    if (!nat_items && at_champions && !spk_wanted) return;
     if (!state_get) state_get = (int_fn_t)sym("_Z14jjpe_state_getv");
     if (!ball_flag) ball_flag = (int (*)(void))sym("_Z26game_flow_get_ball_in_playv");
     if (!ini_active) ini_active = (int (*)(void))sym("_Z26jjpe_enter_initials_activev");
     if (!btn_l) btn_l = (int (*)(void))sym("_Z28jjpe_is_left_flipper_pressedv");
     if (!btn_r) btn_r = (int (*)(void))sym("_Z29jjpe_is_right_flipper_pressedv");
-    if (!at_hook && nat_items && !ngt) {     /* the game type menu added them already */
+    if (!at_hook && (nat_items || spk_wanted) && !ngt) {     /* the game type menu added them already */
         at_hook = 1;
         if (!hook_add("HookAttractModeStart_", (void *)hk_attract, "pad attract"))
             lg("attract items: no HookAttractModeStart_ list; attract is the state the game was in at install");

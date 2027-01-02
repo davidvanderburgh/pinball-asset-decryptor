@@ -55,7 +55,7 @@ const SUB_DOES = {
 
 function Overview({ p, s, setLevels }) {
   const subs = p.subs || [];
-  const rest = s.comp_shown || s.timed_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown;
+  const rest = s.comp_shown || s.timed_shown || s.idle_shown || s.ask_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown;
   return html`
     ${subs.length ? html`<${SubTiles} tab="playopts" subs=${subs} does=${SUB_DOES} />` : null}
     ${rest ? html`<div class="po-grid">
@@ -75,6 +75,10 @@ function Overview({ p, s, setLevels }) {
       ${s.idle_shown ? html`<${Option} goto="idle" title="Inactivity pauses timers" on=${s.idle_on} tip=${s.idle_tip}
           onChange=${(v) => call("modes.set_idle_pause", v)}>
         <${Said} text=${s.idle_note} kind=${s.idle_note_kind} />
+      <//>` : null}
+      ${s.ask_shown ? html`<${Option} goto="saved_ask" title="Ask about saved progress" on=${s.ask_on} tip=${s.ask_tip}
+          onChange=${(v) => call("modes.set_saved_ask", v)}>
+        <${Said} text=${s.ask_note} kind=${s.ask_note_kind} />
       <//>` : null}
       ${s.wqr_shown ? html`<${Option} goto="wifi_qr" title="Phone Wi-Fi QR codes" on=${s.wqr_on} tip=${s.wqr_tip}
           onChange=${(v) => call("modes.set_wifi_qr", v)}>
@@ -510,7 +514,7 @@ export default function PlayOptionsTab() {
   const p = useNs("playopts");
   const s = useNs("modes");
   const [levels, setLevels] = useState(false);
-  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.timed_shown || s.idle_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown || (p.subs || []).length;
+  const any = s.hand_shown || s.diff_shown || s.comp_shown || s.timed_shown || s.idle_shown || s.ask_shown || s.wqr_shown || s.lampc_shown || s.cvd_shown || s.spk_shown || s.cap_shown || (p.subs || []).length;
   const sub = p.sub || "";
   const head = SUB_HEAD[sub];
   return html`<div class="page po-page">

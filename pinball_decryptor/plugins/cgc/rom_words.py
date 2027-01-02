@@ -52,6 +52,6 @@ class RomWords(GameWords):
 
     def held(self, row, words):
         en = row["original"]
-        if "/rom/" in row["path"]:
-            return (wpc_text.fit(en, words)[0] or "").rstrip() or None
+        if "/rom/" in row["path"] or "/roms/" in row["path"]:       # a remake's, or a Williams game's own
+            return (wpc_text.fit(en, words)[0] or "").rstrip("\0 ") or None
         return pin_text.fit(en, words, row.get("budget") or len(en))[0]

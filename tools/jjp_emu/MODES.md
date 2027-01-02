@@ -2289,6 +2289,24 @@ lights <effect> <#rrggbb> <speed>   # fire (with no line), sparkle, pulse, chase
                                     # slowest, slower, slow, normal or fast
 ```
 
+## The speaker (PAD-2799)
+
+`speaker.cfg` in a title's folder (the Network tab's Speaker page writes it) makes the machine a speaker for phones while no
+game is on. `mkjjpmodes.py` puts the receivers and `speaker.sh` beside it, from `pinball_decryptor/resources/speaker`.
+`jjp_speaker.c` starts them, mixes their music into the game's main mixer and stops them when a game starts. Its log lines
+start `speaker:` in jjpmodes.log.
+
+```
+fifo /run/pad-speaker.pcm       # where the receivers write the music
+state /run/pad-speaker.state    # where the runtime says whether a game is on
+name My Game                    # what phones list
+bluetooth game                  # also over Bluetooth, on the machine's own adapter
+screen                          # draw the music screen while music plays
+```
+
+A file that says only `off` leaves the speaker off. Avatar, Harry Potter and Sonic have no hook lists, so the runtime cannot
+see their games end, and the page refuses them.
+
 ## Online co-op (PAD-2137)
 
 Stern's online co-op (docs/plans/score_feed.md, PAD-1479) for every title with our score feed.

@@ -5,7 +5,7 @@ import { html, PageHead, Card, Button, PathField, Field, Seg, Chip, Note, Select
 import { GamepadCard } from "../core/gamepad_card.js";
 import { BootCard } from "../core/bootsteps.js";
 import { useNs } from "../core/store.js";
-import { VolumeControl, StateChip, SeeInGame, LogCard, introLines } from "./emulate_jjp_shared.js";
+import { VolumeControl, StateChip, PlayProject, SeeInGame, LogCard, introLines } from "./emulate_jjp_shared.js";
 import { clock, ClipPart, LogSide, RunControls, speedText } from "./mreplay_shared.js";
 
 export const css = true;
@@ -96,6 +96,7 @@ export default function EmulateJJP() {
           <${PathField} guide="emu-card" ns="emulate_jjp" k="iso" value=${s.iso} title=${s.iso_tip} history=${hist}
             placeholder="A JJP release ISO (Clonezilla image)" onBrowse=${() => call("emulate_jjp.browse")} />
           <span class="small muted">${s.iso_tip}</span>
+          <${PlayProject} ns="emulate_jjp" s=${s} />
           <div class="row" style="gap:8px;align-items:center" title=${s.model_tip}>
             <span>Model</span>
             <${Seg} ns="emulate_jjp" k="model" value=${s.model || ""}

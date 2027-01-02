@@ -136,7 +136,8 @@ jjp_other_games() {
 jjp_image_used_elsewhere() {
     findmnt -rn -t overlay -o TARGET,OPTIONS 2>/dev/null | while read -r tgt opts; do
         [ "$tgt" = "$JJP_JAIL" ] && continue
-        case ",$opts," in *",lowerdir=$1/root,"*) echo "$tgt"; exit 0 ;; esac
+        # with a project's changes over it the image is the last of two (PAD-2785)
+        case ",$opts," in *",lowerdir=$1/root,"*|*":$1/root,"*) echo "$tgt"; exit 0 ;; esac
     done | grep -q .
 }
 
@@ -164,10 +165,10 @@ jjp_key_ids() {
 # a key opens.  The daemon lists a key a moment after it answers, so retry.
 jjp_say_key_ids() {
     local i ids
-    for i in 1 2 3 4 5; do
+    for i in $(seq 25); do
         ids=$(jjp_key_ids)
         [ -n "$ids" ] && break
-        sleep 1
+        sleep 0.2
     done
     for i in $ids; do echo "KEYID: $i"; done
     return 0

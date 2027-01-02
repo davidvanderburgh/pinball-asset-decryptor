@@ -2200,9 +2200,10 @@ HELP_CONTENT = {
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "machines, Pedretti machines and Alice's Adventures in Wonderland can't take votes.",
-            "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
-            "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
-            "backed up first, and **Undo the last change** puts it back.",
+            "- **Machine care** has the machine's health, logs, recorded games and backups. **Read the scores** "
+            "lists the machine's high scores: change the initials on one, or remove it. The machine is backed up first, and "
+            "**Undo the last change** puts it back. Chicago Gaming machines keep their scores in a chip on the game board, so "
+            "theirs can't be changed.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),
@@ -2368,7 +2369,8 @@ HELP_CONTENT = {
             "free version stops that after 15 minutes. Spotify can't be sent this way.",
             "**Also play over Bluetooth** lets a phone connect to the machine directly. It plays any app on the phone, "
             "Spotify too, and needs no home network. Off by default.\n\n"
-            "- Plug a USB Bluetooth adapter into the machine, such as a TP-Link UB500. Tick the box and Write the card.\n"
+            "- A Spike 2 machine needs a USB Bluetooth adapter, such as a TP-Link UB500. A Spike 3 or Jersey Jack machine can "
+            "use its own Bluetooth, or an adapter. Tick the box and Write the card.\n"
             "- Open the phone's Bluetooth settings, pick the machine, then play music in any app.\n"
             "- When a game starts the machine lets go of the phone. After the game it connects to the same phone again.",
             "**Show a light show on the screen while music plays** puts bars and a pinball on the machine's screen that "
@@ -5416,7 +5418,8 @@ _PLAY_PROJECT = (
     "- The first Start of a game unpacks the original, which can take a few minutes. The original is never "
     "changed.\n"
     "- Another file picked in the field plays as it is. **Play the project** goes back to your project's game.")
-for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti"):
+for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti",
+             "Emulate JJP"):
     HELP_CONTENT[_tab].insert(2, _PLAY_PROJECT)
 
 # The Image Info WINDOW (the "Info" button beside the Extract / Write image
@@ -6242,6 +6245,16 @@ PREVIEW_HELP["modes"]["Video Modes"] = [
         "picture plays, give each phase its background, and see what it all costs on the machine before anything "
         "goes on a card.",
     ]),
+    ("Make one from a sentence", [
+        "**New video mode**, then **Describe it**: type what happens, like \"a speedboat chases smugglers through a "
+        "stormy harbor for 40 seconds, dodging mines\", and click **Plan it**. PAD picks the kind of game (chase, aim "
+        "and fire, boss fight, button mash, tug of war, rhythm or dodge), sets its numbers, and says who and what is "
+        "in it. Words it has no use for are marked before anything is painted.",
+        "Change any line of the plan, then click **Make it**. PAD paints each picture, cuts it out, makes the sounds, "
+        "and opens the game in the editor. Press **Play** to try it with the keyboard.",
+        "**Stop** ends it early and keeps the game with what is done: the other pictures stay drawn shapes. It all "
+        "runs on this PC. The first time, it downloads the models it needs and says how large they are.",
+    ]),
     ("Bring art in", [
         "**Bring art in…** reads a picture, a numbered run of PNGs (pick any file of the run), an animated GIF, a "
         "sprite sheet cut by a grid or at its empty gutters, or a few seconds of a video. A video is cut out by a "
@@ -6495,7 +6508,8 @@ JJP_MODES_HELP = [
         "machine. The first time for an ISO, the mode runtime is built for it in the app's "
         "Linux first (as administrator); after that Try it starts at once. Changed a mode? "
         "Press Try it again: a running game is stopped and started again with the change. The "
-        "Emulate tab's own Start button runs the stock game, without your modes. The purple "
+        "Emulate tab's own Start button plays your open project: every change a Write would "
+        "put in, your modes too. The purple "
         "key is needed, as for any JJP game in the emulator.",
         WATCH_TIP,
         BOT_HELP,

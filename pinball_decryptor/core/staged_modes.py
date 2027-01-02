@@ -31,10 +31,11 @@ PACKS_EXAMPLES = ("spooky_modes", "cgc_modes", "pedretti_modes")
 #: on a card. A module with a ``route(label)`` says it per title (Barrels of Fun: Labyrinth only).
 CARD_ONLY = ("bof_modes", "dp_modes")
 #: files of a title's folder besides its modes that the runtime plays
-EXTRAS = ("clips.cfg", "themes.cfg", "sounds.cfg", "scorefeed.cfg", "buttons.cfg", "lights.show", "pad_defaults.seed")
+EXTRAS = ("clips.cfg", "themes.cfg", "sounds.cfg", "scorefeed.cfg", "buttons.cfg", "speaker.cfg", "lights.show",
+          "pad_defaults.seed")
 _MODE_EXTS = (".mode", ".stock")
 #: the files of a title's folder the Write tab's list reads besides its modes
-_LISTED = ("title.cfg", "scorefeed.cfg", "lights.show", "sounds.cfg")
+_LISTED = ("title.cfg", "scorefeed.cfg", "speaker.cfg", "lights.show", "sounds.cfg")
 #: the makers whose title.cfg holds something that plays with no mode at all: the Attract tab's items (PAD-2136,
 #: PAD-2358), the colour-blind and spoken-score options (PAD-2138, PAD-2357), and a JJP game's changed service menu
 #: rows (PAD-2019)
@@ -213,14 +214,22 @@ def carries(mod, label):
     n = len(staged(mod, label))
     words = ["%d custom mode%s" % (n, "" if n == 1 else "s")] if n else []
     for name, said in (("clips.cfg", "random clips"), ("themes.cfg", "themes"), ("sounds.cfg", "music and sound options"),
-                       ("scorefeed.cfg", "the score feed"), ("buttons.cfg", "remote buttons"), ("lights.show", "light shows"),
+                       ("scorefeed.cfg", "the score feed"), ("buttons.cfg", "remote buttons"), ("speaker.cfg", "the speaker"),
+                       ("lights.show", "light shows"),
                        ("pad_defaults.seed", "default settings")):
         p = os.path.join(folder, name)
         if os.path.isfile(p) and os.path.getsize(p):
             if name == "buttons.cfg" and not title_buttons.is_on(p):
                 continue                                # PAD-2373: it says off, for a machine that had them on
+            if name == "speaker.cfg" and not _speaker_on(p):
+                continue
             words.extend(_feed_said(p) if name == "scorefeed.cfg" else [said])
     return _joined(words + _said(title_extras(mod, label)))
+
+
+def _speaker_on(path):
+    """PAD-2799: whether the ``speaker.cfg`` at *path* makes the machine a speaker, or says off."""
+    return any(ln.startswith(b"fifo ") for ln in (_read(path) or b"").splitlines())
 
 
 def _joined(words):
@@ -273,6 +282,8 @@ def pending_settings(mfr, source, project):
     if "scorefeed.cfg" in held:
         out += [(w.replace("the ", "").capitalize(), "Network")
                 for w in _feed_said(os.path.join(folder, "scorefeed.cfg"))]
+    if _speaker_on(os.path.join(folder, "speaker.cfg")):
+        out.append(("Speaker: phones can play music through the machine", "Network"))
     if "lights.show" in held:
         from ..plugins import maker_lights
         out.append(("Light shows", maker_lights.page_name(mfr.key)))

@@ -187,10 +187,10 @@ _HS_LINE = re.compile(
     r"(?P<rest>\s*,\s*score:\s*(?P<score>[^,}]+?)\s*[,}].*)$")
 
 
-#: the other record tables a data template holds beside ClassicHighScores:
-#: AP's "...Champ", Spooky Rick and Morty's "...HSD", Alice Cooper's
-#: "...HighScoreData", "...TimeData" and co-op "...ScoreData1"
-_RECORD_BLOCK = re.compile(r"(Champ|HSD|ScoreData\d*|TimeData)$", re.I)
+#: a data template's blocks of names and scores that are not record tables
+#: to edit: the last games' scores, the audits, and Rick and Morty's 473 records, one
+#: for each dimension of each adventure
+_NOT_RECORDS = re.compile(r"^(Last|Audits$)|_CHALLENGE$")
 #: what the tab leaves off a record table's name ("AliceHighScoreData" ->
 #: "Alice High Score", "1v3CoOPScoreData2" -> "1v3 Co OP Score 2")
 _RECORD_SUFFIX = re.compile(r"(?:HSD|Data(\d*))$")
@@ -214,8 +214,7 @@ def parse_data(text):
             block = body[:-1] if body.endswith(":") else None
             n = 0
             continue
-        if block is None or not (block == "ClassicHighScores"
-                                 or _RECORD_BLOCK.search(block)):
+        if block is None or _NOT_RECORDS.search(block):
             continue
         m = _HS_LINE.match(raw)
         if not m:

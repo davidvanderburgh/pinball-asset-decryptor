@@ -624,9 +624,10 @@ def start_scripts(assets_dir, port=None):
     return [first] + [s for s in ("service.sh",) if s != first and os.path.isfile(os.path.join(assets_dir, s))]
 
 
-def refresh(assets_dir, mode_dir, port, log=None):
+def refresh(assets_dir, mode_dir, port, log=None, card_rom=None):
     """Put the modes of *mode_dir* into the extract *assets_dir* (pad_mods/pad_rules.so/ and the launch line), or
-    clear what an earlier build left when *mode_dir* is None or holds no modes.  True when modes went in."""
+    clear what an earlier build left when *mode_dir* is None or holds no modes.  True when modes went in.
+    *card_rom*(path): the ROM as it came off the card, when the project's own has changed words or pictures."""
     say = log or (lambda *a, **k: None)
     gen = os.path.join(assets_dir, MODS_DIR, LIB)
     has = bool(mode_dir and os.path.isdir(mode_dir) and any(fn.endswith(".mode") for fn in os.listdir(mode_dir)))
@@ -638,7 +639,7 @@ def refresh(assets_dir, mode_dir, port, log=None):
         return False
     rom_path, rom_name = find_rom(assets_dir)
     if rom_path:
-        with open(rom_path, "rb") as f:
+        with open(card_rom(rom_path) if card_rom else rom_path, "rb") as f:
             if port.get("rom_sha256") and hashlib.sha256(f.read()).hexdigest() != port["rom_sha256"]:
                 raise Refused("this remake's ROM is not the %s one the modes were made for" % port["title"])
     if is_pf(port) and pf_build(os.path.join(assets_dir, port["program"])) != port["build"]:

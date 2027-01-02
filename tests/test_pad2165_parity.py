@@ -92,7 +92,7 @@ EXPECTED = {
     "Split a song": _TWELVE + ",P2K,WPC" + _CHIPS,
     "Use part of a song": _TWELVE + ",P2K,WPC" + _CHIPS,
     "Longer replacement sounds": _TWELVE.replace(",SAM", "") + ",DE,Sega,Whitestar",
-    "Before and after wipe": _TWELVE,
+    "Before and after wipe": _TWELVE + ",WPC",
     "Animated pictures": "AP,BoF,Spooky," + _S23,
     "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
@@ -194,6 +194,14 @@ class SurveyTest(unittest.TestCase):
     def test_fan_out_is_wherever_scenes_is(self):
         self.assertEqual({p for p, c in self.cells["Fan out"].items() if c == "on"},
                          {p for p, c in self.cells["Scenes"].items() if c == "on"})
+
+    def test_what_comes_with_replace_video_says_why_where_it_is_not(self):
+        """A feature on exactly the makers with Replace Video can't go on the rest (PAD-2807)."""
+        def on(row):
+            return {p for p, c in self.cells[row].items() if c == "on"}
+        rows = [r for r in self.cells if on(r) == on("Replace Video")]
+        self.assertIn("Record a clip", rows)
+        self.assertEqual([(r, p) for r in rows for p, c in self.cells[r].items() if c not in ("on", "n/a")], [])
 
     def test_american_and_dutch_pinball_play_video_modes(self):
         """PAD-2517: the page once said they had none, by a stand-in only the rules makers need."""

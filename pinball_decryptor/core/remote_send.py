@@ -1448,7 +1448,9 @@ is_open() {
   for l in /proc/[0-9]*/exe /proc/[0-9]*/fd/*; do
     [ "$l" -ef "$1" ] && return 0
   done 2>/dev/null
-  return 1
+  # or mapped with no descriptor left: by its inode number (one that matches by chance only keeps a name too many)
+  i=$(stat -c %i "$1" 2>/dev/null) || return 1
+  grep -qE "^[^ ]+ [^ ]+ [^ ]+ [^ ]+ $i +/" /proc/[0-9]*/maps 2>/dev/null
 }
 """
 

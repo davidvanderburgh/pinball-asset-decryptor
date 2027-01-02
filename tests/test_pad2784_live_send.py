@@ -2,6 +2,7 @@
 restarts it, and says why."""
 
 import contextlib
+import mmap
 import struct
 import sys
 
@@ -286,6 +287,11 @@ def test_an_open_file_keeps_a_name_and_loses_it_when_closed(tmp_path):
         assert (tmp_path / ".a.pad-was").exists()
     m.drop_kept([ka])
     assert not (tmp_path / ".a.pad-was").exists()
+    with open(b, "rb") as f:                            # mapped, its descriptor closed
+        held = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    m.keep_open_copies([(b, kb)])
+    assert (tmp_path / ".b.pad-was").exists()
+    held.close()
     assert m.game_pids() is not None
 
 

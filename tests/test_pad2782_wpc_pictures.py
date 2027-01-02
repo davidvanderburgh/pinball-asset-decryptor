@@ -178,6 +178,19 @@ def test_the_few_pictures_with_the_dark_half_first(monkeypatch):
     assert all(isinstance(c, int) for c in wpc_shades.DARK_FIRST)
 
 
+@pytest.mark.parametrize("known, dark", [(3, 4), (2, 2)])
+def test_an_animation_mostly_known_to_be_dark_first_is_so_throughout(monkeypatch, known, dark):
+    """Watching a game can't tell a frame with hardly a middle shade; Dracula's 458 to 495 ended with three of them."""
+    names = ["pic%04d-%04d" % (n, n + 1) for n in range(0, 8, 2)]
+    planes = {n: wpc_art.Plane(n, 0, 0, 0, bytes([n + 1]) * wpc_art.PLANE, None, bytes([n + 1]) * wpc_art.PLANE, True)
+              for n in range(8)}
+    pictures = {name: wpc_art.Picture(name, 128, 32, (n, n + 1), ()) for name, n in zip(names, range(0, 8, 2))}
+    monkeypatch.setattr(wpc_art, "DARK_FIRST", {
+        zlib.crc32(planes[n].shown + planes[n + 1].shown) for n in range(0, known * 2, 2)})
+    art = wpc_art.Art(b"", b"", 0, planes, pictures, [("screen0000", names)], {})
+    assert art.dark_first == set(names[:dark])
+
+
 def test_animation_frame_bits_leave_the_dots_past_their_width():
     raw = bytearray(b"\xff" * 64)
     plane = wpc_art.Bitmap(4, 10, 3, 2)

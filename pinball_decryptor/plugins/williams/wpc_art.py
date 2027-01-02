@@ -239,6 +239,11 @@ class Art:
         self.dark_first = {
             name for name, p in pictures.items() if len(p.planes) == 2 and not isinstance(p.planes[0], Bitmap)
             and zlib.crc32(planes[p.planes[0]].shown + planes[p.planes[1]].shown) in DARK_FIRST}
+        # one routine draws a whole animation, and a frame of it with hardly a middle shade could not be told by watching
+        for _name, names in runs:
+            dark = [n for n in names if n in self.dark_first]
+            if len(dark) * 4 >= len(names) * 3:
+                self.dark_first.update(n for n in names if len(pictures[n].planes) == 2)
 
     def order(self, pic):
         """The bit of the shade that each of the picture's planes holds."""

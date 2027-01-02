@@ -124,8 +124,8 @@ for spec in $BOARDS; do
         >>$JJP_LOG_DIR/jjpcuse_$name.log 2>&1 &
 done
 
-for i in $(seq 1 15); do
-    sleep 1
+for i in $(seq 1 150); do
+    sleep 0.1
     missing=0
     for spec in $BOARDS; do
         [ -e "/dev/${spec%%:*}" ] || missing=1

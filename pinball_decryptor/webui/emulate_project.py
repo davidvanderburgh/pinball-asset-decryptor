@@ -256,8 +256,11 @@ class PlayProjectMixin:
         self._log("%s%s over the original game, ready in %.1f s. Nothing was written."
                   % (self.LOG_PREFIX, "%d changed file%s" % (n, "" if n == 1 else "s") if n else "your changes",
                      time.monotonic() - t0))
-        modes = ["PADMODES_DIR=%s" % rig_path(job.lay.modes_dir)] if job.lay.modes_dir else []
-        return ["PAD_PROJECT=%s" % rig_path(folder)] + modes
+        return ["PAD_PROJECT=%s" % rig_path(folder)] + self._project_modes_env(job.lay, rig_path)
+
+    def _project_modes_env(self, lay, rig_path):
+        """The project's custom modes, in the words this maker's rig takes them in."""
+        return ["PADMODES_DIR=%s" % rig_path(lay.modes_dir)] if lay.modes_dir else []
 
     def _project_stopped(self):
         """After ``_project_env`` gave None: what a canceled start says and clears."""

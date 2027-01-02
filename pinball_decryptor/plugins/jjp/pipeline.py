@@ -2043,6 +2043,9 @@ class DecryptionPipeline(PlannedRun, HasFeed):
 
     #: copy the card's whole file system next to the decrypted files
     full_dump = False
+    #: PAD-2785: a core.lay_over.LayOver when a Write's changes are for the emulator: nothing is built
+    lay_over = None
+    _lay_keys = {}
 
     def __init__(self, image_path, output_path, log_cb, phase_cb, progress_cb, done_cb):
         self.image_path = image_path
@@ -4491,6 +4494,16 @@ class DecryptionPipeline(PlannedRun, HasFeed):
             sent = self._send_paths = set()
         sent.add(path)
 
+    def _note_laid(self, rel, path):
+        """PAD-2785: the project's file *rel* went over the game as *path*."""
+        if self.lay_over is not None:
+            self.lay_over.keys[path.lstrip("/")] = self._lay_keys.get(rel, "")
+
+    def _lay_guard(self):
+        """Laid over the kept game for the emulator, nothing may reach the image."""
+        if self.lay_over is not None:
+            raise CommandError("debugfs -w", 1, "the emulator's copy of the game is only read")
+
     def _scratch(self, name):
         """A scratch file of THIS run in /var/tmp (PAD-1587): the names were shared by every JJP build, so one
         left behind by another user's run (root-owned) stopped the next build at "Permission denied"."""
@@ -4510,6 +4523,8 @@ class DecryptionPipeline(PlannedRun, HasFeed):
         Returns:
             stdout string
         """
+        if writable:
+            self._lay_guard()
         native = getattr(self, '_native_debugfs_path', None)
         if native:
             # Native mode: run debugfs on host directly against raw device
@@ -4547,6 +4562,8 @@ class DecryptionPipeline(PlannedRun, HasFeed):
 
         Each trip into the container or WSL costs more than the debugfs work
         itself, so a file's commands go together (PAD-2452)."""
+        if writable:
+            self._lay_guard()
         if writable and self._date:
             commands = [f"set_current_time @{self._date}", *commands]
         lines = " ".join("'" + c.replace("'", "'\\''") + "'" for c in commands)
@@ -4575,6 +4592,10 @@ class DecryptionPipeline(PlannedRun, HasFeed):
         file did not land whole: debugfs itself exits 0 on most failures, so
         that is read off what it printed and the stat that follows.
         """
+        if self.lay_over is not None:           # PAD-2785: over the game for the emulator, not into it
+            self.lay_over.put(path.lstrip("/"), data)
+            self._originals = {}
+            return
         staging = f"{self._debugfs_tmp}/{name}"
         host_file = None
         before = ""
@@ -4689,7 +4710,7 @@ class DecryptionPipeline(PlannedRun, HasFeed):
         looks wrong the files go in again one at a time, so that an error
         names the file it belongs to.
         """
-        if self._in_container and len(jobs) > 1:
+        if self._in_container and len(jobs) > 1 and self.lay_over is None:
             commands, scratch = [], []
             try:
                 for path, data, meta, _name in jobs:
@@ -7288,6 +7309,8 @@ class StandaloneModPipeline(ModPipeline):
     _title_label = ""
     _title_words = ""
     _title_left_out = ""
+    #: "in this build" / "build again", as the messages say it
+    _run_name, _run_again = "in this build", "build again"
 
     def __init__(self, image_path, assets_folder, fl_dat_path,
                  log_cb, phase_cb, progress_cb, done_cb,
@@ -7321,19 +7344,20 @@ class StandaloneModPipeline(ModPipeline):
         if not label:
             if not DS.is_empty(want or DS.EMPTY):
                 self.default_settings = None
-                self._title_left_out = ("Your default settings are not in this build: the app does not know this "
-                                        "version of the game.")
+                self._title_left_out = ("Your default settings are not %s: the app does not know this "
+                                        "version of the game." % self._run_name)
                 self.log(self._title_left_out, "warning")
             return
         try:
             if not JS.write_seed(label, want, log=self.log):
                 if not DS.is_empty(want or DS.EMPTY):
-                    self._title_left_out = ("Your default settings are not in this build. Start the game once on the "
-                                            "Emulate tab, so the app can read its settings, then build again.")
+                    self._title_left_out = ("Your default settings are not %s. Start the game once on the "
+                                            "Emulate tab, so the app can read its settings, then %s."
+                                            % (self._run_name, self._run_again))
                 self.default_settings = None
         except Exception as e:                              # noqa: BLE001 - the rest still goes
             self.default_settings = None
-            self._title_left_out = "Your default settings are not in this build: %s" % e
+            self._title_left_out = "Your default settings are not %s: %s" % (self._run_name, e)
             self.log(self._title_left_out, "warning")
         if not staged_modes.anything(CM, label):
             return
@@ -7351,7 +7375,7 @@ class StandaloneModPipeline(ModPipeline):
         says so at the end."""
         words, self._title_label, self._title_words = self._title_words, "", ""
         self.default_settings = None
-        said = "Not in this build: %s. %s" % (words, why)
+        said = "Not %s: %s. %s" % (self._run_name, words, why)
         if not self.changed_files and self._remote_config is None:
             raise PipelineError("Extract", said)
         self._title_left_out = said
@@ -7444,6 +7468,9 @@ class StandaloneModPipeline(ModPipeline):
 
     def run(self):
         """Execute the standalone mod pipeline."""
+        if self.lay_over is not None:                   # PAD-2785: the Emulate tab plays the project, nothing is built
+            from . import play_project
+            return play_project.run(self)
         self.begin_plan()
         import os
         from .executor import DockerExecutor
@@ -7784,7 +7811,14 @@ class StandaloneModPipeline(ModPipeline):
             raise PipelineError("Prepare",
                 f"Image is not a valid ext4 filesystem: {e.output}") from e
 
-        # Detect game name via debugfs ls
+        self._find_game_name()
+
+        # No mount point — debugfs operates on the image file directly
+        self.mount_point = None
+        self.log("Image prepared for debugfs operations.", "success")
+
+    def _find_game_name(self):
+        """Which game the image holds, by its folder (debugfs ls)."""
         try:
             result = self._debugfs_run(
                 f"ls {config.GAME_BASE_PATH}", timeout=15)
@@ -7807,10 +7841,6 @@ class StandaloneModPipeline(ModPipeline):
                     pass
         except CommandError:
             pass
-
-        # No mount point — debugfs operates on the image file directly
-        self.mount_point = None
-        self.log("Image prepared for debugfs operations.", "success")
 
     # ------------------------------------------------------------------
     # Audio format helpers
@@ -8635,6 +8665,7 @@ class StandaloneModPipeline(ModPipeline):
                     fail += 1
                     continue
                 self._note_sent(path)  # PAD-1587: the build's Send record
+                self._note_laid(rel, path)
 
                 self.log(f"[VERIFY OK] {rel}", "success")
                 if hasattr(self, '_file_tree_cb'):
@@ -8841,6 +8872,7 @@ class StandaloneModPipeline(ModPipeline):
                 self._debugfs_replace_file(fs_path, content, meta,
                                            f"sys_{i:05d}.bin")
                 self._note_sent(fs_path)  # PAD-1587: the build's Send record
+                self._note_laid(rel_path, fs_path)
                 if meta:
                     perms, uid, gid = meta
                     self.log(f"    kept mode {perms:04o} owner {uid}:{gid}",

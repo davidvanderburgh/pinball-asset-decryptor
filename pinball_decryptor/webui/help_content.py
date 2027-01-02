@@ -5415,7 +5415,8 @@ _PLAY_PROJECT = (
     "- The first Start of a game unpacks the original, which can take a few minutes. The original is never "
     "changed.\n"
     "- Another file picked in the field plays as it is. **Play the project** goes back to your project's game.")
-for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti"):
+for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti",
+             "Emulate JJP"):
     HELP_CONTENT[_tab].insert(2, _PLAY_PROJECT)
 
 # The Image Info WINDOW (the "Info" button beside the Extract / Write image
@@ -6494,7 +6495,8 @@ JJP_MODES_HELP = [
         "machine. The first time for an ISO, the mode runtime is built for it in the app's "
         "Linux first (as administrator); after that Try it starts at once. Changed a mode? "
         "Press Try it again: a running game is stopped and started again with the change. The "
-        "Emulate tab's own Start button runs the stock game, without your modes. The purple "
+        "Emulate tab's own Start button plays your open project: every change a Write would "
+        "put in, your modes too. The purple "
         "key is needed, as for any JJP game in the emulator.",
         WATCH_TIP,
         BOT_HELP,

@@ -7021,6 +7021,8 @@ def _apply_tree_ops(data, card_path, ops, names, assets_dir, log):
     # PAD-507: Godzilla's score panel lines of a kind the project recolours go white (the
     # game program paints their whole colour), after the profile's, which they replace
     lines = lines + _score_panel_lines(assets_dir, card_path, log)
+    # PAD-2845: a waiting player's name line kept inside its frame on a card with practice mode
+    lines = lines + _waiting_name_lines(assets_dir, card_path, ops, log)
     todo = list(todo) + lines
     if not todo:
         return data, 0
@@ -7090,6 +7092,31 @@ def _score_panel_lines(assets_dir, card_path, log):
         return []
 
 
+def _waiting_name_lines(assets_dir, card_path, ops, log):
+    """PAD-2845: the edits :func:`.waiting_name.scene_ops` gives the waiting players' name
+    lines in the scene at *card_path*, when the card is built with practice mode."""
+    try:
+        from . import waiting_name
+        if not waiting_name.on(assets_dir):
+            return []
+        return waiting_name.scene_ops(waiting_name.in_project(assets_dir).get(card_path), ops)
+    except Exception as e:                             # noqa: BLE001
+        log("Scene %s: the waiting player's name line could not be worked out (%s); it stays "
+            "as the game has it." % (card_path, e), "warning")
+        return []
+
+
+def _waiting_name_cards(assets_dir):
+    """PAD-2845: the scenes with those lines: the Write looks at them even with no other edit."""
+    try:
+        from . import waiting_name
+        if not waiting_name.on(assets_dir):
+            return set()
+        return set(waiting_name.in_project(assets_dir))
+    except Exception:                                  # noqa: BLE001
+        return set()
+
+
 def _score_panel_cards(assets_dir):
     """PAD-507: the scenes holding Godzilla's score panel, when the project recolours it (or
     put a recolouring back): the Write looks at them even with no other edit."""
@@ -7120,6 +7147,8 @@ def _scene_tree_plan(reader, assets_dir, log, cancel, dest_is_device, radium_ove
         edits.setdefault(card, [])
     # PAD-507: the score panel, its lines white where the game program paints them whole
     for card in _score_panel_cards(assets_dir):
+        edits.setdefault(card, [])
+    for card in _waiting_name_cards(assets_dir):       # PAD-2845
         edits.setdefault(card, [])
     if not edits:
         return [], 0, {}
@@ -9978,6 +10007,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         # PAD-507: the score panel's lines go white when the game program paints them whole
         for card in _score_panel_cards(assets_dir):
             tree_edits.setdefault(card, [])
+        for card in _waiting_name_cards(assets_dir):   # PAD-2845: the waiting players' name lines
+            tree_edits.setdefault(card, [])
     # The game's own modes (item 145): staged timers / awards of the modes the
     # game shipped with - word patches in the game ELF, and the table's
     # operator-setting defaults (a battle timer) in the same ELF.
@@ -10436,7 +10467,9 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         log("Found %d recoloured text line(s) across %d radium scene(s) to "
             "write." % (sum(len(v) for v in color_edits.values()),
                         len(color_edits)), "info")
-    if tree_edits:
+    if tree_edits and _waiting_name_cards(assets_dir):
+        log("Practice mode: a waiting player's name on the scoreboard shrinks to fit its frame.", "info")
+    if any(tree_edits.values()):
         log("Found %d edit(s) from the Scenes window across %d scene(s) to write."
             % (sum(len(v) for v in tree_edits.values()), len(tree_edits)), "info")
     if layout_edits:
@@ -16397,7 +16430,11 @@ def _mode_select_cfg(menu, work, port=None, only=False, game_elf=None, text_edit
                 text = f.read()
         except OSError:
             text = ""
-        modes = _GMS.modes(text)
+        modes = _GMS.practice_modes(text)
+        kept = {m["value"] for m in modes}
+        left = [m["label"] for m in _GMS.modes(text) if m["value"] not in kept]
+        if left:                                        # PAD-2845: in the program, but its model never starts it
+            menu.log("Practice mode: %s left out. This model of the game cannot play it." % ", ".join(left), "info")
         # PAD-2371: a map with no practice entries needs no mode of the game's own, only a start menu PAD can draw
         # (Spike 3's Fallout, Star Wars and Transformers ports)
         mapped = bool(modes) or (getattr(menu, "no_practice", False) and _MSel.menu_fits(text))

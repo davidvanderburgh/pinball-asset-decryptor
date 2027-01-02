@@ -81,7 +81,7 @@ def test_every_way_a_row_goes_on_carries_them(card, how, monkeypatch):
         assert writes[t._off(va)].startswith(NOTE.encode() + b"\0") and len(writes[t._off(va)]) == room + 1
         assert "helpat\ttheme\t0x%08x\t%d\n" % (va, room) in cfg
     else:
-        assert re.search(r"^helpat\ttheme\t0x00000000\t\d+$", cfg, re.M)
+        assert re.search(r"^helpat\ttheme\t0x00000000\t0$", cfg, re.M)        # the row's room is MORE SETTINGS' to know
     assert "help\ttheme\t3\t3 = Mechagodzilla. %s\n" % NOTE in cfg
     assert SvM._our_row(s, {})["value_helps"] == list(s.live_help)
 
@@ -109,7 +109,7 @@ def test_the_runtime_rewrites_the_line(tmp_path):
          ' scnv_help[0].line[2] = "two and twenty letters in it"; scnv_live = (pm_addr)&v; strcpy(own, "note");',
          ' scnv_help_own(); puts(own); v = 2; scnv_help_own(); puts(own); v = 9; scnv_help_own(); puts(own);',
          ' v = 1; scnv_help_own(); puts(own);',
-         ' scnv_help[1].room = 20; scnv_help[1].line[1] = "A"; scnv_help[1].line[3] = "C";'
+         ' scnv_help[1].line[1] = "A"; scnv_help[1].line[3] = "C";'
          ' scnv_tlive = (pm_addr)&mset_word[2]; msub_slot[0].k = 1; msub_slot[0].help = (pm_addr)other;'
          ' msub_slot[0].help_room = msub_slot[1].help_room = 20; msub_slot[1].k = 2; msub_slot[1].help = (pm_addr)page;',
          ' mset_word[2] = 3; scnv_help_own(); scnv_help_shared(); puts(page); puts(mset_opt[2].help); puts(other);',

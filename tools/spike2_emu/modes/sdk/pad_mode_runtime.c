@@ -47783,7 +47783,7 @@ static int scnv_dated_note(void)
  * the row has none */
 static const char *scnv_help_due(unsigned w, pm_addr live, unsigned *v)
 {
-    if (!live || !scnv_help[w].room) return 0;
+    if (!live) return 0;
     *v = *(volatile const unsigned *)(unsigned long)live;
     if (*v < 1 || *v > scnv_sets || *v == scnv_help[w].put) return 0;
     return scnv_help[w].line[*v];
@@ -47795,7 +47795,7 @@ static void scnv_help_own(void)
     unsigned w, v;
     for (w = 0; w < 2; w++) {
         struct scnv_help *h = &scnv_help[w];
-        const char *s = h->at ? scnv_help_due(w, w ? scnv_tlive : scnv_live, &v) : 0;
+        const char *s = h->at && h->room ? scnv_help_due(w, w ? scnv_tlive : scnv_live, &v) : 0;
         if (!s) continue;
         if (!h->put) {
             unsigned long span = ((unsigned long)h->at & 0xffful) + h->room + 1u;

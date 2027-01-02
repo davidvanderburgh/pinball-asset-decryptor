@@ -3491,7 +3491,9 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  * every other show: a song's, or one a mode starts by name, takes the lights over and it comes back when that is over.
  * Several for one state play in turn. loop 1 = it comes round again; 0 = once each time the state begins. Attract is the
  * game's own word for it (the mode mask's attract bit, not the match's bits, as the attract flipper sounds read it), a
- * game is pm_in_game: in a tilt, or the match, the lights are the game's. */
+ * game is pm_in_game: in a tilt, or the match, the lights are the game's. So are they while the operator menu is open
+ * (value mode_mask_menu, 0x100: measured on Fallout LE 0.83, set from Service Select to the last Back, and in Guided
+ * Setup), where its light tests are. */
 static int str_starts(const char *s, const char *prefix);   /* below */
 #define CABS_MAX     128                      /* PAD-2637: 32 before the added songs had shows of their own */
 #define CAB_STEPS    128
@@ -3995,13 +3997,14 @@ static void cabs_requests(void)
     cabs_live = hits + vhits > 0;
 }
 
-/* PAD-2835: what the game is doing: in attract mode, in a game, or 0 neither (a tilt, the match, its start-up) */
+/* PAD-2835: what the game is doing: in attract mode, in a game, or 0 neither (a tilt, the match, the operator menu) */
 static int cab_state_read(void)
 {
     unsigned mask;
     if (!data("mode_mask")) return 0;
-    if (pm_in_game()) return CAB_IN_GAME;
     mask = *(volatile const unsigned short *)(unsigned long)data("mode_mask");
+    if (mask & (unsigned)pm_port_value("mode_mask_menu", 0x100)) return 0;    /* its light tests need the lights */
+    if (pm_in_game()) return CAB_IN_GAME;
     return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10))
            && !(mask & (unsigned)pm_port_value("mode_mask_game_end", 0x88)) ? CAB_ATTRACT : 0;
 }
@@ -4038,7 +4041,7 @@ static void cab_state_tick(void)
     if (now != cab_state.now) {
         if (cab_run.on && cab_run.state)
             cabs_stop(now == CAB_IN_GAME ? "a game started" : now ? "the game is back in attract mode"
-                      : cab_state.now == CAB_ATTRACT ? "attract mode is over" : "the game is over, or tilted");
+                      : cab_state.now == CAB_ATTRACT ? "attract mode is over, or a menu is open" : "the game is over, tilted, or a menu is open");
         cab_state.now = now;
         cab_state.since = pm_ms();
         cab_state.turn = 0;

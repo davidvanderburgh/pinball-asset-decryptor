@@ -128,7 +128,7 @@ def _c_driver(cfg, script):
         "    }", "    return 0;", "}", ""])
 
 
-ATTRACT, GAME, MATCH = 0x10, 0x04, 0x98
+ATTRACT, GAME, MATCH, MENU = 0x10, 0x04, 0x98, 0x100
 
 
 def _play(tmp_path, shows, script):
@@ -153,6 +153,14 @@ def test_a_song_show_takes_over_a_games_show_and_gives_it_back(tmp_path):
     # a mode's "stop my show" ends a song's or a mode's, never the game's background one
     assert got[:4] == ["0:-", "1000:Play", "4000:Song", "stop:1"]
     assert got[4] == "5000:Play" and got[-1] == "stop:0"
+
+
+def test_the_operator_menu_gets_the_lights_to_itself(tmp_path):
+    """Its light tests would be hidden under a show. In a game too: Service Select opens it over one."""
+    got = _play(tmp_path, [_show("Idle", "attract"), _show("Play", "game")],
+                [(0, ATTRACT, 0, 0), (3000, ATTRACT | MENU, 0, 0), (5000, ATTRACT, 0, 0), (8000, GAME, 1, 0),
+                 (11000, GAME | MENU, 1, 0), (14000, GAME, 1, 0)])
+    assert got == ["0:-", "1000:Idle", "3000:-", "6000:Idle", "8000:-", "9000:Play", "11000:-", "15000:Play"]
 
 
 def test_attract_shows_take_turns_with_no_dark_tick_between(tmp_path):

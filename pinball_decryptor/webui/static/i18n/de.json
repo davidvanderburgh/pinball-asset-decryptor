@@ -19209,5 +19209,22 @@
 "The project has changed since this was opened. Close this and open it again.": "Das Projekt hat sich seit dem Öffnen geändert. Schließe das hier und öffne es neu.",
 "Wait until the job that is running is done.": "Warte, bis der laufende Auftrag fertig ist.",
 "There is nothing left in the box.": "Im Rahmen ist nichts mehr übrig.",
-"This animation has no pictures to fill.": "Diese Animation hat keine Bilder zum Füllen."
+"This animation has no pictures to fill.": "Diese Animation hat keine Bilder zum Füllen.",
+"(pick one)": "(Auswählen)",
+"Attract mode": "Attract-Modus",
+"Bring in the attract lights": "Attract-Lichter übernehmen",
+"Light shows of your own for the cabinet's expression lights - the blades down its sides and the speaker lights. Each one plays with a song, in attract mode or while a game is played.": "Eigene Lichtshows für die Expression Lights des Gehäuses: die Leisten an den Seiten und die Lautsprecherlichter. Jede läuft zu einem Song, im Attract-Modus oder während eines Spiels.",
+"Starts this project's card in the emulator without your changes, records its cabinet lights in attract mode for two minutes, and makes a show of them for you to change. The emulator stops when it is done.": "Startet die Karte dieses Projekts ohne Ihre Änderungen im Emulator, nimmt zwei Minuten lang die Gehäuselichter im Attract-Modus auf und macht daraus eine Show, die Sie ändern können. Danach stoppt der Emulator.",
+"What starts this show. Attract mode: it plays while nobody is playing. While a game is played: it plays when no song with a show of its own is on. A song: the game starts the show whenever it plays this sound, from the song's start. Songs you replaced or added in the Audio tab are listed too.": "Was diese Show startet. Attract-Modus: Sie läuft, solange niemand spielt. Während eines Spiels: Sie läuft, wenn gerade kein Song mit eigener Show spielt. Ein Song: Das Spiel startet die Show am Anfang des Songs, sooft es ihn spielt. Songs, die Sie auf der Audio-Seite ersetzt oder hinzugefügt haben, stehen auch in der Liste.",
+"When its steps are over, start them again. Several shows for attract mode, or for a game, take turns. Off: it plays once each time attract mode or a game starts.": "Beginnt von vorn, wenn die Schritte zu Ende sind. Mehrere Shows für den Attract-Modus oder für ein Spiel wechseln sich ab. Aus: Sie läuft jedes Mal einmal, wenn der Attract-Modus oder ein Spiel beginnt.",
+"No song goes with it, so it plays here without sound.": "Kein Song gehört dazu, daher läuft sie hier ohne Ton.",
+"No shows yet. New show… makes one: pick what it plays with, then its steps.": "Noch keine Shows. Neue Show… legt eine an: Wählen Sie, wozu sie läuft, dann ihre Schritte.",
+"Starting the game in the emulator, without your changes. Its attract lights are recorded once they are on.": "Das Spiel startet im Emulator, ohne Ihre Änderungen. Die Attract-Lichter werden aufgenommen, sobald sie an sind.",
+"Recording the attract lights for {} s...": "Die Attract-Lichter werden {} s lang aufgenommen...",
+"Recorded the game's attract lights ({} s) and made a show of them for attract mode.": "Die Attract-Lichter des Spiels wurden aufgenommen ({} s) und sind jetzt eine Show für den Attract-Modus.",
+"This project has room for no more shows: delete one first.": "In diesem Projekt ist kein Platz für weitere Shows. Löschen Sie zuerst eine.",
+"**Attract mode**: the show plays while nobody is playing, and stops when a game starts or the operator menu is opened.": "**Attract-Modus**: Die Show läuft, solange niemand spielt, und hört auf, wenn ein Spiel beginnt oder das Betreibermenü geöffnet wird.",
+"Several shows for attract mode, or for a game, take turns.": "Mehrere Shows für den Attract-Modus oder für ein Spiel wechseln sich ab.",
+"**While a game is played**: the show plays through the game. When a song that has a show of its own comes on, that show takes over, and this one comes back after it.": "**Während eines Spiels**: Die Show läuft das ganze Spiel über. Kommt ein Song mit eigener Show, übernimmt diese, und danach kommt diese Show zurück.",
+"**Record**, **Bring in the attract lights**: starts this project's card in the emulator without your changes, records the game's own attract lights for two minutes, and makes a show of them for you to change.": "**Aufnehmen**, **Attract-Lichter übernehmen**: startet die Karte dieses Projekts ohne Ihre Änderungen im Emulator, nimmt zwei Minuten lang die Attract-Lichter des Spiels auf und macht daraus eine Show, die Sie ändern können."
 }

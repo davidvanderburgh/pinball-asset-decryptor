@@ -3967,6 +3967,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         card = self._card()
         # PAD-2115: "apply my edits" - the project's edits as an override set, no card built
         ovr = self._overrides_wanted() if prepare is None else None
+        stock = self._stock_run             # PAD-2835: nobody is there to press Guided Setup away
         # sound on, and the panel's volume / Mute follow it LIVE through
         # audio_ctl.json, as on Spike 2 - deciding Mute once at Start meant a
         # box unticked after Start never sounded (David). Off only for the
@@ -4043,7 +4044,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                             self._paint_run_btn()))
                         return
                     mode_so, mode_files = got
-                walk = False
+                walk = stock
                 if prepare is not None:
                     more = self._s3_prepare(prepare, card)
                     if more is None:

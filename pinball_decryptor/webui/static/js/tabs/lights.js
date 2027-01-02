@@ -42,7 +42,7 @@ const TIP = {
   saveFile: "Saves shows to a .json file, to keep as a backup or load into another project.",
   saveNone: "There are no shows of yours to save yet.",
   record: "Record what the game in the emulator shows on this cabinet's lights now (attract, or a game): start this project's card with Run in emulator first. The recording stays in this project and plays on any cabinet's lights, this one's or another game's.",
-  attract: "Starts this project's card in the emulator without your changes, records its cabinet lights in attract mode for a minute, and makes a show of them for you to change. The emulator stops when it is done.",
+  attract: "Starts this project's card in the emulator without your changes, records its cabinet lights in attract mode for two minutes, and makes a show of them for you to change. The emulator stops when it is done.",
   recPick: "A recording of this game's own lights: play it here, then make it a show of yours.",
   fromRec: "A show of yours that plays this recording, over and over: pick what it plays with, cut it, or copy it to another game's project.",
   recDel: "Takes it out of this project. Shows that play it go dark.",

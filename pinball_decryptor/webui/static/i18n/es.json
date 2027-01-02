@@ -19209,5 +19209,22 @@
 "The project has changed since this was opened. Close this and open it again.": "El proyecto ha cambiado desde que se abrió esto. Ciérralo y ábrelo de nuevo.",
 "Wait until the job that is running is done.": "Espera a que termine la tarea en curso.",
 "There is nothing left in the box.": "No queda nada en el cuadro.",
-"This animation has no pictures to fill.": "Esta animación no tiene imágenes que llenar."
+"This animation has no pictures to fill.": "Esta animación no tiene imágenes que llenar.",
+"(pick one)": "(elige uno)",
+"Attract mode": "Modo de atracción",
+"Bring in the attract lights": "Traer las luces del modo de atracción",
+"Light shows of your own for the cabinet's expression lights - the blades down its sides and the speaker lights. Each one plays with a song, in attract mode or while a game is played.": "Espectáculos de luces propios para las luces de expresión del mueble: las tiras de los lados y las luces de los altavoces. Cada uno suena con una canción, en el modo de atracción o mientras se juega una partida.",
+"Starts this project's card in the emulator without your changes, records its cabinet lights in attract mode for two minutes, and makes a show of them for you to change. The emulator stops when it is done.": "Inicia la tarjeta de este proyecto en el emulador sin tus cambios, graba durante dos minutos las luces del mueble en el modo de atracción y hace con ellas un espectáculo que puedes cambiar. Al terminar, el emulador se detiene.",
+"What starts this show. Attract mode: it plays while nobody is playing. While a game is played: it plays when no song with a show of its own is on. A song: the game starts the show whenever it plays this sound, from the song's start. Songs you replaced or added in the Audio tab are listed too.": "Qué inicia este espectáculo. Modo de atracción: se ve mientras nadie juega. Mientras se juega una partida: se ve cuando no suena una canción con espectáculo propio. Una canción: el juego lo inicia desde el principio de la canción cada vez que la toca. Las canciones que cambiaste o añadiste en la pestaña Audio también están en la lista.",
+"When its steps are over, start them again. Several shows for attract mode, or for a game, take turns. Off: it plays once each time attract mode or a game starts.": "Cuando terminan sus pasos, vuelve a empezar. Varios espectáculos para el modo de atracción, o para una partida, se turnan. Desactivado: se ve una vez cada vez que empieza el modo de atracción o una partida.",
+"No song goes with it, so it plays here without sound.": "No lleva canción, así que aquí se ve sin sonido.",
+"No shows yet. New show… makes one: pick what it plays with, then its steps.": "Aún no hay espectáculos. Nuevo espectáculo… crea uno: elige con qué se ve y luego sus pasos.",
+"Starting the game in the emulator, without your changes. Its attract lights are recorded once they are on.": "El juego se está iniciando en el emulador, sin tus cambios. Sus luces del modo de atracción se graban en cuanto se encienden.",
+"Recording the attract lights for {} s...": "Grabando las luces del modo de atracción durante {} s...",
+"Recorded the game's attract lights ({} s) and made a show of them for attract mode.": "Se grabaron las luces del modo de atracción del juego ({} s) y ahora son un espectáculo para el modo de atracción.",
+"This project has room for no more shows: delete one first.": "En este proyecto no caben más espectáculos: borra uno primero.",
+"**Attract mode**: the show plays while nobody is playing, and stops when a game starts or the operator menu is opened.": "**Modo de atracción**: el espectáculo se ve mientras nadie juega y se detiene cuando empieza una partida o se abre el menú del operador.",
+"Several shows for attract mode, or for a game, take turns.": "Varios espectáculos para el modo de atracción, o para una partida, se turnan.",
+"**While a game is played**: the show plays through the game. When a song that has a show of its own comes on, that show takes over, and this one comes back after it.": "**Mientras se juega una partida**: el espectáculo se ve durante toda la partida. Cuando suena una canción con espectáculo propio, ese toma el relevo, y este vuelve después.",
+"**Record**, **Bring in the attract lights**: starts this project's card in the emulator without your changes, records the game's own attract lights for two minutes, and makes a show of them for you to change.": "**Grabar**, **Traer las luces del modo de atracción**: inicia la tarjeta de este proyecto en el emulador sin tus cambios, graba durante dos minutos las luces del modo de atracción del juego y hace con ellas un espectáculo que puedes cambiar."
 }

@@ -758,15 +758,16 @@ class LightsTab(PatternCalls, TabService):
         return CR.save(folder, CR.free_name(folder, label + what), label, places, data)
 
     # -- PAD-2835: the game's own attract lights, in one press ---------------------------------------------------------
-    #: the longest a card may take to reach attract, s (a Spike 3 card's first start fills its cache: many minutes), how
-    #: long the lights must have been lit by then, and how long a look at them takes
-    ATTRACT_WAIT, ATTRACT_LIT, ATTRACT_LOOK = 2400, 20, 2
+    #: the longest the emulator may take to begin, and a card to reach attract, s (a Spike 3 card's first start fills its
+    #: cache: many minutes), how long the lights must have been lit by then, and how long a look at them takes
+    ATTRACT_START, ATTRACT_WAIT, ATTRACT_LIT, ATTRACT_LOOK = 180, 2400, 20, 2
 
     @rpc
-    def attract_lights(self, seconds=60):
+    def attract_lights(self, seconds=120):
         """Bring in the game's own attract lights: the project's card is started in the emulator as it came (none of the
         project's changes: a show of his already on attract would be what is recorded), its cabinet lights are recorded
-        in attract, and the recording becomes a show for attract mode. The emulator is stopped after."""
+        in attract (two minutes: AC/DC's attract comes round every 75 s), and the recording becomes a show for attract mode.
+        The emulator is stopped after."""
         if self._maker():  # parity: cabrec.sh reads Stern's node boards on Stern's rig; the others' games drive theirs by code
             return False
         from ...plugins.stern import mode_project as MP
@@ -818,6 +819,8 @@ class LightsTab(PatternCalls, TabService):
             seen = seen or up or busy
             if error or (seen and not up and not busy):
                 raise CR.RecError(error or "the emulator stopped before the game reached attract mode")
+            if not seen and time.monotonic() - t0 > self.ATTRACT_START:
+                raise CR.RecError("the emulator did not start")
             if not up:
                 continue
             s3 = getattr(emu, "_s3_slot", None) if spike3 else None  # parity: dispatch, each era has its own rig

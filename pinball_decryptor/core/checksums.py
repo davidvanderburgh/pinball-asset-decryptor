@@ -98,6 +98,8 @@ VOICE_STUDIO_DIR = "Voice studio"
 # "Cut songs" holds the parts of songs "Use part of a song" saved (core.
 # song_cut, PAD-2313): the user's own sounds for the card's slots.
 CUT_SONGS_DIR = "Cut songs"
+# "Mix desk" holds the sounds the mix desk made from several files, and how each was made (core.mix_desk, PAD-2780).
+MIX_DESK_DIR = "Mix desk"
 # The time machine (core.time_machine, PAD-2343): its copies of the project, and
 # the user's own picked files it brought back beside a newer version of them.
 TIME_MACHINE_DIR = ".timemachine"
@@ -137,7 +139,7 @@ NON_ASSET_DIRS = frozenset({"build", ".hydrate", "card_files", "logs",
                             VOICE_STUDIO_DIR,
                             MUSIC_MODE_FILES_DIR, RANDOM_CLIP_FILES_DIR,
                             ATTRACT_FILES_DIR, TEAM_FILES_DIR,
-                            SPLIT_SONGS_DIR, MADE_PICTURES_DIR, MADE_SOUNDS_DIR, CUT_SONGS_DIR,
+                            SPLIT_SONGS_DIR, MADE_PICTURES_DIR, MADE_SOUNDS_DIR, CUT_SONGS_DIR, MIX_DESK_DIR,
                             CUT_CLIPS_DIR, RECORDED_CLIPS_DIR, CUTOUTS_DIR, STILL_CLIPS_DIR, CUTTING_ROOM_DIR, CLIP_SOUNDS_DIR, FILM_LINES_DIR, APRON_DIR, TRANSLITE_DIR,
                             TIME_MACHINE_DIR,
                             RESTORED_FILES_DIR, MERGED_FILES_DIR, FROM_CARD_DIR}) | VCS_DIRS

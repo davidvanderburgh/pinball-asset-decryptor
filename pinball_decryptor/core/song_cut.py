@@ -25,17 +25,18 @@ class CutError(Exception):
     """What went wrong, in a sentence for the window."""
 
 
-def decode(src, dest, cancelled=lambda: False):
+def decode(src, dest, cancelled=lambda: False, rate=None, lacks="Using part of a song needs ffmpeg, and PAD cannot find it."):
     """The sound of *src* as a 16-bit mono or stereo WAV in the file *dest*: ``True``, or ``False`` when *cancelled*
-    said to stop."""
+    said to stop.  *rate*: samples a second, when not the sound's own.  *lacks*: what is said when ffmpeg is."""
     from .audio import _CREATE_FLAGS, find_ffmpeg
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
-        raise CutError("Using part of a song needs ffmpeg, and PAD cannot find it.")
+        raise CutError(lacks)
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(
             [ffmpeg, "-v", "error", "-nostdin", "-y", "-i", os.path.abspath(src), "-vn", "-map", "0:a:0?",
-             "-af", "aformat=sample_fmts=s16:channel_layouts=stereo|mono", "-acodec", "pcm_s16le", "-f", "wav", dest],
+             "-af", "aformat=sample_fmts=s16:channel_layouts=stereo|mono", "-acodec", "pcm_s16le",
+             *(["-ar", str(rate)] if rate else []), "-f", "wav", dest],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err, creationflags=_CREATE_FLAGS)
         try:
             while True:

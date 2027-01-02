@@ -6,6 +6,7 @@ import { html, useEffect, useRef, useState, Button, Check, Icon, Modal, Note, Pr
 import { kOf, largest } from "../core/cropbox.js";
 import { filled, lengths, moved, starts } from "../core/cutroom.js";
 import { TimeBox } from "../core/kept.js";
+import { usePartsEdit } from "../core/partsedit.js";
 import { showTime } from "../core/songtime.js";
 import { CropBox, Cutter, lengthNote } from "./clip_cut.js";
 
@@ -27,7 +28,6 @@ const T = {
   fade: "How long the fade takes, in seconds.",
   find: "Opens a window to pick the file from where it is now.",
 };
-const SEND = 250;               // ms without a change before Python hears of it
 const SHORTEST = 0.1, LONGEST = 600, MOST = 20;     // core/cutting_room.py
 const FADES = [0.25, 0.5, 1, 2];
 const PLACES = [{ value: "top", label: "Top" }, { value: "middle", label: "Middle" }, { value: "bottom", label: "Bottom" }];
@@ -218,49 +218,14 @@ function PartBar({ p, i, src, change }) {
 }
 
 export function CuttingRoomModal({ v, plays, proxyFormat }) {
-  const [parts, setParts] = useState(v.parts);
   const [sel, setSel] = useState(0);
   const [view, setView] = useState("all");
   const [err, setErr] = useState("");
-  const [back, setBack] = useState([]);                  // the parts as they were, for Undo
-  const now = useRef(v.parts), sent = useRef(v.parts), timer = useRef(0), seq = useRef(v.seq);
   const head = useRef(null), seekRef = useRef(null);
   const busy = v.busy || v.saving;
-
-  // Python hears of a change when the hand is still for a moment; one step of Undo is one of those
-  const flush = async () => {
-    clearTimeout(timer.current); timer.current = 0;
-    if (sent.current === now.current) return;
-    const was = sent.current;
-    sent.current = now.current;
-    setBack((all) => [...all.slice(-49), was]);
-    await call("video.room_change", now.current);
-  };
-  const edit = (next) => {
-    setErr("");
-    now.current = next; setParts(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, SEND);
-  };
-  const undo = async () => {
-    await flush();
-    setBack((all) => {
-      if (!all.length) return all;
-      const to = all[all.length - 1];
-      now.current = sent.current = to; setParts(to);
-      call("video.room_change", to);
-      return all.slice(0, -1);
-    });
-  };
-  useEffect(() => {
-    if (v.seq === seq.current) return;
-    if (seq.current) { const was = sent.current; setBack((all) => [...all, was]); }
-    seq.current = v.seq;
-    now.current = sent.current = v.parts;
-    setParts(v.parts);
-    setSel(v.pick || (v.parts[0] || {}).id || 0);
-  }, [v.seq]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const { now: parts, cur: now, edit: put, flush, undo, canUndo } = usePartsEdit({ value: v.parts, seq: v.seq, rpc: "video.room_change",
+    onTake: (got) => setSel(v.pick || (got[0] || {}).id || 0) });
+  const edit = (next) => { setErr(""); put(next); };
 
   const i = Math.max(0, parts.findIndex((p) => p.id === sel)), p = parts[i] || null;
   const src = p ? v.sources[p.source] || {} : {};
@@ -288,7 +253,7 @@ export function CuttingRoomModal({ v, plays, proxyFormat }) {
   const drop = () => { setSel((parts[i + 1] || parts[i - 1] || {}).id || 0); edit(parts.filter((x) => x.id !== p.id)); };
   const error = err || v.error, full = parts.length >= MOST;
   return html`<${Modal} title=${`Cutting room: ${v.slot}`} icon="film" cls="cc-modal cr-modal" xwide sticky onClose=${close}
-    footer=${html`<${Button} kind="ghost" icon="undo" title=${T.undo} disabled=${busy || (!back.length && parts === sent.current)} onClick=${undo}>Undo<//>
+    footer=${html`<${Button} kind="ghost" icon="undo" title=${T.undo} disabled=${busy || !canUndo} onClick=${undo}>Undo<//>
       <${Button} kind="ghost" title=${T.over} disabled=${busy || !parts.length} onClick=${() => { edit([]); setView("all"); }}>Start over<//>
       <span class="grow">${v.saving ? html`<div class="row"><span class="small muted nw">Making the clip…</span><${Progress} pct=${v.pct} /></div>` : null}</span>
       <${Button} title=${T.close} onClick=${close}>${v.saving ? "Cancel" : "Close"}<//>

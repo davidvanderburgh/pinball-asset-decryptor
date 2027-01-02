@@ -266,6 +266,9 @@ build.
   - **Snap to the beat** puts the ends on a beat of the song when you drag them. It is on by default; hold Alt to put them anywhere. A time you type is used as it is.
   - **As long as the original** makes it the length of the sound it replaces.
   - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
+- **Mix desk...** (right-click a sound, or **Mix...** above the replacement) joins several sounds into one, such as a medley of three songs with a callout over it.
+  - Put sounds in the row with a cut or a crossfade between them, and lay others over it. Each part has its own loudness and fades.
+  - The mix is saved in the project's `Mix desk` folder. Open it on the same sound again to change it.
 - **Make a sound…** makes a new effect or a piece of music from your words. See [Making a sound](#making-a-sound).
 - **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement. Each part shows its waveform with level bars as it plays, and a click on it jumps to that spot.
 

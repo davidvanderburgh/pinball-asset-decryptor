@@ -218,6 +218,19 @@ HELP_CONTENT = {
             "makes it the sound's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a song…** on the same sound again.",
         ]),
+        ("Mix desk", [
+            "**Mix desk…** joins several sounds into one, such as a medley of three songs with a callout over it. "
+            "Right-click a sound and pick it, or press **Mix…** above the replacement.",
+            "- **Add to the row…** puts sounds one after the other. Drag a block to move it. "
+            "The round button between two blocks picks a cut or a crossfade.\n"
+            "- **Add over it…** lays a sound over the row, at the white line. Drag it to another time. "
+            "**Lower the row under it** makes the music quieter while it plays.\n"
+            "- Click a block to choose which part of its file plays, how loud it is and how it fades in and out.\n"
+            "- **Play** plays the mix just as it will be saved.\n"
+            "- **Use in this slot** saves the mix in the project's **Mix desk** folder and "
+            "makes it the sound's replacement. Your own files are not changed.\n"
+            "- To change it later, open **Mix desk…** on the same sound again.",
+        ]),
         ("Voice studio", [
             "**Voice studio…** makes a callout for the selected sound, without another program.",
             "- **Type a line**: a voice on this computer speaks it. Pick the voice and "

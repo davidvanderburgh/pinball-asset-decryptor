@@ -209,6 +209,7 @@ NAMES = (
     _n("pad-decprobe-", APP, "video decoder check"),
     _n("pad-audio-", APP, "Audio tab scratch"),
     _n("pad-songcut-", APP, "Audio tab: the song open in Use part of a song"),
+    _n("pad-mixdesk-", APP, "Audio tab: the sounds open in the Mix desk"),
     _n("pad-fonts-", APP, "Text fonts scratch"),
     _n("pad-attract-look-", APP, "Attract slide look previews"),
     _n("pad-attract-play-", APP, "Attract play-through pictures"),

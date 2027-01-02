@@ -526,6 +526,7 @@ CORE_ROWS = [
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Callouts from a movie", _core("line_draft")),     # PAD-2654 every maker with Replace Audio, Replace Video and transcribe
+    ("Music from a movie", _core("film_music")),     # PAD-2779 every maker with Replace Audio and Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker

@@ -185,6 +185,9 @@ def test_the_tab_sets_the_times(project):
         def _project(self):
             return project
 
+        def _modes(self):                # PAD-2778: a save refreshes the Modes tab; there is none here
+            return None
+
         def log(self, *_a, **_k):
             pass
 

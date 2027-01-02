@@ -70,22 +70,33 @@ def listen(path, name=None, cancelled=lambda: False):
     """The :class:`Sound` of the file *path*, or None when it has none or is silent."""
     import numpy as np
     x = _samples(path, cancelled)
-    hop = int(RATE * HOP)
-    n = len(x) // hop
+    n = int(len(x) / (RATE * HOP))
     if n < 2 or float(np.abs(x).max()) < 1e-3:
         return None
-    frames = x[:n * hop].reshape(n, hop)
-    power = (frames ** 2).mean(1)
-    size = 1024
-    padded = np.zeros((n, size), np.float32)
-    padded[:, :hop] = frames * np.hanning(hop)[None]
-    spec = np.abs(np.fft.rfft(padded, axis=1))
-    freq = np.fft.rfftfreq(size, 1.0 / RATE)
-    bright = (spec * freq).sum(1) / np.maximum(spec.sum(1), 1e-6)
-    edges = np.unique(np.geomspace(2, spec.shape[1], 17).astype(int))
-    bands = np.log1p(100 * np.stack([spec[:, a:b].mean(1) for a, b in zip(edges, edges[1:])], 1))
-    busy = np.concatenate([[0.0], np.maximum(bands[1:] - bands[:-1], 0).mean(1)])
-    return Sound(name or path, len(x) / RATE, power, busy, bright)
+    return Sound(name or path, len(x) / RATE, *rows_of(x, n))
+
+
+def rows_of(x, n):
+    """The rows ``(power, busy, bright)`` of a :class:`Sound`, *n* numbers each, of the samples *x* (-1 to 1, or int16).
+    Past the end of *x* is silence."""
+    import numpy as np
+    hop, size = int(RATE * HOP), 1024
+    window, freq = np.hanning(hop).astype(np.float32), np.fft.rfftfreq(size, 1.0 / RATE)
+    edges = np.unique(np.geomspace(2, size // 2 + 1, 17).astype(int))
+    scale = 32768.0 if x.dtype == np.int16 else 1.0
+    out, last = [], None
+    for first in range(0, n, 4000):                             # a whole film at once would need gigabytes
+        at = np.round(np.arange(first, min(n, first + 4000)) * RATE * HOP).astype(int)      # a hop is not a whole number
+        part = x[at[0]:at[-1] + hop].astype(np.float32) / scale
+        part = np.pad(part, (0, at[-1] + hop - at[0] - len(part)))
+        frames = part[(at - at[0])[:, None] + np.arange(hop)[None]]
+        spec = np.abs(np.fft.rfft(frames * window, size, axis=1))
+        bands = np.log1p(100 * np.stack([spec[:, a:b].mean(1) for a, b in zip(edges, edges[1:])], 1))
+        before = np.concatenate([bands[:1] if last is None else last, bands[:-1]])
+        last = bands[-1:]
+        out.append(((frames ** 2).mean(1), np.maximum(bands - before, 0).mean(1),
+                    (spec * freq).sum(1) / np.maximum(spec.sum(1), 1e-6)))
+    return tuple(np.concatenate(rows) for rows in zip(*out))
 
 
 def _means(row, a, b):

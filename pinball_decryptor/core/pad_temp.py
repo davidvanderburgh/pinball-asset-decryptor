@@ -188,6 +188,7 @@ NAMES = (
     _n("pad-share-", SHARED, "shared build staging"),
     _n("pad-ssh-", SHARED, "card over the network staging"),
     _n("pad_grow_", SHARED, "card grow staging"),
+    _n("pad_debugfs_", SHARED, "the commands that put files on a card"),
     _n("pad_luks_", SHARED, "encrypted card staging"),
     _n("pad_pinned_", SHARED, "card grow check"),
     _n("pad_remove_", SHARED, "card files taken off"),

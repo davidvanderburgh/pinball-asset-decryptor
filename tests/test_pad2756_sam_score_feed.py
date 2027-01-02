@@ -26,6 +26,7 @@ from tests.webui_harness import web_app
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROMS = os.environ.get("PAD_SAM_ROMS", "")
 SITES = dict(audit=0x1000, hsbuf=0x1100, hsdone=0x1200, match=0x1300, step=0x1400)
+TABLE, DRAWN = 0x1500, 0x01002344                          # the page table's word for the initials page; its function
 FIRST, SECOND = 0xE3A00001, 0xE3A01002                      # mov r0, #1 / mov r1, #2: they work anywhere
 
 
@@ -39,13 +40,14 @@ def _image(size=0x900000):
     out[0x100000:0x110000] = b"\xff" * 0x10000              # the gap after the program
     for site in SITES.values():
         struct.pack_into("<2I", out, site, FIRST, SECOND)
+    struct.pack_into("<I", out, TABLE, DRAWN)
     return out
 
 
 @pytest.fixture
 def found(monkeypatch):
     sites = FP.Sites(players=1, printf=0x04001000, fields=(0,) * 6, alphabets=(0, 0), hsbuf_reg=4,
-                     hooks=tuple(SITES.values()), **SITES)
+                     table=TABLE, drawn=DRAWN, hooks=tuple(SITES.values()), **SITES)
     monkeypatch.setattr(FP, "find", lambda data: sites)
     return sites
 
@@ -89,7 +91,7 @@ def test_the_game_is_known_when_its_file_has_moved(project, tmp_path):
 # ---- the program in the file
 def test_the_program_was_built_from_its_source():
     text = b""
-    for name in ("sam_feed.c", "sam_feed.ld"):
+    for name in ("sam_feed.h", "sam_feed.c", "sam_ask.c", "sam_feed.ld"):
         with open(os.path.join(ROOT, "tools", "sam_feed", name), "rb") as f:
             text += f.read().replace(b"\r", b"")
     with open(os.path.join(os.path.dirname(FP.blob_path()), "source.sha256"), encoding="ascii") as f:
@@ -105,6 +107,15 @@ def test_only_what_the_ticks_need_is_put_in(found, initials, live, hooked):
     changes = FP.patch(image, "Metallica 1.70", "mtl_170", initials=initials, live=live)
     at = 0x100000 + 16
     size = os.path.getsize(FP.blob_path())
+    asking = os.path.getsize(FP.blob_path("sam_ask.bin"))
+    page, = struct.unpack_from("<I", image, TABLE)          # PAD-2822: "Send scores?" is a program of its own
+    there = image.find(struct.pack("<I", FP.ASK_MAGIC))
+    if initials:
+        assert at + size <= there < page - 0x04000000 < there + asking
+        # the page jumps on to the game's own initials page when no question is up
+        assert struct.pack("<2I", FP.JUMP, DRAWN) in image[there:there + asking]
+    else:
+        assert page == DRAWN and there < 0
     for name, site in SITES.items():
         jump, to = struct.unpack_from("<2I", image, site)
         if name in hooked:
@@ -117,7 +128,39 @@ def test_only_what_the_ticks_need_is_put_in(found, initials, live, hooked):
     for a, b, delta in changes:
         assert sum(image[a:b]) - sum(old[a:b]) == delta
         want[a:b] = image[a:b]
-    assert want == image and len(changes) == 1 + len(hooked)
+    assert want == image and len(changes) == 1 + len(hooked) + 2 * initials
+
+
+def test_the_question_fits_family_guys_second_gap():
+    """PAD-2822: Family Guy has two gaps, of 3300 and 2336 bytes: one program for each, starting 16 bytes in."""
+    for name, room in (("sam_feed.bin", 3300), ("sam_feed_port.bin", 3300), ("sam_ask.bin", 2336)):
+        assert os.path.getsize(FP.blob_path(name)) <= room - 16, name
+
+
+@pytest.mark.parametrize("port,name,plays", [("wof_500", "sam_ask_tune.bin", 29), ("wof_500f", "sam_ask_tune.bin", 29),
+                                             ("wof_300", "sam_ask.bin", 53), ("mtl_170", "sam_ask.bin", 53)])
+def test_wheel_of_fortune_plays_a_tune_by_number(found, port, name, plays):
+    """It has no high score music. The others play theirs for an event, here 53."""
+    found.events = (53, 54)
+    image = _image()
+    FP.patch(image, "x", port, initials=True)
+    there = image.find(struct.pack("<I", FP.ASK_MAGIC))
+    head = struct.unpack_from(FP.ASK_HEAD, image, there)
+    assert head[1] == os.path.getsize(FP.blob_path(name)) and head[-3:-1] == (plays, 54)
+
+
+def test_the_question_goes_where_there_is_room_for_it(found):
+    image = _image()
+    image[0x100000:0x110000] = b"\x11" * 0x10000
+    image[0x90000:0x90000 + 3300], image[0xA0000:0xA0000 + 2336] = b"\xff" * 3300, b"\xff" * 2336
+    alone = bytearray(image)
+    FP.patch(image, "Family Guy 12.0", "fg_1200al", initials=True, live=True)
+    assert [image.find(struct.pack("<I", m)) >> 12 for m in (FP.MAGIC, FP.ASK_MAGIC)] == [0x90, 0xA0]
+    alone[0xA0000:0xA0000 + 2336] = b"\x11" * 2336
+    before = bytes(alone)
+    with pytest.raises(FP.NotFound, match="no room"):
+        FP.patch(alone, "Family Guy 12.0", "fg_1200al", initials=True)
+    assert alone == before                                  # refused before anything is written
 
 
 def test_a_file_with_the_feed_or_with_no_room_is_refused(found):
@@ -141,7 +184,7 @@ def test_it_goes_into_sterns_own_files(path):
         data = f.read()
     image, (game, port) = bytearray(data), F.names(sam.identify(path))
     changes = FP.patch(image, game, port, initials=True, live=True)
-    assert len(changes) == 6 and len(image) == len(data)
+    assert len(changes) == 8 and len(image) == len(data)
     sam_sound.fix_checksums(image, changes, sam_sound.has_trailer(data))
 
 
@@ -206,6 +249,10 @@ def test_the_network_tab_on_sam(tmp_path, project):
         assert n["sam"] and n["relay"] and not n["spike1"] and "serial plug" in n["intro"]
         assert write_settings.staged(mfr, project) == [
             ("Score feed: each game's final scores go to the relay, players asked for their initials", "Network")]
+
+
+def test_the_tip_says_what_the_display_asks():
+    assert "Send scores?" in F.INITIALS_TIP and "not sent" in F.INITIALS_TIP
 
 
 def test_what_the_server_gets_is_described_for_sam():

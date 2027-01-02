@@ -528,3 +528,44 @@ def test_every_maker_offered_has_its_part():
 def test_the_page_says_the_games_title(game, said):
     from pinball_decryptor.webui.tabs.network import _game_name
     assert _game_name(game) == said
+
+
+def test_two_undos_in_a_row_work_though_the_first_makes_the_folder_anew(box, monkeypatch):
+    m = _made(box, "bof")
+    folder = m.root / _godot_path().lstrip("/").rsplit("/", 1)[0]
+    saves = {}
+
+    def take(machine, *a, **k):
+        name = "backup%d" % len(saves)
+        saves[name] = machine.got(_godot_path())
+        return {"path": name}
+
+    def restore(machine, path):
+        folder.rename(str(folder) + ".old%d" % len(saves))      # a new folder, as a restore makes one
+        machine.put(_godot_path(), saves.pop(path))
+    monkeypatch.setattr(machine_backups, "take", take)
+    monkeypatch.setattr(machine_backups, "restored", lambda *a: None)
+    monkeypatch.setattr(machine_care, "restore_settings", restore)
+    first = H.read(m)
+    one, back1 = H.change(m, first["stamp"], 0, 0, ["ZED"])
+    _two, back2 = H.change(m, one["stamp"], 0, 0, ["YAK"])
+    assert lines(H.undo(m, back2, [back1])["tables"][0])[0][0] == ["ZED"]
+    assert H.undo(m, back1)["stamp"] == first["stamp"]
+
+
+@pytest.mark.parametrize("assets", [False, True])
+@pytest.mark.parametrize("name, file", [("beetlejuice", "beetlejuice_scores.json"), ("scooby", "settings.json")])
+def test_the_scores_are_in_the_backup_whatever_the_folders(box, name, file, assets):
+    m = _made(box, name)
+    if assets:
+        (m.root / "game/code/assets").mkdir()
+    _rc, said = m.sh("cd /game/.. && " + machine_care.SPK_PATHS + '; echo "$L"')
+    assert "game/code/config" + ("/" + file if assets else "") in said.split()
+
+
+def test_a_shipped_settings_file_stays_out_of_the_backup(box):
+    m = _made(box, "halloween")
+    m.put("/game/code/config/settings.json", "{}")
+    (m.root / "game/code/assets").mkdir()
+    _rc, said = m.sh("cd /game/.. && " + machine_care.SPK_PATHS + '; echo "$L"')
+    assert "settings.json" not in said

@@ -2378,7 +2378,8 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             view, back = machine_scores.change(m, stamp, table, line, initials,
                                                keep=machine_backups.keep_of(
                                                    getattr(getattr(self.window, 'app', None), '_settings', None) or {}))
-            self._scores_back.setdefault(address, []).append(back)
+            # PAD-2798: only so many backups are kept; a change whose backup is gone can't be undone
+            self._scores_back[address] = [b for b in self._scores_back.get(address) or [] if os.path.isfile(b['path'])] + [back]
             return view
         return self._scores_job('Changing the scores', work, done)
 
@@ -2448,8 +2449,8 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             return False
 
         def work(m, _address):
-            view = machine_scores.undo(m, backs[-1])
-            backs.pop()
+            view = machine_scores.undo(m, backs[-1], backs[:-1])
+            backs[:] = [b for b in backs[:-1] if os.path.isfile(b['path'])]
             return view
         return self._scores_job('Undoing the change', work, 'The scores are as they were before the change.')
 

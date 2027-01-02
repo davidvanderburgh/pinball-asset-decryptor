@@ -149,12 +149,17 @@ def change(machine, stamp, table, line, initials=None, keep=machine_backups.KEEP
     return (_settled(machine, now, scores.short) if scores.short else now), back
 
 
-def undo(machine, back):
-    """Put the backup taken before a :func:`change` back, whole.  The tables then."""
+def undo(machine, back, earlier=()):
+    """Put the backup taken before a :func:`change` back, whole.  The tables then.  *earlier* are the undos of the
+    changes before it: they stay good for the folder this one makes anew."""
     if machine_care.game_on(machine) != back["game"] or _where(machine, back["game"]) != back["where"]:
         raise machine_care.CareError("The machine runs another game or image now. Start the one the scores were changed "
                                      "on, then undo.")
     _not_in_play(machine)
     machine_care.restore_settings(machine, back["path"])
     machine_backups.restored(machine, back["path"])
+    now = _where(machine, back["game"])
+    for b in earlier:
+        if (b["game"], b["where"]) == (back["game"], back["where"]):
+            b["where"] = now
     return read(machine)

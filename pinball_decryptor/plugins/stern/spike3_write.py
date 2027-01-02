@@ -699,7 +699,7 @@ def _sidx_new_files(reader, jobs, work, log):
 def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, hand_setting=0, saved_setting=0,
                 cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None, comp_setting=0, video_setting=0,
                 history_setting=0, shared_cfg="", boot_cfg="", practice=None, online_setting=0,
-                scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
+                scene_sets=None, image_setting=0, theme_setting=0, scene_helps=(), battle_rows=None, cap_setting=0,
                 look_settings=None, quiet_setting=0, play_setting=0, race_setting=0,
                 start_rows=None, progress=None, cancel=None):
     """PAD-1272: ``(plan, remove)`` - the project's modes for this card, and its score
@@ -719,6 +719,7 @@ def _plan_modes(assets_dir, reader, work, log, coop_setting=0, coop_ok=True, han
                                   online_setting=online_setting,                      # PAD-2142
                                   scene_sets=scene_sets, image_setting=image_setting,   # PAD-2144
                                   theme_setting=theme_setting,                        # PAD-2377
+                                  scene_helps=scene_helps,                            # PAD-2846
                                   battle_rows=battle_rows,                            # PAD-2251
                                   cap_setting=cap_setting,                            # PAD-2399
                                   look_settings=look_settings,                        # PAD-2410
@@ -992,6 +993,7 @@ def write_card(original_path, assets_dir, output_path, log=None,
                                      history_setting=history_setting, shared_cfg=shared_cfg, boot_cfg=boot_cfg,
                                      practice=practice, online_setting=online_setting,
                                      scene_sets=scene_sets, image_setting=image_setting, theme_setting=theme_setting,
+                                     scene_helps=menu.settings if menu is not None else (),
                                      battle_rows=battle_rows, cap_setting=cap_setting,
                                      look_settings=look_settings, quiet_setting=quiet_setting, play_setting=play_setting,
                                      race_setting=race_setting,

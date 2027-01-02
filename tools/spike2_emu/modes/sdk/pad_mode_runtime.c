@@ -45669,6 +45669,7 @@ static int msub_names_put(void)
 struct mset_ts { long s, ns; };
 typedef int (*mset_nap_fn)(const struct mset_ts *, struct mset_ts *);
 static mset_nap_fn mset_nap;
+static void scnv_help_shared(void);
 static void *mset_loop(void *u)
 {
     static const struct mset_ts nap = { 0, (long)MSET_NAP * 1000000L };
@@ -45678,6 +45679,7 @@ static void *mset_loop(void *u)
     for (;;) {
         if (mset_sel) mset_step();
         if (msub_slots) msub_step();                         /* Simon (2026-12-02): the sub-pages */
+        scnv_help_shared();                                  /* PAD-2846: the picked theme's name in its help line */
         mset_nap(&nap, 0);
     }
     return 0;
@@ -47234,6 +47236,10 @@ int pm_cfg_setting(const char *name, int fallback)
  *                                               day, both included, every year; a <to> before the <from> runs over
  *                                               New Year). The first line that fits the day the game starts wins
  *
+ *     helpat <TAB> theme|image <TAB> <help string> <TAB> <room>   PAD-2846: where that row's help line is (0: on
+ *                                               settings.cfg's shared rows), and one line a value to put there:
+ *     help <TAB> theme|image <TAB> <value> <TAB> <line>
+ *
  * THEMES BY DATE (PAD-2550). The day is read once, as the game starts (scnv_calendar): on a theme's dates this start
  * shows that theme - pictures, clips, video look and music - whatever THEMES says, and the row and the state file keep
  * the operator's own pick, so the first start after the dates shows it again. An operator who changes THEMES or IMAGE
@@ -47303,6 +47309,12 @@ static unsigned scnv_pool_at;
 static char vth_src[VTH_SRC_MAX];
 static void (*vth_real_source)(unsigned, int, const char *const *, const int *);
 static unsigned vth_rewritten, vth_passed, vth_long;
+
+/* PAD-2846: the help lines of THEMES and IMAGE SET, one a value ("2 = Dark Kaiju. Restart required to apply theme
+ * change"): written over the row's help string as its value changes, where the names do not all fit in one line
+ * (menu_settings.live_help). `at` 0: the row is one of settings.cfg's shared ones, whose help the "more settings"
+ * thread puts up */
+static struct scnv_help { pm_addr at; unsigned room, put; const char *line[SCNV_SETS + 1]; } scnv_help[2];
 
 static unsigned scnv_strlen(const char *s)
 {
@@ -47440,6 +47452,21 @@ static void scnv_line_read(char *s)
         p = f[2];
         k = (unsigned)number(&p, &ok);
         if (ok && k >= 2 && k <= SCNV_SETS && !scnv_sets) scnv_sets = k;
+        return;
+    }
+    if (n >= 4 && (str_eq(f[0], "help") || str_eq(f[0], "helpat"))) {           /* PAD-2846 */
+        struct scnv_help *h = &scnv_help[str_eq(f[1], "theme") ? 1 : 0];
+        p = f[2];
+        if (str_eq(f[0], "helpat")) {
+            pm_addr at = (pm_addr)number(&p, &ok);
+            if (ok) { p = f[3]; h->room = (unsigned)number(&p, &ok); }
+            if (!ok || !h->room) { h->room = 0; scnv_bad++; return; }
+            h->at = at ? at + (pm_addr)game_base : 0;
+            return;
+        }
+        k = (unsigned)number(&p, &ok);
+        if (!ok || k < 1 || k > SCNV_SETS) { scnv_bad++; return; }
+        h->line[k] = f[3];
         return;
     }
     if (n >= 2 && str_eq(f[0], "force")) {
@@ -47752,6 +47779,59 @@ static int scnv_dated_note(void)
     return 1;
 }
 
+/* PAD-2846: the help line that goes with the value a row (0 IMAGE SET, 1 THEMES) has now, 0 when it is up already or
+ * the row has none */
+static const char *scnv_help_due(unsigned w, pm_addr live, unsigned *v)
+{
+    if (!live || !scnv_help[w].room) return 0;
+    *v = *(volatile const unsigned *)(unsigned long)live;
+    if (*v < 1 || *v > scnv_sets || *v == scnv_help[w].put) return 0;
+    return scnv_help[w].line[*v];
+}
+
+/* ... on rows of their own: once a frame, over the program's own string */
+static void scnv_help_own(void)
+{
+    unsigned w, v;
+    for (w = 0; w < 2; w++) {
+        struct scnv_help *h = &scnv_help[w];
+        const char *s = h->at ? scnv_help_due(w, w ? scnv_tlive : scnv_live, &v) : 0;
+        if (!s) continue;
+        if (!h->put) {
+            unsigned long span = ((unsigned long)h->at & 0xffful) + h->room + 1u;
+            if (!maps_has(h->at, h->room + 1, MAP_R)) {
+                say("themes: a help line at 0x%08" PMA " is not in the game's memory - it stays as written", h->at);
+                h->room = 0;
+                continue;
+            }
+            mprotect((void *)((unsigned long)h->at & ~0xffful), (span + 0xffful) & ~0xffful, 7);
+        }
+        mset_text(h->at, h->room, s);
+        h->put = v;
+        say("themes: %s's help line reads \"%s\"", w ? "THEMES" : "IMAGE SET", s);
+    }
+}
+
+/* ... and on shared rows or a sub-page: on the "more settings" thread, which puts those rows' words up */
+static void scnv_help_shared(void)
+{
+    unsigned w, v, k, s;
+    if (!scnv_on) return;
+    for (w = 0; w < 2; w++) {
+        pm_addr live = w ? scnv_tlive : scnv_live;
+        const char *t = scnv_help[w].at ? 0 : scnv_help_due(w, live, &v);
+        if (!t) continue;
+        for (k = 1; k <= mset_n && live != (pm_addr)(unsigned long)&mset_word[k]; k++) {}
+        if (k > mset_n) continue;
+        mset_copy(mset_opt[k].help, sizeof mset_opt[k].help, t);
+        if (mset_cur == k && mset_val) mset_text(mset_help, mset_help_room, t);
+        for (s = 0; s < msub_slots; s++)
+            if (msub_slot[s].k == k) mset_text(msub_slot[s].help, msub_slot[s].help_room, t);
+        scnv_help[w].put = v;
+        say("themes: %s's help line reads \"%s\"", w ? "THEMES" : "IMAGE SET", t);
+    }
+}
+
 /* once a frame: the set as the game holds it, kept for the next start when it changes */
 static void scnv_note(void)
 {
@@ -47776,6 +47856,7 @@ static void scnv_note(void)
         keep = 1;
     }
     if (keep) scnv_state_write(scnv_ran);
+    scnv_help_own();
 }
 
 __attribute__((unused)) static unsigned scnv_swap(void *dpy, void *surf)

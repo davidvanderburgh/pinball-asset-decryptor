@@ -1349,7 +1349,7 @@ def import_slots(elf):
 
 
 def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=(), looks=None, theme=0, clips=False,
-             dates=None):
+             dates=None, helps=()):
     """``scenes.cfg``: *slots* from :func:`import_slots`, *live* IMAGE SET's value in the game's memory (0: none,
     the last start's set stays), *theme* THEMES' (0: no THEMES row), *sets* how many, *lines* ``[(card path, set, file name)]``, *only* when the card
     carries no modes, *force* a rig run's own set. Simon (2026-12-16): *music* ``{set: music mode}``, *marks* the
@@ -1381,6 +1381,15 @@ def cfg_text(slots, live, sets, lines, only=False, force=0, music=None, marks=()
         from ...core import theme_dates as TD
         for n, d in TD.order(dates):
             out.append("dates\t%d\t%d\t%d" % (n, TD.day(d["from"]), TD.day(d["to"])))
+    # PAD-2846: the help line of each value of THEMES and IMAGE SET, for the runtime to show as the row changes
+    for row, key in (("image", "image_set"), ("theme", "themes")):
+        st = next((s for s in helps if s is not None and s.key == key), None)
+        if st is None or not st.live_help:
+            continue
+        va, size = (0, 0) if st.shared else st.help_at
+        out.append("helpat\t%s\t0x%08x\t%d" % (row, va, size))
+        for n, line in enumerate(st.live_help[:sets], 1):
+            out.append("help\t%s\t%d\t%s" % (row, n, line.replace("\t", " ")))
     if force:
         out.append("force\t%d" % force)
     return "\n".join(out) + "\n"
@@ -1414,7 +1423,7 @@ def scene_room(project, sets, size_of):
     return total
 
 
-def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm", room=None):
+def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None, theme=0, arch="arm", room=None, helps=()):
     """Write each variant's file and ``scenes.cfg`` under *work*; returns ``(cfg path, [variant paths])``, or
     ``("", [])`` when none could go (each reason logged). *read_card* ``(card path) -> bytes or None`` reads a scene
     off the card being written. *live* IMAGE SET's value, *theme* THEMES' (0: that row is not on the card). Simon
@@ -1423,7 +1432,8 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     PAD-2144: *arch* ``"a64"`` for a Spike 3 card (no import slots read).
     Simon (2026-12-22): *room*, the bytes the system partition has for them: variants that need more are named in
     ``scenes.cfg`` as files of the game's own folder (:data:`GAME_FOLDER`), where the caller has to put them
-    (:func:`in_game_folder`). None: they go beside the runtime."""
+    (:func:`in_game_folder`). None: they go beside the runtime.
+    PAD-2846: *helps*, the :class:`.menu_settings.MenuSetting` of THEMES and IMAGE SET, for their help lines."""
     log = log or (lambda *a, **k: None)
     slots = None
     # parity: Spike 3 cards have no import slots to read
@@ -1499,7 +1509,7 @@ def stage(project, sets, game_elf, read_card, work, live=0, only=False, log=None
     with open(cfg, "w", encoding="ascii", newline="\n") as f:
         f.write(cfg_text(slots, live, len(sets["names"]), lines, only=only, force=sets.get("force") or 0,
                          music=music, marks=marks, looks=looks, theme=theme, clips=clips,
-                         dates=sets.get("dates")))
+                         dates=sets.get("dates"), helps=helps))
     if lines:
         log("Image sets: %d variant(s) of %d scene(s) (%s)%s." % (
             len(lines), len({c for c, _n, _f in lines}), ", ".join(sets["names"]),

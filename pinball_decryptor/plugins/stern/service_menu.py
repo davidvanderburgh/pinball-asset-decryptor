@@ -815,7 +815,8 @@ def _our_row(s, kind_words):
             for v in range(s.low, s.low + s.values * s.step, s.step)]
     text = next(x["text"] for x in vals if x["v"] == s.default)
     return {"id": s.id, "key": s.key, "caption": s.caption, "help": s.help, "ours": True, "values": vals,
-            "value": text, "default": text, "name": MS.SETTINGS[s.key][1]}
+            "value": text, "default": text, "name": MS.SETTINGS[s.key][1],
+            **({"value_helps": list(s.live_help)} if s.live_help else {})}    # PAD-2846: the line at each value
 
 
 def pages(raw, rows):

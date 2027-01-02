@@ -12,7 +12,12 @@ import rig_maker  # noqa: E402
 def main(path, what, *extra):
     from pinball_decryptor.core import house_rules as H, machine_backups, machine_care
     machine_backups.folder = lambda mid: os.path.join(tempfile.gettempdir(), "PAD-2815-backups", mid)
-    machine = rig_maker.make(rig_maker.load(path))
+    spec = rig_maker.load(path)
+    machine = rig_maker.make(spec)
+    if "house" in spec:             # Chicago Gaming: the rig's library talks in a folder of its own, not in /dev
+        from pinball_decryptor.core import ssh_cgc
+        for name in ("HOUSE_ASK", "HOUSE_STATE", "HOUSE_LOOK"):
+            setattr(ssh_cgc, name, getattr(ssh_cgc, name).replace("/dev/", spec["house"] + "/"))
     try:
         name, now = os.path.basename(path)[:-5], H.current(machine)
         print("%s: a %s machine, game %s" % (name, machine_care.kind(machine), now["game"]))
@@ -33,8 +38,8 @@ def main(path, what, *extra):
         want = {k: now["fits"][k][v - H.SETTINGS[k][1]] for k, v in values.items() if k in now["values"]}
         bad = {k: (v, after["values"][k]) for k, v in want.items() if after["values"][k] != v}
         same = module.Rules(machine, now["game"]).scores() == scores
-        print("    after the game's own start %s" % json.dumps(after["values"]))
-        print("    %s | everything else as it was: %s | %s" % ("PASS" if not bad else "FAIL %s" % bad, same, ", ".join(machine.did)))
+        print("    afterwards %s" % json.dumps(after["values"]))
+        print("    %s | everything else as it was: %s | %s" % ("PASS" if not bad else "FAIL %s" % bad, same, ", ".join(machine.did) or "the game ran on"))
         return 1 if bad else 0
     finally:
         machine.close()

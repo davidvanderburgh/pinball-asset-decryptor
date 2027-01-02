@@ -10,6 +10,7 @@ game and giving it back starts it again, by the commands in the spec::
     files               {place on the machine: text}: what a machine of this maker is known by
     user, uid           who the app logs in as
     stop, start         shell in the distribution
+    house               Chicago Gaming only: the folder (one of the binds) the rig's library talks in, in place of /dev
 """
 import json
 import os

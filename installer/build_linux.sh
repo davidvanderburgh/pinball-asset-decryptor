@@ -495,6 +495,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_speaker" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
     --hidden-import "pinball_decryptor.core.speaker" \
     --hidden-import "pinball_decryptor.plugins.stern.room_lights" \
     --hidden-import "pinball_decryptor.plugins.ap.room_lights" \

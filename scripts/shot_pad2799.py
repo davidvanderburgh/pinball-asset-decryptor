@@ -34,6 +34,10 @@ def shoot(out, prefix, which):
             open(card, "wb").close()
             api("ui.set", "extract", "input", card)
             api("ui.set", "write", "upd", card)
+            proj = os.path.join(scratch, "Guns N Roses")
+            os.mkdir(proj)
+            api("ui.set", "extract", "output", proj)
+            api("ui.set", "write", "assets", proj)
         else:
             api("ui.set_era", "spike3")
             proj = str(_card_project(pathlib.Path(scratch) / "Star Wars", "star_wars_elg-1_10_0_spike3.raw"))

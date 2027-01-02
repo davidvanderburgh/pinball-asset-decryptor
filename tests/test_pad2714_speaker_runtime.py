@@ -64,6 +64,7 @@ static long c_avail(void *p);
 static long (*hl_next_writei)(void *, const void *, unsigned long) = c_writei;
 static long (*hl_next_avail)(void *) = c_avail;
 static void *nm_lib(const char *n);
+static int followed;                            /* times the music screen was told where the card is */
 
 @SECTION@
 
@@ -196,15 +197,18 @@ static void cards_play(void)
 static jmp_buf over;
 static unsigned long until;
 static void (*script)(unsigned long t);
+static int greedy, kept_out;                    /* the game sits in a write, the lock its own, whenever the thread looks */
 static int w_nap(const struct mset_ts *a, struct mset_ts *b)
 {
     (void)a; (void)b;
+    if (kept_out) { mspk_unlock(); kept_out = 0; }
     now_ms += 10;
     if (script) script(now_ms - 1000);
     phone_sends();
     game_writes();
     cards_play();
     if (now_ms >= until) longjmp(over, 1);
+    if (greedy && mspk_play) { mspk_lock(); kept_out = 1; }
     return 0;
 }
 
@@ -260,7 +264,7 @@ def _run(tmp_path, script, run):
     section = src[a:src.index("static void mspk_arm(void)\n{", a)]
     b = section.index("/* ---- PAD-2802: the music screen")     # its picture: tests/test_pad2802_bluetooth_speaker.py
     section = (section[:b] + "static int gfx_armed;\nstatic int gfx_arm(void) { return 1; }\n"
-               "static void mvz_follow(unsigned long ms) { (void)ms; }\n\n" + section[section.index("static void *mspk_loop(", b):])
+               "static void mvz_follow(unsigned long ms) { (void)ms; followed++; }\n\n" + section[section.index("static void *mspk_loop(", b):])
     out = R._host_run(tmp_path, MAIN.replace("@SECTION@", section).replace("@SCRIPT@", script).replace("@RUN@", run),
                       flags=("-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                              "-Wno-builtin-declaration-mismatch"))
@@ -336,6 +340,17 @@ def test_a_sound_of_the_games_in_attract_is_heard_over_the_music(tmp_path):
     assert all(15500 < p < 16100 for p in _vals(out, "under")), out     # 8000 of the game's and half of the music's 16000
     assert all(15800 < p <= 16000 for p in _vals(out, "alone")), out
     assert _vals(out, "dry") == [0, 0]
+
+
+def test_the_music_screen_hears_while_the_game_never_stops_writing(tmp_path):
+    """PAD-2799: on Spike 3 the game sat in its writes, the lock its own, and the speaker's thread came to nothing for 8 s:
+    the screen was told of no card, showed no bars and went away"""
+    out = _run(tmp_path, "static void s(unsigned long t) { phone = t >= 500; greedy = 1; }", """
+        script = s; game = 1; begin(); run_to(4000);
+        printf("followed %d\\n", followed);
+        printf("heard %d\\n", peak(0, 2000, 3900));""")
+    assert _vals(out, "followed")[0] > 100, out
+    assert 10500 < _vals(out, "heard")[0] < 11500, out          # half of the music under the 3000 of the game's
 
 
 def test_a_pause_fades_and_the_music_comes_back_fresh(tmp_path):

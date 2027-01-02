@@ -59240,7 +59240,10 @@ static int mspk_goal(struct mspk_card *c, const short *g, unsigned long n)
     return c->wrote_ms - c->loud_ms < MSPK_LOUD_MS ? MSPK_DUCK : MSPK_ONE;
 }
 
-/* the game's own write. The lock is held. */
+static void mvz_follow(unsigned long ms);
+
+/* the game's own write. The lock is held: for all of a write that waits, so a game that is always writing may leave the
+ * speaker's thread out for seconds, and where the card is (the music screen hears by it) is noted here too (PAD-2799) */
 static long mspk_write(void *pcm, const void *buf, unsigned long n)
 {
     static short b[MSPK_BLOCK * 2];
@@ -59261,6 +59264,7 @@ static long mspk_write(void *pcm, const void *buf, unsigned long n)
         done += (unsigned long)r;
         if ((unsigned long)r < m) { c->pos = pos + (unsigned)r; break; }
     }
+    mvz_follow(pm_ms());
     return (long)done;
 }
 
@@ -59433,7 +59437,7 @@ static int mvz_u_a, mvz_u_y, mvz_fresh, mvz_said, mvz_bad;
 static unsigned mvz_drawn;                      /* frames it was really put on */
 static float mvz_a;                             /* how far it has come in, 0..1 */
 
-/* the speaker's thread, its lock held: where the card is */
+/* the speaker's lock held: where the card is */
 static void mvz_follow(unsigned long ms)
 {
     struct mspk_card *c = &mspk_card[mspk_card[0].over ? 1 : 0];

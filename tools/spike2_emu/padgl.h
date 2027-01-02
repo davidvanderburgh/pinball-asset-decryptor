@@ -71,6 +71,9 @@ typedef struct {
     unsigned int  rw_pad;
     unsigned long long rw_mark_pos;
     unsigned long long rw_undo_head, rw_undo_frame;
+    /* PAD-2803: pictures of the main screen shown so far (padglhost). frame_seq
+     * counts a second display's too. clipcap.py reads it at byte 128. */
+    unsigned long long main_shown;
 } padgl_hdr;
 
 #define PADGL_HDR_BYTES  4096          /* header page, then the ring data */
@@ -82,7 +85,7 @@ enum {
     PADGL_NOP = 0,
     PADGL_SWAP,                 /* end of frame: u32 frame, then (PAD-2709) the
                                  * low 32 bits of CLOCK_MONOTONIC in us as the
-                                 * game swapped; a Spike 3 guest sends no stamp  */
+                                 * game swapped                                  */
     PADGL_VIEWPORT,             /* i32 x,y,w,h                                 */
     PADGL_CLEARCOLOR,           /* f32 r,g,b,a                                 */
     PADGL_CLEAR,                /* u32 mask                                    */
@@ -185,7 +188,9 @@ enum {
      * main window, nonzero = the second display's window, the same one
      * PADGL_TARGET opens). A two-screen title (Fallout: backbox + Pip-Boy)
      * flips both outputs in turn; without it they alternated in one window.
-     * Three words is display 0, so an older guest still works. */
+     * Three words is display 0, so an older guest still works.
+     *
+     * PAD-2803: the optional fifth word is SWAP's stamp, for a video. */
     PADGL_PRESENTTEX,
     /* PAD-1090, SPIKE 3: THE REST OF GLES 3 THAT GODOT 4 USES. Until these
      * the Spike 3 guest answered each with a stub that did nothing, so an

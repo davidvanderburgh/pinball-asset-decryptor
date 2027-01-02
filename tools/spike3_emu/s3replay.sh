@@ -22,6 +22,7 @@
 # The step lines are replayrun.sh's ("[replay <ms> ms] ..."), so the Emulate tab reads the one as the other.
 set -u
 S=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ASKED=("$@")
 REC=${1:?usage: s3replay.sh <recording> [--slot N] [--after S] [--out DIR] [--show]}
 shift
 REC=${REC%/}
@@ -87,7 +88,7 @@ fi
 ts "$(python3 "$S/../spike2_emu/replayplan.py" "$REC" "$DUMP")"
 MODES=$SD.modes; rm -rf "$MODES"; mkdir -p "$MODES/files"
 # PAD-2469: --clip FROM:TO keeps that stretch (the record's ms) as a video's parts, in OUT (../spike2_emu/clipcap.py):
-# the whole run at real speed but for the way there, and hidden. Its files live on the rig's own disk while it plays:
+# at 4x when this PC keeps up (PAD-2803; PAD_CLIP_SPEED), and hidden. Its files live on the rig's own disk while it plays:
 # the app's are on the Windows drive, where one slow write can hold the feeder up.
 SPOOL=/var/tmp/padclip-s3-$SLOT CTL="" STATE="" RELAY="" CLIPPER="" CENV=()
 FEEDLOG=$OUT/replay.txt
@@ -188,6 +189,7 @@ if [ -n "$CLIP" ]; then
     # the lamps' tables and switches are this slot's (playfield.py reads them by these names)
     PAD_ROOT="$SD" PAD_TABLES="$SD/tables" PAD_LOGDIR="$SD" PAD_SLOT="$SLOT" \
         python3 -u "$S/../spike2_emu/clipcap.py" --out "$SPOOL" --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump \
+        --speed "${PAD_CLIP_SPEED:-4}" --block "$SD/speed" \
         --from "${CLIP%%:*}" --to "${CLIP##*:}" --ring "$SD" --pcm "$DUMP/pcm.*" --pcm-fmt "$DUMP/pcm.fmt" \
         --stage "$TITLE" &
     CLIPPER=$!
@@ -197,7 +199,8 @@ ts "$(tail -1 "$FEEDLOG")"
 if [ -n "$CLIPPER" ]; then
     # the stretch can run past the last switch: the game plays on until it is all recorded
     kill -0 "$RUN" 2> /dev/null || { ts "the game went away during the replay"; kill "$CLIPPER" 2> /dev/null; }
-    wait "$CLIPPER" || RC=1
+    wait "$CLIPPER"; CRC=$?
+    [ "$CRC" = 0 ] || RC=1
     CLIPPER=""
 else
     sleep "$AFTER"
@@ -213,5 +216,12 @@ if [ -n "$CLIP" ]; then
     cp "$SPOOL"/* "$OUT/" && rm -rf "$SPOOL" || { ts "the video's files could not be copied to $OUT"; RC=1; }
 fi
 rm -rf "$MODES" "$GO"
+# PAD-2709: a PC that fell behind inside the stretch (clipcap.py BEHIND) gets the video the slow way, from the start
+if [ "${CRC:-0}" = 7 ] && [ "${PAD_CLIP_SPEED:-4}" != 1 ]; then
+    ts "this PC did not keep up; making the video again at normal speed"
+    rm -f "$OUT"/clip*.* "$OUT"/*.rec "$OUT"/*.part "$OUT"/*.cut
+    trap - INT TERM HUP
+    PAD_CLIP_SPEED=1 PAD_LABEL=$WHO exec bash "$S/s3replay.sh" "${ASKED[@]}"
+fi
 ts "done (rig $SLOT given back); everything is in $OUT"
 exit $RC

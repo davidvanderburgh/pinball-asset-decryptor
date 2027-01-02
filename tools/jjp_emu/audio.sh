@@ -63,6 +63,7 @@ ASOUND
         pkill -f "jjpaudiocap.py --fifo $FIFO " 2>/dev/null
         rm -f "$FIFO"; mkdir -p "$(dirname "$FIFO")"
         setsid python3 "$HERE/jjpaudiocap.py" --fifo "$FIFO" --live --out "$JJP_AUDIO_KEEP.log" --wav "$JJP_AUDIO_KEEP" \
+            --clock "$JJP_JAIL/tmp/padspeed" \
             >/dev/null 2>&1 </dev/null &
         for _ in $(seq 50); do [ -p "$FIFO" ] && break; sleep 0.1; done
         [ -p "$FIFO" ] || { echo "audio.sh: the sound's reader did not start" >&2; exit 1; }

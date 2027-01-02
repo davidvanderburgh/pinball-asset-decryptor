@@ -31,11 +31,18 @@ from ...core import card_extras, live_pages, machine_check, machine_health, mach
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
-              "differ are copied. While it updates, the machine's screen says PAD is updating it and how far "
-              "along (a game being played ends), then the game restarts. Use Send to machine on the Write tab "
-              "after you change "
+              "differ are copied. New video clips, and new sounds that fit where the old ones were, go in while the "
+              "game runs. For any other change a game being played ends, the machine's screen shows how far along "
+              "the update is, then the game restarts. Use Send to machine on the Write tab after you change "
               "something, or send a whole card image here (a new code version, a custom code card or a "
               "multi-boot card). Set up the machine's card for remote access first, from this computer.")
+
+#: what a Send does to a game being played, for the question before it
+SEND_ENDS = "A game being played on it ends: its screen shows PAD updating it until it is done."
+#: PAD-2784: a Stern machine's game picks new clips and same-size sounds up while it runs
+SEND_ENDS_STERN = ("A game being played on it ends, and its screen shows PAD updating it until it is done. Only a build "
+                   "with nothing new but video clips, and sounds that fit where the old ones were, goes in while the "
+                   "game runs.")
 
 #: the page's lead: what the tab is for, said to someone who has never heard of either
 #: PAD-2715: said before a score is changed
@@ -1368,11 +1375,11 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                 return True
         if not compat.messagebox.askyesno(
                 'Send to machine',
-                "Make %s run %s?\n\nA game being played on it ends: its screen shows PAD updating it until "
-                "it is done. Only the files that differ are copied. The machine's own "
+                "Make %s run %s?\n\n%s Only the files that differ are copied. The machine's own "
                 'settings, audits and high scores stay as they are. If the image is another version or card, '
                 'the machine restarts when it is done; leave it switched on until then.%s'
-                % (which, os.path.basename(path), '\n\n' + STOCK_REPLACES if stock else ''), icon='warning'):
+                % (which, os.path.basename(path), SEND_ENDS_STERN if _maker(self.mfr) == 'stern' else SEND_ENDS,  # parity: PAD-2784 each maker's game needs its own proof of what it reads again
+                   '\n\n' + STOCK_REPLACES if stock else ''), icon='warning'):
             return False
         fn(path, address)
         return True

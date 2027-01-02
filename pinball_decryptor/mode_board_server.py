@@ -317,6 +317,8 @@ class Boards:
         kind = str(r.get("game_type") or "")
         if kind in ("cooperation", "team"):
             return 422, "co-op and team games do not count", ""
+        if kind == "timed":                             # PAD-2778: each player's ball comes back until the time is up
+            return 422, "timed games do not count", ""
         run, scores, results = r.get("run"), r.get("scores"), r.get("results")
         if not isinstance(run, str) or not 8 <= len(run) <= 64:
             return 400, "the post does not name its game", ""

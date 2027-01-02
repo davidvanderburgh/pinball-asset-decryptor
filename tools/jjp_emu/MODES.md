@@ -2274,6 +2274,15 @@ scores, and with `live` each ball, score and player change, each mode's start an
 (docs/plans/score_feed.md). It is `jjp_feed.c`; it is armed even when the folder has no modes, and its log lines start
 `score feed:` in jjpmodes.log.
 
+An `initials` line asks "Send scores?" after each game (`jjp_initials.c`). The name page's own music starts with the
+question and plays on through the name page, and the playfield lamps run a show. Both are the game's again after the
+last name, a No or no answer (PAD-2816). The show is a `lights` line:
+
+```
+lights <effect> <#rrggbb> <speed>   # fire (with no line), sparkle, pulse, chase, rainbow or none
+                                    # slowest, slower, slow, normal or fast
+```
+
 ## Online co-op (PAD-2137)
 
 Stern's online co-op (docs/plans/score_feed.md, PAD-1479) for every title with our score feed.

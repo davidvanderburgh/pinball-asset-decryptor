@@ -55,8 +55,7 @@ static int phj_tables(void)
         if (!vt || vt == (uintptr_t *)(hs_vt + 2)) continue;                          /* a challenge's own table */
         if (!phj_named((void *)vt[6], "store_winner") || !phj_named((void *)vt[5], "get_winner_entry")
             || !phj_named((void *)vt[11], "get_score")) continue;
-        if (!(c = malloc(18 * sizeof *c))) break;
-        memcpy(c, vt - 2, 18 * sizeof *c);
+        if (!(c = vt_copy(vt))) { lg("photos: the size of high score table %s is not known; it is not read", n->name ? n->name : "?"); continue; }
         phj_t[phj_nt].obj = n->obj;
         phj_t[phj_nt].store = (phj_store_t)vt[6];
         phj_t[phj_nt].winner = (int (*)(void *, int))vt[5];

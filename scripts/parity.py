@@ -210,6 +210,11 @@ def _duel(mfr):
     return duel.offered(mfr)
 
 
+def _timed_game(mfr):
+    from pinball_decryptor.plugins.stern import timed_game
+    return timed_game.offered(mfr)
+
+
 def _boot_steps(mfr):
     from pinball_decryptor.core import boot_steps
     return boot_steps.offered(mfr)
@@ -521,6 +526,7 @@ CORE_ROWS = [
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Callouts from a movie", _core("line_draft")),     # PAD-2654 every maker with Replace Audio, Replace Video and transcribe
+    ("Music from a movie", _core("film_music")),     # PAD-2779 every maker with Replace Audio and Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
@@ -556,11 +562,13 @@ CORE_ROWS = [
     ("Apron cards", _core("apron_cards")),       # PAD-2656 every maker: it needs only a project
     ("Translite", _core("translite")),           # PAD-2713 the same
     ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
+    ("Timed game", _timed_game),                 # PAD-2778 Stern Spike 2 first
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
     ("Split a song", _cap("replace_audio")),
     ("Use part of a song", _cap("replace_audio")),
+    ("Mix desk", _cap("replace_audio")),
     ("Longer replacement sounds", _longer_sounds),
     ("Normalize to full scale", _core("audio_balance", "normalize_offered")),   # PAD-2486 every maker leveled
     ("Profile vs stock", _core("audio_profile")),        # PAD-2486 every maker with Replace Audio
@@ -712,6 +720,8 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
               "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("Timed game", {"CGC", "Pedretti", "Spike 1"},
+     "a mode there is made of rules beside the game's own program, which keeps the start of a game and the end of a ball"),
     ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
     ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
     ("Ball save with its light, grace and limit in a mode", {"CGC", "Pedretti", "Spike 1"},

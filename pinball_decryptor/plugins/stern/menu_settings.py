@@ -133,6 +133,8 @@ PLAY_TIMES = "play_times"
 RACE_BEST = "race_best"
 #: PAD-2600: DUEL (:mod:`.duel`): two machines race the same game, Off / On (stored 0, 1)
 DUEL = "duel"
+#: PAD-2778: TIMED GAME (:mod:`.timed_game`): the minutes each player of a timed game gets (stored 2 .. 15, no Off)
+TIMED_GAME = "timed_game"
 #: PAD-2004: MODE SELECT (:mod:`.mode_select`): the game's own modes on the start menu, Off / On (stored 0, 1)
 MODE_SELECT = "mode_select"
 #: PAD-2004 round 7: PRACTICE BALL SAVE (:mod:`.mode_select`): seconds added to a practice ball's save (0 Off, 5, 10 ..
@@ -228,6 +230,7 @@ SETTINGS = {
     PLAY_TIMES: (None, "PLAY TIMES", "Play Times", 16),                             # PAD-2470
     RACE_BEST: (None, "RACE YOUR BEST", "Race Your Best", 16),                      # PAD-2461
     DUEL: (None, "DUEL", "Duel", 16),                                                # PAD-2600
+    TIMED_GAME: (None, "TIMED GAME", "Timed Game", 16),                              # PAD-2778
     MODE_SELECT: (None, "PRACTICE MODE", "Practice Mode", 16),                      # PAD-2004
     PRACTICE_SAVE: (None, "PRACTICE BALL SAVE", "Practice Ball Save", 16),          # PAD-2004 round 7
     PRACTICE_IDLE: (None, "PRACTICE AUTO QUIT", "Practice Auto Quit", 16),          # PAD-2069
@@ -262,6 +265,7 @@ START_MENU = {
     COOP_AWARDS: ("coop",), COOP_PLAY: ("coop",), ALT_MODES: ("coop",),
     ONLINE_COOP: ("standard", "competition", "challenge", "coop"),
     PROLONGED_COMP: ("competition",),
+    TIMED_GAME: ("timed",),                                   # PAD-2778: its own entry
     # PAD-2169's battle: its start menu entry and its tournament's
     BATTLE_MENU: ("challenge",), BATTLE_TOURNEY: ("challenge",),
 }
@@ -384,6 +388,8 @@ CEILINGS["practice_idle"] = 120 // 5 + 1
 CEILINGS[BATTLE_IDLE] = 120 // 5 + 1
 #: Simon (2026-12-14): MENU COUNTDOWN, 10 to 60 seconds in steps of 5
 CEILINGS[MENU_COUNTDOWN] = (60 - 10) // 5 + 1
+#: PAD-2778: TIMED GAME, 2 to 15 minutes (timed_game.MENU_VALUES)
+CEILINGS[TIMED_GAME] = 15 - 2 + 1
 
 
 def ceiling_of(key, opts):
@@ -411,7 +417,7 @@ STEPS = {"boot_flip": 15, "boot_timer": 15,         # BOOT MENU TIMER: 0 Off, 15
          BATTLE_IDLE: 5,                                # PAD-2078 round 6: 0 Off, 5, 10 ... 120
          MENU_COUNTDOWN: 5}                             # Simon (2026-12-14): 10, 15 ... 60
 #: Simon (2026-12-14): a setting whose first value is not 0 or 1 - MENU COUNTDOWN has no Off ("10-60 seconds, no OFF")
-LOWS = {MENU_COUNTDOWN: 10}
+LOWS = {MENU_COUNTDOWN: 10, TIMED_GAME: 2}           # PAD-2778: nor has TIMED GAME, 2 to 15 minutes
 #: a category table record: {category, kind, id}; kind 3 is an adjustment row
 REC = 12
 KIND_ADJUSTMENT = 3

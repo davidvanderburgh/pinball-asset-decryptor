@@ -18,6 +18,7 @@
  *   port Godfather 02.03                   the report's port
  *   live                                   the events while a game is played too
  *   initials                               PAD-2645: the players are asked first, and send their initials (jjp_initials.c)
+ *   lights <effect> <#rrggbb> <speed>      PAD-2816: the playfield's lamps meanwhile (no line: a fire; `lights none`: none)
  *   off                                    the owner unticked it (the address is kept for the tick's return)
  *   board <what the app wrote>             a mode board this machine is on (PAD-2293, mode_board.h), up to 4: they
  *                                          are posted to with the feed off or without an address too
@@ -65,6 +66,7 @@ static struct {
     int armed, live, off;
 #ifdef FEED_ASKS
     int initials;                           /* PAD-2645 */
+    char lights[64];                        /* PAD-2816 */
 #endif
     int post;                       /* PAD-2293: there is a feed to post to (armed without it: mode boards only) */
     char url[256], host[96], path[160], title[64], port_name[64];
@@ -184,6 +186,7 @@ static int feed_load(const char *dir)
         else if (!strncmp(line, "live", 4) && (line[4] == '\n' || line[4] == '\r' || !line[4])) feed.live = 1;
 #ifdef FEED_ASKS
         else if (!strncmp(line, "initials", 8) && (line[8] == '\n' || line[8] == '\r' || !line[8])) feed.initials = 1;   /* PAD-2645 */
+        else if (!strncmp(line, "lights ", 7)) feed_word(line + 7, feed.lights, sizeof feed.lights);       /* PAD-2816 */
 #endif
         else if (!strncmp(line, "off", 3) && (line[3] == '\n' || line[3] == '\r' || !line[3])) feed.off = 1;
         else if (!strncmp(line, "online ", 7)) feed_word(line + 7, feed.campaign, sizeof feed.campaign);   /* PAD-2137 */

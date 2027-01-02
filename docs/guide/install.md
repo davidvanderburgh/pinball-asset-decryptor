@@ -89,9 +89,11 @@ machine can actually do.
 - **`make: command not found`** on a multi-boot build: `make` builds the
   boot menu. Install Prerequisites installs it, or `apt install make` in
   WSL.
-- **"Audio preview needs ffplay"** on Replace Audio: your ffmpeg has no
-  `ffplay.exe`. Answer **Yes** and the app installs the full ffmpeg build.
-  Only previewing needs it.
+- **ffmpeg shows as missing:** PAD comes with its own ffmpeg. Only
+  **Auto-name music** needs the full build, and Install Prerequisites adds
+  it. To add it by hand, download `ffmpeg-release-full` from
+  [gyan.dev](https://www.gyan.dev/ffmpeg/builds/), unpack it into
+  `C:\ffmpeg`, then close PAD and open it again.
 - **⚙ > Install / repair prerequisites…** stays clickable even when every
   check is green, for exactly this kind of case.
 

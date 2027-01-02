@@ -729,6 +729,7 @@ class ModePlan:
     playtimes_file: str = ""                   # PAD-2470: playtimes.cfg, the PLAY TIMES row, its times and PIN
     playtimes_gfx: str = ""                    # and the PIN panel's letters
     race_file: str = ""                        # PAD-2461: race.cfg, the RACE YOUR BEST row; race.padgfx is beside it
+    timed_file: str = ""                       # PAD-2778: timedgame.cfg, the TIMED GAME row
     duel_file: str = ""                        # PAD-2600: duel.cfg, the DUEL row; duel.padgfx is beside it
     startmenu_file: str = ""                   # Simon (2026-12-14): startmenu.cfg, the start menu's timing
     modeselect_file: str = ""                  # PAD-2004: modeselect.cfg, MODE SELECT's row and modes for the runtime
@@ -3473,6 +3474,11 @@ def p2_payload(result, out_dir, project=None, arch="arm"):
                 dst = os.path.join(out_dir, name)
                 shutil.copyfile(os.path.join(os.path.dirname(result.duel_file), name), dst)
                 extras.append(dst)
+        if getattr(result, "timed_file", ""):          # PAD-2778: timedgame.cfg, the timed game for the runtime
+            from . import timed_game as TG
+            dst = os.path.join(out_dir, TG.CFG_NAME)
+            shutil.copyfile(result.timed_file, dst)
+            extras.append(dst)
         if getattr(result, "startmenu_file", ""):      # Simon (2026-12-14): startmenu.cfg, the start menu's timing
             from . import start_menu as SMn
             dst = os.path.join(out_dir, SMn.CFG_NAME)

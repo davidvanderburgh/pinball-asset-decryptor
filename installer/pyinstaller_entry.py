@@ -72,6 +72,10 @@ if __name__ == "__main__":
         from pinball_decryptor.core.voice_groups import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--film-music-worker"]:        # PAD-2779: the music finder of Draft from a movie
+        from pinball_decryptor.core.film_music import worker_main
+        sys.exit(worker_main(sys.argv[2:]))
+
     # Elevated flash-helper re-invocation (see core.elevated_flash): the frozen
     # binary re-execs itself as root to run the raw card write, with no GUI.
     if "--flash-helper" in sys.argv:

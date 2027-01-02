@@ -499,6 +499,11 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  diff_levels={"why": "", "rows": []}, diff_tip=self.DIFF_TIP)
         self.set(comp_on=False, comp_note="", comp_note_kind="", comp_shown=False,   # PAD-1041
                  comp_tip=self.COMP_TIP)
+        from ...plugins.stern import timed_game as _TG                               # PAD-2778
+        from .playopts import TIMED_IC_NOTE
+        self.set(timed_on=False, timed_note="", timed_note_kind="", timed_shown=False, timed_tip=_TG.TIP,
+                 timed_minutes=_TG.START_MINUTES, timed_ic=TIMED_IC_NOTE,
+                 timed_choices=list(range(_TG.MIN_MINUTES, _TG.MAX_MINUTES + 1)))
         self.set(lampc_shown=False, lampc_on=False, lampc_map={}, lampc_note="", lampc_note_kind="",         # PAD-2609
                  lampc_project="", lampc_tip=self.LAMPC_TIP)
         self.set(cvd_on=False, cvd_preset="red_green", cvd_note="", cvd_note_kind="", cvd_shown=False,   # PAD-1589
@@ -897,6 +902,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._publish_handicap(project)                      # PAD-1033
         self._publish_access(project)                        # PAD-1589
         self._publish_comp(project)                          # PAD-1041
+        self._publish_timed(project)                         # PAD-2778
         self._publish_feed(project)                          # PAD-1204
         self._publish_records_count(project)                 # PAD-1280
         codes = [s for s, _n in self._code_list]
@@ -2189,6 +2195,27 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._publish_comp(project)
         return True
 
+    def _publish_timed(self, project):
+        """PAD-2778: the Timed game tick and its minutes, shown for a game that can have one. Both are the Service menu
+        tab's TIMED GAME row: its tick and its starting value."""
+        from ...plugins.stern import timed_game as _TG
+        why = _TG.title_refusal(_TG.project_title(project)) if project else _TG.NO_TITLE
+        on = bool(project) and _TG.wanted(project)
+        self.set(timed_shown=not why or on, timed_on=on, timed_minutes=_TG.load_minutes(project),
+                 timed_note=(why or _TG.NOTE) if on else "", timed_note_kind="err" if on and why else "")
+
+    @rpc
+    def set_timed_game(self, on):
+        """Tick or untick the timed game for this project (PAD-2778): the Service menu tab's TIMED GAME row."""
+        from ...plugins.stern import timed_game as _TG
+        return bool(self.window.service("svcmenu").set_row(_TG.KEY, bool(on)))
+
+    @rpc
+    def set_timed_minutes(self, minutes):
+        """The minutes each player of a timed game gets until an operator changes them at the machine (PAD-2778)."""
+        from ...plugins.stern import timed_game as _TG
+        return bool(self.window.service("svcmenu").set_value(_TG.KEY, _TG.row_default(minutes)))
+
     #: PAD-1204: the score feed (plugins/stern/score_feed.py): each game's final scores posted to the owner's own server,
     #: for a scoreboard of their own (C0untDeM0net: "a high score display external from the games running on a TV")
     FEED_TIP = (
@@ -2364,6 +2391,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
     def _publish_feed_title(self):
         """PAD-2101: the Score feed for the selected Jersey Jack or Spooky card's game (plugins/mode_feed.py): shown
         for a game whose end its mode runtime can see, kept in the game's mode folder and sent with its modes."""
+        from ...core import initials_lights as _IL
         JF, label = self._title_feed()
         why = JF.title_refusal(label)
         on, url = JF.load(label)
@@ -2375,7 +2403,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         live = JF.live_on(label)
         asks = hasattr(JF, "initials_on")                   # PAD-2645: Jersey Jack's runtime can ask the players
         initials = asks and JF.initials_on(label)
-        self.set(feed_sounds=[], feed_lights=None, feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
+        self.set(feed_sounds=[], feed_lights=_IL.row(JF.initials_lights(label)) if initials else None,     # PAD-2816
+                 feed_shown=not why or on, feed_modes=True, feed_serial=False, feed_on=on, feed_url=url, feed_note=note,
                  feed_note_kind=kind, feed_tip=JF.TIP, feed_url_tip=self.FEED_URL_TIP,
                  feed_placeholder=JF.PLACEHOLDER, feed_contract=JF.contract(url, True) if initials else JF.contract(url),
                  feed_initials=initials, feed_initials_label=JF.INITIALS_LABEL if asks else "",
@@ -2526,12 +2555,26 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
 
     @rpc
     def set_score_feed_lights(self, field, value):
-        """PAD-2700: the playfield lights of the Spike 1 initials pages: the "effect", its "color" ("#rrggbb") or its
-        "speed"."""
-        from ...core import history_log
+        """PAD-2700: the playfield lights of the Spike 1 initials pages, and a Jersey Jack game's (PAD-2816): the "effect",
+        its "color" ("#rrggbb") or its "speed"."""
+        from ...core import history_log, initials_lights as _L
+        tf = self._title_feed()
+        if tf:
+            JF, label = tf
+            if field not in _L.FIELDS or not hasattr(JF, "save_initials_lights"):
+                return False
+            try:
+                JF.save_initials_lights(label, field, value)
+            except _L.LightsError as e:
+                self._say("score feed: %s" % e)
+                return False
+            self._say("score feed: initials, %s: %s, once it is on the machine" % (
+                _L.FIELDS[field], _L.shown(JF.initials_lights(label), field)))
+            self._title_feed_changed(label)
+            return True
         from ...plugins.stern import spike1_initials_lights as _IL
         _SF, project = self._project_feed(), self.project()
-        if field not in _IL.FIELDS or self._title_feed() or not project or not hasattr(_SF, "PAGES"):
+        if field not in _IL.FIELDS or not project or not hasattr(_SF, "PAGES"):
             return False
         was = _IL.shown(project, field)
         try:

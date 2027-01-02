@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -320,6 +321,7 @@ needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 
 
 @needs_bash
+@pytest.mark.skipif(sys.platform == "darwin", reason="the rigs' script uses GNU rm and stat (WSL/Linux, the Mac's container)")
 def test_the_cache_window_counts_a_file_once_and_drops_the_copies():
     with open(os.path.join(XBOX, "project_cache.sh"), "rb") as f:
         body = f.read().decode().replace("\r\n", "\n")

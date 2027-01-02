@@ -266,6 +266,9 @@ build.
   - **Snap to the beat** puts the ends on a beat of the song when you drag them. It is on by default; hold Alt to put them anywhere. A time you type is used as it is.
   - **As long as the original** makes it the length of the sound it replaces.
   - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
+- **Mix desk...** (right-click a sound, or **Mix...** above the replacement) joins several sounds into one, such as a medley of three songs with a callout over it.
+  - Put sounds in the row with a cut or a crossfade between them, and lay others over it. Each part has its own loudness and fades.
+  - The mix is saved in the project's `Mix desk` folder. Open it on the same sound again to change it.
 - **Make a sound…** makes a new effect or a piece of music from your words. See [Making a sound](#making-a-sound).
 - **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement. Each part shows its waveform with level bars as it plays, and a click on it jumps to that spot.
 
@@ -641,7 +644,7 @@ original has it.
   - The window says how many minutes a clip takes on your PC before you start. You can close the window while it works.
   - **Make another** makes a different clip and keeps the ones before. **Use this clip** puts the one you see in the slot and saves it in the project's `Moving pictures` folder.
   - The first time, PAD downloads the clip maker once (about 7.9 GB). It needs a PC with 12 GB of memory or more, and about 9 GB of it free. The processor does the work, and nothing is uploaded.
-- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
+- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and music from it or from your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -994,15 +997,28 @@ close the window while it works.
 
 On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
 or both, then press **Make the draft**. PAD proposes a part of the movie for
-every clip, a spoken line for every callout and a part of a song for every piece
-of music. Untick **Clips** or **Callouts** to leave those out.
+every clip, a spoken line for every callout and music for every piece of the
+game's music. Untick **Clips**, **Callouts** or **Music** to leave those out.
 
 - Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
 - The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
 - The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
 - **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
-- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs and the callouts' lines.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the music and the callouts' lines.
 - Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
+
+**Music from the movie itself**
+
+PAD listens to the movie, finds where music plays and gives every piece of the
+game's music its own part: a loud and busy tune gets a loud and busy part. The
+voices are taken out, so you hear the music alone.
+
+- The first draft downloads a small model that hears where music plays. Everything runs on your computer, and the movie is never sent anywhere.
+- A part shorter than the game's tune repeats until the tune is full.
+- No two pieces of music get the same part. A part where somebody still talks louder than the music is replaced by another one.
+- **Another** gives the next free part. **From** and **Starts at** let you pick the movie or a song, and the moment, yourself.
+- Songs you add fill what the movie has no music for. Untick **Music** to use only your songs.
+- It takes about a minute to find the music of a whole movie. The voices are taken out after that, while you look at the draft.
 
 **Callouts from the movie's own lines**
 
@@ -1040,7 +1056,12 @@ ripped, cannot be read.
 
 On an 8-core desktop processor (Ryzen 7 9800X3D) with the movie on a hard disk, a 6 GB
 MP4 took 1 minute and a 75 GB 4K MKV 3 minutes 35 seconds. A slower computer takes
-longer. A few 4K movies have to be played through whole: one of 42 GB took 22 minutes.
+longer.
+
+A few 4K movies have to be played through whole, and the graphics card does that when it
+is faster than the processor. One of 42 GB took between 4 and 6 minutes from a hard disk and
+4 minutes 30 seconds from an SSD with an RTX 5090, and 19 minutes without the card. The log
+says which of the two played the movie.
 
 It all happens on your computer, and nothing is uploaded. It
 uses the same picture model as **Search by content**, which downloads once, and
@@ -1103,6 +1124,19 @@ don't: each of their inserts has one fixed color.
 - With **Color-blind insert colors** on the card too, the machine shows the
   color-blind colors while Color Blind is on in the service menu, and yours
   while it is off.
+
+### Timed game (Stern Spike 2)
+
+Every player gets the same minutes of play, however often they drain.
+
+- **Switch it on.** Tick **Timed game** on the Play options tab, pick 2 to 15 minutes, then Write. TIMED GAME goes on the machine's start menu.
+- **Start one.** Press both flipper buttons before a game, step to TIMED GAME and press Start. Press Start again for each extra player.
+- **No room on the start menu?** That is so on a few games, such as Dungeons & Dragons. Press Start, then hold both flipper buttons for a second before you launch. The screen says TIMED GAME when it is on.
+- **The clock** shows on the screen. It runs while a ball is in play and waits while none is. A drained ball comes straight back.
+- **When the time is up** the ball in play carries on. The next drain ends that player's turn.
+- **A tilt** ends the ball, not the turn. The player shoots again with the time they have left.
+- **Change the minutes at the machine** with TIMED GAME in the service menu.
+- **Scores** of a timed game stay off the game's high scores and off Insider Connected. The score feed calls it a timed game, so League night and the mode leaderboards leave it out.
 
 ### Captions (Stern Spike 2 and 3)
 
@@ -1388,9 +1422,10 @@ card image with every change since the extract, from every session.
   Then turn on **Score feed** on the Network tab, write the update and install it. Funhouse 2.0 can't send its scores.
 - **Live pages on Stern Spike 1:** the machine sends its scores after each game. On the Score feed page, tick **Also during the game** to send the start, your modes and the scores while it is played. Off by default.
 - **Score feed on Stern SAM:** the scores leave by the serial plug on the machine's CPU board (J4), and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
+  - Tick **Ask players for their initials** and the display asks "Send scores?" after each game. On Yes, each player types initials on the game's own high score page. On No, the final scores are not sent.
 - **Score feed on Stern Whitestar** (1999 to 2006, like The Lord of the Rings and Terminator 3): Write makes a new file for the CPU chip, U210, which you burn and fit.
   - The scores then leave by an unused pin of the driver board, J3 pin 11, and a small board or a computer beside the machine posts them. Click **Save the relay program...** on the Score feed page. The README in its folder has the parts and the wiring.
-  - Tick **Ask players for their initials** to have the game's own high score page ask every player after each game.
+  - Tick **Ask players for their initials** to have the display ask "Send scores?" after each game, with the high score page's music. On Yes, the game's own high score page asks every player. On No, or after 20 seconds without a press, no final scores are sent.
   - Do not use it on a machine with anything plugged into J3. It does not fit in Ripley's Believe It or Not! 3.20 or work in Monopoly.
 - **Topper sound:** off by default, so it does not talk over the game. Most browsers need one tap on the page before they play sound.
 - **Champions on the scoreboard:** the best score each game has sent to this computer. The machine's own high scores are not read.

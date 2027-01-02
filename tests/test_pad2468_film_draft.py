@@ -7,7 +7,7 @@ import time
 import numpy as np
 import pytest
 
-from pinball_decryptor.core import checksums, clip_cut, film_draft as fd, film_picture, picture_search, song_draft, video
+from pinball_decryptor.core import checksums, clip_cut, film_draft as fd, film_music, film_picture, picture_search, song_draft, video
 from pinball_decryptor.core.registry import all_manufacturers, load_plugins
 from tests import test_webui_video as tv
 from tests.webui_harness import web_app
@@ -67,6 +67,7 @@ def _model(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(picture_search, "ensure", lambda *a, **k: ("m",))
     monkeypatch.setattr(picture_search, "problem", lambda *a: "")
     monkeypatch.setattr(picture_search, "download_size", lambda *a: 0)
+    monkeypatch.setattr(film_music, "why_not", lambda: "Not here.")             # PAD-2779: no download in a test
     monkeypatch.setenv("PAD_DRAFT_CACHE", str(tmp_path_factory.mktemp("draft")))
 
 

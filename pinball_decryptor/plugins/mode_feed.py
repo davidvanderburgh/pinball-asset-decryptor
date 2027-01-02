@@ -10,6 +10,7 @@ the title's custom modes, as ``scorefeed.cfg`` beside them, and the title's mode
     live                                      the events while a game is played too
     off                                       kept, but not sent (the tick is off)
     initials                                  PAD-2645: ask the players first (a maker whose runtime can)
+    lights chase #ff8000 slow                 PAD-2816: the playfield's lights meanwhile, when they are not as they come
 
 PAD-2137: with online co-op on (the Network tab's Online co-op, kept in ``onlinecoop.json`` beside it) the file
 posts to the campaign's server and names the campaign, as Stern's does (:func:`.stern.online_coop.cfg_lines`)::
@@ -37,7 +38,7 @@ What the machine posts is Stern's, field for field, so one server reads every ma
 import os
 
 from . import mode_boards as _MB
-from ..core import jackpot_sounds as _JS, room_lights as _RL
+from ..core import initials_lights as _IL, jackpot_sounds as _JS, room_lights as _RL
 from .stern import score_feed as _SF
 
 CFG_NAME = "scorefeed.cfg"
@@ -83,7 +84,8 @@ class ModeFolderFeed:
         return os.path.join(self._cm().modes_root(), label, CFG_NAME)
 
     def read(self, label):
-        """``{"on", "url", "live"}`` from the file, and ``"initials"`` when it is ticked; off with no address when there is none."""
+        """``{"on", "url", "live"}`` from the file, and ``"initials"`` when it is ticked, ``"glow"``
+        the initials' playfield lights when they were picked (:mod:`..core.initials_lights`); off with no address when there is none."""
         out = {"on": False, "url": "", "live": False}
         try:
             with open(self.cfg_path(label), encoding="utf-8", errors="replace") as f:
@@ -97,7 +99,10 @@ class ModeFolderFeed:
             out["live"] = "live" in words
             if "initials" in words:
                 out["initials"] = True
-            out["url"] = next((w for w in words if w not in ("off", "live", "initials", "-")), "")
+            glow = next((w for w in words if w.startswith("lights:")), "")
+            if glow:
+                out["glow"] = _IL.cfg_read(glow.split(":")[1:])
+            out["url"] = next((w for w in words if w not in ("off", "live", "initials", "-", glow)), "")
             return out
         out["on"] = "off" not in lines
         for ln in lines:
@@ -105,6 +110,8 @@ class ModeFolderFeed:
                 out["url"] = ln[5:].strip()
             elif ln in ("live", "initials"):
                 out[ln] = True
+            elif ln.startswith("lights "):
+                out["glow"] = _IL.cfg_read(ln.split()[1:])
         return out
 
     def load(self, label):
@@ -121,6 +128,10 @@ class ModeFolderFeed:
     def initials_on(self, label):
         """PAD-2645: the "Ask players for their initials" tick (kept while the feed itself is off)."""
         return bool(label) and self.read(label).get("initials", False)
+
+    def initials_lights(self, label):
+        """PAD-2816: the playfield's lights while the players are asked, ``{effect, color, speed}``."""
+        return dict(_IL.DEFAULT, **(self.read(label).get("glow", {}) if label else {}))
 
     def wanted(self, label):
         """The address the machine posts to: the campaign's server with online co-op on, else the owner's own
@@ -309,9 +320,10 @@ class ModeFolderFeed:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text + ("\n" if text and not text.endswith("\n") else "") + "".join(ln + "\n" for ln in lines))
 
-    def cfg_text(self, label, on, url, live, initials=False):
-        """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``initials``, ``off``
-        when unticked."""
+    def cfg_text(self, label, on, url, live, initials=False, glow=None):
+        """``scorefeed.cfg``: the address, the game's name and port for the reports, ``live``, ``initials`` and its
+        ``lights`` (*glow*), ``off`` when unticked."""
+        glow = _IL.cfg_words(glow)
         CM = self._cm()
         port = CM.load_port(label) or {}
         title = " ".join(CM.display_name(label, port).split())[:63]
@@ -320,7 +332,8 @@ class ModeFolderFeed:
         if oc:                                          # PAD-2137: the campaign's server gets the reports alone
             from .stern import online_coop as OC
             own = " ".join([url or "-"] + (["live"] if live else [])
-                           + (["initials"] if initials else []) + ([] if on else ["off"]))
+                           + (["initials"] if initials else [])
+                           + ([":".join(["lights"] + glow)] if glow else []) + ([] if on else ["off"]))
             return ("# PAD-2137: online co-op - every game goes to the campaign's server (the Network tab's Online "
                     "co-op)\n# own %s\nfeed %s\ntitle %s\nport %s\n" % (own, oc["url"].strip(), title,
                                                                     (" ".join((game, ver)).strip())[:63])
@@ -329,22 +342,26 @@ class ModeFolderFeed:
         return ("# PAD-2101: each game's final scores, posted to the owner's own server (the Network tab's Score feed)\n"
                 + ("feed %s\n" % url if url else "") + "title %s\n" % title
                 + "port %s\n" % (" ".join((game, ver)).strip())[:63]
-                + ("live\n" if live else "") + ("initials\n" if initials else "") + ("" if on else "off\n")
+                + ("live\n" if live else "") + ("initials\n" if initials else "")
+                + ("lights %s\n" % " ".join(glow) if glow else "") + ("" if on else "off\n")
                 + "".join(ln + "\n" for ln in self.board_lines(label) + self.light_lines(label)))
 
-    def write(self, label, on, url, live, initials=None):
-        """Write the file (or take it away when it would say nothing); *initials* None keeps the tick there was."""
+    def write(self, label, on, url, live, initials=None, glow=None):
+        """Write the file (or take it away when it would say nothing); *initials* and *glow*, the lights picked for them,
+        are kept as they were with None."""
         path = self.cfg_path(label)
         if initials is None:
             initials = self.initials_on(label)
-        if not on and not url and not live and not initials and not self.online_wanted(label) \
+        if glow is None:
+            glow = self.read(label).get("glow", {})
+        if not on and not url and not live and not initials and not glow and not self.online_wanted(label) \
                 and not self.boards_load(label)["boards"] and not self.lights_wanted(label):
             if os.path.isfile(path):
                 os.remove(path)
             return
         self._folder(label)                            # seeded as the Modes tab seeds it
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(self.cfg_text(label, on, url, live, initials))
+            f.write(self.cfg_text(label, on, url, live, initials, glow))
 
     def save(self, label, on, url=None):
         """Tick (or untick) it; *url* None keeps the address there was. Returns ``(on, url)`` as it was. The address
@@ -365,6 +382,11 @@ class ModeFolderFeed:
         r = self.read(label)
         self.write(label, r["on"], r["url"], r["live"], bool(on))
         return r.get("initials", False)
+
+    def save_initials_lights(self, label, field, value):
+        """PAD-2816: keep *value* for the initials' lights' *field*; :class:`..core.initials_lights.LightsError` when it is none."""
+        r = self.read(label)
+        self.write(label, r["on"], r["url"], r["live"], glow=_IL.picked(r.get("glow", {}), field, value))
 
 
 def refresh_boards(module, label):
@@ -403,7 +425,7 @@ def live_events_text():
 def live_fields():
     """The fields of a live event, as :func:`contract` takes them."""
     return tuple((n, t, "what happened: " + ", ".join(LIVE_EVENTS) if n == "event" else _CARD_MODES.get(n, w))
-                 for n, t, w in _SF.LIVE_FIELDS if n != "duel")       # only Stern Spike 2 machines play a duel (PAD-2725)
+                 for n, t, w in _SF.LIVE_FIELDS if n not in ("duel", "game_type", "minutes"))     # only Stern Spike 2 has a duel (PAD-2725) or a timed game (PAD-2778)
 
 
 def contract(url, sample, fields, live_sample, live_fields, live_events_text, live_answer):

@@ -898,7 +898,13 @@ DEV=@DEV@
 Z1=; Z2=; Z3=; [ -z "${PAD_Z:-}" ] || { Z1="-z $PAD_Z/w.undo"; Z2="-z $PAD_Z/m.undo"; Z3="-z $PAD_Z/f.undo"; }
 command -v debugfs >/dev/null && command -v e2fsck >/dev/null || { echo "PAD_GROW_NOTOOLS debugfs/e2fsck" >&2; exit 5; }
 LOG=$(mktemp /var/tmp/pad_pinned_XXXXXX)
-trap 'rm -f "$LOG" "$LOG.cmd" "$LOG.ecmd" "$LOG.q" "$LOG.st" "$LOG.fst" "$LOG.ix" "$LOG.x" "$LOG.exq" "$LOG.exo"' EXIT
+trap 'rm -f "$LOG" "$LOG.cmd" "$LOG.ecmd" "$LOG.q" "$LOG.st" "$LOG.fst" "$LOG.ix" "$LOG.x" "$LOG.exq" "$LOG.exo" "$LOG.err"' EXIT
+# a reading session; one that ends badly says why: under set -e it used to stop the script
+# without a word (PAD-2817)
+dbgread() {
+    local rc=0; debugfs -f "$1" "$DEV" > "$2" 2> "$LOG.err" || rc=$?
+    [ "$rc" = 0 ] || { echo "PAD_GROW_DEBUGFS: reading the card, exit $rc: $(cat "$LOG.err")" >&2; exit 6; }
+}
 # one debugfs -f session's "stat" answers -> "<path>\t<size> <mode> <uid> <gid>"
 # per path that is there (each command is echoed as "debugfs: stat "<path>"")
 stparse() {
@@ -925,7 +931,7 @@ cat > "$LOG.q" <<'PAD_STAT_EOF'
 stats
 @STATS@
 PAD_STAT_EOF
-debugfs -f "$LOG.q" "$DEV" > "$LOG.st" 2>/dev/null
+dbgread "$LOG.q" "$LOG.st"
 stparse "$LOG.st" | fstix > "$LOG.fst"
 fstload
 fb=$(awk -F: '/^Free blocks:/ { gsub(/ /, "", $2); print $2; exit }' "$LOG.st")
@@ -1006,7 +1012,7 @@ printf 'set_inode_field "%s" size %s\n' @TGT@ "$size" >> "$LOG.cmd"
 _PINNED_EXQ = r'''cat > "$LOG.exq" <<'PAD_EX_EOF'
 @EXQ@
 PAD_EX_EOF
-debugfs -f "$LOG.exq" "$DEV" > "$LOG.exo" 2>/dev/null
+dbgread "$LOG.exq" "$LOG.exo"
 '''
 
 _PINNED_EXTENTS = r'''t=@TGT@
@@ -1025,20 +1031,20 @@ printf 'extent_close\n' >> "$LOG.ecmd"
 '''
 
 _PINNED_MARK = r'''if [ -s "$LOG.ecmd" ]; then
-    debugfs -w $Z2 -f "$LOG.ecmd" "$DEV" > "$LOG" 2>&1
+    drc=0; debugfs -w $Z2 -f "$LOG.ecmd" "$DEV" > "$LOG" 2>&1 || drc=$?
     bad=$(grep -Ev '^(debugfs|extent: |Overwriting existing filesystem|    e2undo |$)' "$LOG" || true)
-    if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
+    if [ -n "$bad" ] || [ "$drc" != 0 ]; then echo "PAD_GROW_DEBUGFS: exit $drc: $bad" >&2; exit 6; fi
 fi
 '''
 
 # every job's commands in one session, then every size read back in another
-_PINNED_WRITE = r'''debugfs -w $Z1 -f "$LOG.cmd" "$DEV" > "$LOG" 2>&1
+_PINNED_WRITE = r'''drc=0; debugfs -w $Z1 -f "$LOG.cmd" "$DEV" > "$LOG" 2>&1 || drc=$?
 bad=$(grep -Ev '^(debugfs|Allocated inode:|Overwriting existing filesystem|    e2undo |$)' "$LOG" || true)
-if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
+if [ -n "$bad" ] || [ "$drc" != 0 ]; then echo "PAD_GROW_DEBUGFS: exit $drc: $bad" >&2; exit 6; fi
 cat > "$LOG.q" <<'PAD_STAT_EOF'
 @STATS@
 PAD_STAT_EOF
-debugfs -f "$LOG.q" "$DEV" > "$LOG.st" 2>/dev/null
+dbgread "$LOG.q" "$LOG.st"
 stparse "$LOG.st" | fstix > "$LOG.fst"
 fstload
 '''
@@ -1072,6 +1078,20 @@ def _stat_lines(paths):
     return "\n".join(out)
 
 
+def _refuse_paths(jobs_exec, off):
+    """:class:`Ext4GrowError` for a path debugfs has no way to take."""
+    for rel, src in jobs_exec:
+        if '"' in src or '"' in rel:
+            raise Ext4GrowError("a path contains a double quote, which debugfs "
+                                "cannot take: %s" % (src if '"' in src else rel))
+        if "\n" in src or "\n" in rel:
+            raise Ext4GrowError("a path contains a line break, which debugfs "
+                                "cannot take: %r" % (src if "\n" in src else rel))
+    for _cmd, rel in off:
+        if '"' in rel or "\n" in rel:
+            raise Ext4GrowError("a path debugfs cannot take: %r" % rel)
+
+
 def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=None,
                    dev=None, new_mode=PINNED_NEW_MODE, remove=(), rmdirs=()):
     """The bash script :func:`grow_files_pinned` runs: one read-only debugfs
@@ -1097,17 +1117,8 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
 
     def size(i, src):
         return str(int(sizes[i])) if sizes is not None else "$(wc -c < %s | tr -d ' ')" % q(src)
-    for rel, src in jobs_exec:
-        if '"' in src or '"' in rel:
-            raise Ext4GrowError("a path contains a double quote, which debugfs "
-                                "cannot take: %s" % (src if '"' in src else rel))
-        if "\n" in src or "\n" in rel:
-            raise Ext4GrowError("a path contains a line break, which debugfs "
-                                "cannot take: %r" % (src if "\n" in src else rel))
     off = [("rm", rel) for rel in remove] + [("rmdir", rel) for rel in rmdirs]
-    for _cmd, rel in off:
-        if '"' in rel or "\n" in rel:
-            raise Ext4GrowError("a path debugfs cannot take: %r" % rel)
+    _refuse_paths(jobs_exec, off)
     targets = ["/" + rel for _cmd, rel in off] + ["/" + rel for rel, _src in jobs_exec]
     looked = ["/" + rel for _cmd, rel in off]
     for rel, _src in jobs_exec:
@@ -1177,6 +1188,302 @@ def _pinned_script(part_offset, jobs_exec, image_exec, epoch, native=(), sizes=N
     return "".join(out)
 
 
+# --------------------------------------------------------------------------
+# PAD-2817: the same sessions without bash.  A Mac's Write of a card with menu
+# rows ended at the script's first debugfs, and nothing said why.  The Mac has
+# always grown its videos by starting the app's own debugfs itself
+# (:func:`_grow_files_debugfs`), so there the pinned delivery does too: no
+# shell, no awk, and no other debugfs that happens to be first on PATH.  The
+# commands, their order, the checks and the PAD_GROW_ lines are the script's.
+# --------------------------------------------------------------------------
+
+#: The lines a debugfs writing session may print when all went well.
+_DEBUGFS_QUIET = re.compile(r"(debugfs|Allocated inode:|Overwriting existing filesystem|    e2undo )")
+#: ...and one that edits extents.
+_DEBUGFS_QUIET_EXT = re.compile(r"(debugfs|extent: |Overwriting existing filesystem|    e2undo )")
+
+
+def pinned_direct(platform=None):
+    """Run debugfs from the app itself rather than through the bash script?  On a Mac,
+    or when ``PAD_PINNED_DIRECT`` says so (1: yes, 0: never)."""
+    v = os.environ.get("PAD_PINNED_DIRECT", "")
+    if v in ("0", "1"):
+        return v == "1"
+    return (platform or sys.platform) == "darwin"
+
+
+class _Sessions:
+    """debugfs runs on *dev* with the clock pinned to *epoch*.  A run of commands goes in one
+    session, from a command file; when debugfs cannot start that way, from its standard
+    input; when it cannot do that either, a run a command.  The first READ settles which, so
+    a writing session is never tried twice.  With *undo_dir* every writing run leaves its
+    own undo file there."""
+
+    WAYS = ("file", "stdin", "each")
+
+    def __init__(self, tools, dev, epoch, undo_dir=None, log=None, timeout=3600):
+        self.tools, self.dev, self.undo_dir = tools, dev, undo_dir
+        self.log = log or (lambda *a, **k: None)
+        self.timeout = timeout
+        # no pager and no translation: the answers are read by program
+        self.env = dict(os.environ, E2FSPROGS_FAKE_TIME=str(int(epoch)), E2FSCK_TIME=str(int(epoch)),
+                        DEBUGFS_PAGER="__none__", PAGER="cat", LC_ALL="C")
+        self.way = None
+        self._undos = 0
+
+    @property
+    def one_session(self):
+        """Can several commands share a session (an extent edit needs that)?"""
+        return self.way != "each"
+
+    def _undo(self):
+        if not self.undo_dir:
+            return []
+        self._undos += 1
+        return ["-z", os.path.join(self.undo_dir, "s%05d.undo" % self._undos)]
+
+    def _start(self, argv, what, text=None):
+        try:
+            r = subprocess.run(argv, input=(text or "").encode("utf-8"), stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, env=self.env, timeout=self.timeout)
+        except subprocess.TimeoutExpired as e:
+            raise Ext4GrowError("%s timed out after %ds" % (what, self.timeout)) from e
+        except OSError as e:
+            raise Ext4GrowError("%s could not be started: %s" % (what, e)) from e
+        return (r.returncode, r.stdout.decode("utf-8", "replace"),
+                r.stderr.decode("utf-8", "replace"))
+
+    def _session(self, cmds, way, write, stop=True):
+        """``(exit code, output, what it said on stderr)`` of *cmds* run the *way* named; a run
+        a command ends at the first that fails, unless *stop* is off."""
+        opts = [self.tools["debugfs"]] + (["-w"] if write else [])
+        what = "debugfs (%s the card)" % ("writing" if write else "reading")
+        text = "\n".join(cmds) + "\n"
+        if way == "stdin":
+            return self._start(opts + (self._undo() if write else []) + ["-f", "-", self.dev], what, text)
+        if way == "file":
+            import tempfile
+            fd, tmp = tempfile.mkstemp(suffix=".cmd", prefix="pad_debugfs_")
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(text.encode("utf-8"))
+                return self._start(opts + (self._undo() if write else []) + ["-f", tmp, self.dev], what)
+            finally:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+        out, err = [], []
+        for c in cmds:
+            rc, o, e = self._start(opts + (self._undo() if write else []) + ["-R", c, self.dev], what)
+            out.append("debugfs: %s\n%s\n" % (c, o))
+            err.append(e)
+            if stop and (rc != 0 or (write and self._bad(o + e, _DEBUGFS_QUIET))):
+                return rc, "".join(out), "".join(err)
+        return 0, "".join(out), "".join(err)
+
+    @staticmethod
+    def _bad(text, quiet):
+        return [l for l in text.splitlines() if l.strip() and not quiet.match(l)]
+
+    def read(self, cmds):
+        """What debugfs answers to each of *cmds* (reading ones), in order."""
+        for way in ((self.way,) if self.way else self.WAYS):
+            rc, out, err = self._session(cmds, way, False)
+            if rc == 0:
+                self.way = way
+                break
+            said = err.strip() or out.strip()[-500:] or "it said nothing"
+            self.log("The card tool (%s) stopped with exit code %d reading its commands from %s: %s"
+                     % (self.tools["debugfs"], rc,
+                        {"file": "a file", "stdin": "standard input"}.get(way, "its arguments"), said),
+                     "warning")
+        else:
+            raise Ext4GrowError("PAD_GROW_DEBUGFS: reading the card, exit %d: %s" % (rc, said))
+        parts, want = [], 0
+        for line in out.splitlines():
+            if want < len(cmds) and line == "debugfs: " + cmds[want]:
+                parts.append([])
+                want += 1
+            elif parts:
+                parts[-1].append(line)
+        if want != len(cmds):
+            raise Ext4GrowError("PAD_GROW_DEBUGFS: debugfs answered %d of %d questions: %s"
+                                % (want, len(cmds), err.strip()))
+        return ["\n".join(p) for p in parts]
+
+    def write(self, cmds, quiet=_DEBUGFS_QUIET, strict=True):
+        """Run *cmds*; :class:`Ext4GrowError` with debugfs's words when it complained (without
+        *strict* they are only logged)."""
+        if self.way is None:
+            self.read(["stats -h"])
+        rc, out, err = self._session(cmds, self.way, True, stop=strict)
+        bad = self._bad(out + err, quiet)
+        if rc != 0 or bad:
+            why = "PAD_GROW_DEBUGFS: exit %d: %s" % (rc, "\n".join(bad or (out + err).splitlines()[-5:]))
+            if strict:
+                raise Ext4GrowError(why)
+            self.log(why, "debug")
+
+    def fsck(self):
+        """``e2fsck -fy``; its exit code (2 or less) and what it printed."""
+        rc, out, err = self._start([self.tools["e2fsck"], "-fy"] + self._undo() + [self.dev], "e2fsck")
+        if self.undo_dir:
+            with open(os.path.join(self.undo_dir, "fsck.log"), "w", encoding="utf-8") as f:
+                f.write(out + err)
+        if not 0 <= rc <= 2:
+            raise Ext4GrowError("PAD_GROW_FSCK rc=%d\n%s"
+                                % (rc, "\n".join((out + err).splitlines()[-20:])))
+        return rc
+
+
+def _stat_answer(text):
+    """``(size, mode, uid, gid)`` from debugfs's answer to ``stat``, None when it found nothing."""
+    mode = re.search(r"^Inode:.*\bMode:\s*([0-7]+)", text, re.M)
+    who = re.search(r"^User:\s*(\d+)\s+Group:\s*(\d+)", text, re.M)
+    size = re.search(r"^User:.*\bSize:\s*(\d+)", text, re.M)
+    if not (mode and who and size):
+        return None
+    return int(size.group(1)), int(mode.group(1), 8), int(who.group(1)), int(who.group(2))
+
+
+def _direct_tools():
+    tools = _find_e2fsprogs()
+    if tools is None:
+        raise Ext4GrowUnavailable(
+            "Can't write files on this system: e2fsprogs isn't installed (%s)."
+            % E2FSPROGS_HINT["darwin" if sys.platform == "darwin" else "linux"])
+    return tools
+
+
+def _pinned_direct(dev, jobs, epoch, native=(), sizes=None, new_mode=PINNED_NEW_MODE,
+                   remove=(), rmdirs=(), undo_dir=None, log=None, timeout=3600):
+    """:func:`_pinned_script`'s work on *dev* (``image?offset=N``), done here: returns the
+    lines the script would print, and raises :class:`Ext4GrowError` whose text is what a
+    failed script leaves (its lines so far and the PAD_GROW_ one that says why).  Where the
+    extents of a *native* job cannot be marked (a run a command) its bytes go through debugfs
+    like any other's, said in a ``PAD_GROW_WHOLE`` line."""
+    said = []
+    try:
+        _pinned_steps(said, _Sessions(_direct_tools(), dev, epoch, undo_dir, log, timeout), jobs,
+                      frozenset(native), sizes, new_mode,
+                      [("rm", r) for r in remove] + [("rmdir", r) for r in rmdirs])
+    except Ext4GrowUnavailable:
+        raise
+    except Ext4GrowError as e:
+        raise Ext4GrowError("\n".join(["%s" % e] + said)) from e
+    return "\n".join(said) + "\n"
+
+
+def _pinned_steps(said, run, jobs, native, sizes, new_mode, off):
+    _refuse_paths(jobs, off)
+    if sizes is None:
+        sizes = [os.path.getsize(src) for _rel, src in jobs]
+    looked = ["/" + rel for _cmd, rel in off]
+    for rel, _src in jobs:
+        looked += ["/" + rel, ("/" + rel).rsplit("/", 1)[0] or "/"]
+        looked += ["/" + d for d in _makes_dir(rel) or ()]
+    looked = list(dict.fromkeys(looked))
+
+    def stat(paths):
+        return [_stat_answer(a) for a in run.read(['stat "%s"' % p for p in paths])]
+    head = run.read(["stats"] + ['stat "%s"' % p for p in looked])
+    free = re.search(r"^Free blocks:\s*(\d+)", head[0], re.M)
+    size = re.search(r"^Block size:\s*(\d+)", head[0], re.M)
+    if not (free and size):
+        raise Ext4GrowError("PAD_GROW_NOFS")
+    bs, avail = int(size.group(1)), int(free.group(1)) * int(size.group(1))
+    there = {p: _stat_answer(a) for p, a in zip(looked, head[1:])}
+    said.append("PAD_GROW_BS %d" % bs)
+    need = 0
+    for (rel, _src), new in zip(jobs, sizes):
+        d = new - (there["/" + rel] or (0,))[0]
+        if d > 0:
+            need += d
+            said.append("PAD_GROW_ITEM %d %s" % (d, rel))
+    need -= sum((there["/" + rel] or (0,))[0] for cmd, rel in off if cmd == "rm")
+    if need > avail:
+        raise Ext4GrowError("PAD_GROW_ENOSPC need=%d avail=%d" % (need, avail))
+    said.append("PAD_GROW_SPACE need=%d avail=%d" % (need, avail))
+    if native and not run.one_session:
+        said += ["PAD_GROW_WHOLE %d" % i for i in sorted(native)]
+        native = frozenset()
+
+    cmds = []
+
+    def owned(path, mode, uid, gid):
+        cmds.extend(['set_inode_field "%s" mode 0%o' % (path, mode),
+                     'set_inode_field "%s" uid %d' % (path, uid),
+                     'set_inode_field "%s" gid %d' % (path, gid)])
+    for cmd, rel in off:
+        if there["/" + rel]:
+            cmds.append('%s "/%s"' % (cmd, rel))
+            there["/" + rel] = None
+    for i, (rel, src) in enumerate(jobs):
+        tgt = "/" + rel
+        made = ["/" + d for d in _makes_dir(rel) or ()]
+        if made and not there[made[0]] and there[made[1]]:
+            _size, mode, uid, gid = there[made[1]]
+            cmds.append('mkdir "%s"' % made[0])
+            owned(made[0], 0o40000 | mode, uid, gid)
+            there[made[0]] = (4096, mode, uid, gid)
+            said.append("PAD_GROW_MKDIR " + made[0])
+        if there[tgt]:
+            _size, mode, uid, gid = there[tgt]
+            cmds += ['kill_file "%s"' % tgt, 'rm "%s"' % tgt]
+        else:
+            parent = there[tgt.rsplit("/", 1)[0] or "/"]
+            if not parent:
+                raise Ext4GrowError("PAD_GROW_NODIR " + rel)
+            mode, uid, gid = new_mode, parent[2], parent[3]
+        cmds.append('write "%s" "%s"' % ("/dev/null" if i in native else src, tgt))
+        # debugfs prints a mode's permission bits only; a FILE needs S_IFREG too
+        owned(tgt, 0o100000 | mode, uid, gid)
+        if i in native:
+            nb = -(-sizes[i] // bs)
+            if nb:
+                cmds.append('fallocate "%s" 0 %d' % (tgt, nb - 1))
+            cmds.append('set_inode_field "%s" size %d' % (tgt, sizes[i]))
+    if cmds:
+        run.write(cmds)
+
+    targets = list(dict.fromkeys(["/" + rel for _cmd, rel in off] + ["/" + rel for rel, _s in jobs]))
+    there = dict(zip(targets, stat(targets)))
+    for _cmd, rel in off:
+        if there["/" + rel]:
+            raise Ext4GrowError("PAD_GROW_STILL " + rel)
+        said.append("PAD_GROW_GONE " + rel)
+    if native:
+        order = sorted(native)
+        marks = []
+        for i, text in zip(order, run.read(['ex "/%s"' % jobs[i][0] for i in order])):
+            marks.append('extent_open "/%s"' % jobs[i][0])
+            for m in re.finditer(r"^\s*(\d+)/\s*(\d+)\s+\d+/\s*\d+\s+(\d+)\s*-\s*\d+\s+(\d+)\s*-\s*\d+\s+(\d+)",
+                                 text, re.M):
+                level, depth, first, block, count = (int(v) for v in m.groups())
+                if level == depth:          # a leaf
+                    said.append("PAD_GROW_EXT %d %d %d %d" % (i, first, count, block))
+                    marks += ["goto_block %d" % first, "replace_node %d %d %d" % (first, count, block)]
+            marks.append("extent_close")
+        run.write(marks, _DEBUGFS_QUIET_EXT)
+    last = {rel: i for i, (rel, _src) in enumerate(jobs)}
+    for i, (rel, _src) in enumerate(jobs):
+        # one written again further down: only the last copy's size is there
+        got = there["/" + rel]
+        if last[rel] == i and (got or (None,))[0] != sizes[i]:
+            raise Ext4GrowError("PAD_GROW_SHORT %s %s/%d" % (rel, got[0] if got else "", sizes[i]))
+        said.append("PAD_GROW_OK %d %s" % (i, rel))
+    said.append("PAD_GROW_DONE fsck=%d" % run.fsck())
+
+
+def _refuse_question_mark(image_path):
+    if sys.platform != "win32" and "?" in image_path:
+        # unix_io splits the device name on '?' for its offset= suffix.
+        raise Ext4GrowError(
+            "The image path contains a '?' (%s), which the ext4 tools can't "
+            "open. Rename the file and try again." % image_path)
+
+
 def partition_epoch(image_path, part_offset):
     """A fixed clock for a pinned delivery, taken from the stock card itself:
     the latest of the partition superblock's mount, write and check times.  The
@@ -1221,6 +1528,8 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
     rmdirs = [p.strip("/") for p in rmdirs]
     if not (jobs or remove or rmdirs):
         return 0
+    _refuse_question_mark(image_path)
+    direct = pinned_direct()
     ex = create_executor()
     ok, msg = _start_check(ex)
     if not ok:
@@ -1228,7 +1537,8 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
             "Can't write files on this system: %s. The affected file(s) keep "
             "their stock content on the card." % msg)
     image_exec = ex.to_exec_path(os.path.abspath(image_path))
-    jobs_exec = [(rel, ex.to_exec_path(os.path.abspath(src))) for rel, src in jobs]
+    jobs_exec = [(rel, os.path.abspath(src) if direct else ex.to_exec_path(os.path.abspath(src)))
+                 for rel, src in jobs]
     if remove:
         log("Taking %d file(s) the last build added off the card..." % len(remove), "info")
     if jobs:
@@ -1237,7 +1547,7 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
     native = _native_jobs(image_path, jobs) if _has_extents(image_path, part_offset) else ()
     sizes = [os.path.getsize(src) for _rel, src in jobs]
     out = None
-    if _local_copy_wanted(image_path):
+    if not direct and _local_copy_wanted(image_path):
         out = _pinned_local(ex, image_path, part_offset, jobs_exec, epoch,
                             native, sizes, log, timeout, remove, rmdirs)
     script = _pinned_script(part_offset, jobs_exec, image_exec, epoch,
@@ -1248,9 +1558,15 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
     try:
         os.write(fd, b64.encode("ascii"))
         os.close(fd)
-        if out is None:
+        if direct:
+            out = _pinned_direct("%s?offset=%d" % (os.path.abspath(image_path), int(part_offset)),
+                                 jobs_exec, epoch, native=native, sizes=sizes, remove=remove,
+                                 rmdirs=rmdirs, log=log, timeout=timeout)
+        elif out is None:
             out = ex.run(_run_b64(ex.to_exec_path(tmp)),
                          timeout=timeout)
+    except Ext4GrowUnavailable:
+        raise
     except Exception as e:  # noqa: BLE001 - executor raises CommandError
         text = str(e)
         n_ok = text.count("PAD_GROW_OK ")
@@ -1270,6 +1586,7 @@ def grow_files_pinned(image_path, part_offset, jobs, epoch, log=None,
             os.remove(tmp)
         except OSError:
             pass
+    native = _still_native(native, out)
     if native:
         _write_native(image_path, part_offset, jobs, native, out)
     grown = out.count("PAD_GROW_OK ")
@@ -1538,6 +1855,13 @@ def _native_jobs(image_path, jobs):
     return tuple(out)
 
 
+def _still_native(native, out):
+    """The *native* jobs whose bytes are still to be written: all but those debugfs wrote
+    whole (``PAD_GROW_WHOLE``, :func:`_pinned_direct`)."""
+    whole = {int(line.split()[1]) for line in out.splitlines() if line.startswith("PAD_GROW_WHOLE ")}
+    return tuple(i for i in native if i not in whole)
+
+
 def _native_extents(out):
     """``(block size, {job: [(logical, length, physical)]})`` from the script's
     ``PAD_GROW_BS`` / ``PAD_GROW_EXT`` lines."""
@@ -1717,7 +2041,8 @@ def superblock_epoch(f, part_offset=0):
 
 def _luks_local(image_path, part_offset, luks, part_size, make_script, log, timeout,
                 after=None, resize=False, check=None):
-    """Run the bash *make_script(view, z, ex)* returns - its tools pointed at
+    """Run the bash *make_script(view, z, ex)* returns (or, PAD-2817, call what it
+    returns: a Mac's way, no bash) - its tools pointed at
     ``"$PAD_Z/fs.img"``, an undo file of each writing session and e2fsck's log
     in ``$PAD_Z`` - on a sparse decrypted copy of the volume's metadata, then
     encrypt every block the undo files name back onto the card; *after(view,
@@ -1773,14 +2098,18 @@ def _luks_local(image_path, part_offset, luks, part_size, make_script, log, time
                 nread += c
         script = make_script(view, z, ex)
         sfile = os.path.join(z, "run.sh")
-        with open(sfile, "w", encoding="utf-8", newline="\n") as f:
-            f.write(script)
+        if not callable(script):
+            with open(sfile, "w", encoding="utf-8", newline="\n") as f:
+                f.write(script)
         try:
             # run as root (sudo) on Linux, so its logs and undo files would be root's and
             # unreadable here: opened up when it ends (the folder itself stays private)
-            out = ex.run("PAD_Z=%s; export PAD_Z; trap 'chmod -R a+rwX \"$PAD_Z\" 2>/dev/null' EXIT; bash %s"
-                         % (shlex.quote(ex.to_exec_path(z)),
-                            shlex.quote(ex.to_exec_path(sfile))), timeout=timeout)
+            out = script() if callable(script) else ex.run(
+                "PAD_Z=%s; export PAD_Z; trap 'chmod -R a+rwX \"$PAD_Z\" 2>/dev/null' EXIT; bash %s"
+                % (shlex.quote(ex.to_exec_path(z)),
+                   shlex.quote(ex.to_exec_path(sfile))), timeout=timeout)
+        except Ext4GrowError:
+            raise
         except Exception as e:  # noqa: BLE001 - executor raises CommandError
             raise Ext4GrowError(str(e)) from e
         if check is not None:
@@ -1825,9 +2154,9 @@ _LUKS_PLAN = r'''set -e
 export E2FSPROGS_FAKE_TIME=@EPOCH@ E2FSCK_TIME=@EPOCH@
 DEV="$PAD_Z/fs.img"
 command -v debugfs >/dev/null && command -v e2fsck >/dev/null || { echo "PAD_GROW_NOTOOLS debugfs/e2fsck" >&2; exit 5; }
-debugfs -w -z "$PAD_Z/w.undo" -f "$PAD_Z/plan.cmd" "$DEV" > "$PAD_Z/debugfs.log" 2>&1
+drc=0; debugfs -w -z "$PAD_Z/w.undo" -f "$PAD_Z/plan.cmd" "$DEV" > "$PAD_Z/debugfs.log" 2>&1 || drc=$?
 bad=$(grep -Ev '^(debugfs|Allocated inode:|Overwriting existing filesystem|    e2undo |$)' "$PAD_Z/debugfs.log" || true)
-if [ -n "$bad" ]; then echo "PAD_GROW_DEBUGFS: $bad" >&2; exit 6; fi
+if [ -n "$bad" ] || [ "$drc" != 0 ]; then echo "PAD_GROW_DEBUGFS: exit $drc: $bad" >&2; exit 6; fi
 rc=0; e2fsck -fy -z "$PAD_Z/f.undo" "$DEV" > "$PAD_Z/fsck.log" 2>&1 || rc=$?
 if [ "$rc" -gt 2 ]; then echo "PAD_GROW_FSCK rc=$rc" >&2; tail -n 20 "$PAD_Z/fsck.log" >&2; exit 8; fi
 echo "PAD_GROW_DONE fsck=$rc"
@@ -1846,14 +2175,26 @@ def run_on_luks_debugfs(image_path, part_offset, plan, luks, part_size, log=None
     log = log or (lambda *a, **k: None)
     said = []
 
+    direct = pinned_direct()
+
     def make(view, z, ex):
-        cmds, lines = plan(Ext4Reader(view, 0, view.size), ex.to_exec_path, z)
+        cmds, lines = plan(Ext4Reader(view, 0, view.size),
+                           os.path.abspath if direct else ex.to_exec_path, z)
         for c in cmds:
             if "\n" in c:
                 raise Ext4GrowError("a debugfs command spans lines: %r" % c)
         with open(os.path.join(z, "plan.cmd"), "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(cmds) + "\n")
         said.extend(lines)
+        if direct:
+            run = _Sessions(_direct_tools(), os.path.join(z, "fs.img"), superblock_epoch(view), z,
+                            log, timeout)
+
+            def go():
+                if cmds:
+                    run.write(cmds)
+                return "PAD_GROW_DONE fsck=%d\n" % run.fsck()
+            return go
         return _LUKS_PLAN.replace("@EPOCH@", str(int(superblock_epoch(view))))
     out = _luks_local(image_path, part_offset, luks, part_size, make, log, timeout)
     return out + "".join(line + "\n" for line in said)
@@ -1895,15 +2236,21 @@ def _grow_files_luks(image_path, part_offset, jobs, luks, part_size, log, timeou
                    if sizes[i] >= NATIVE_MIN and seen[rel] == 1)
     log("Copying %d file(s) onto the card's encrypted games volume..." % len(jobs), "info")
 
-    def make(view, _z, ex):
+    def make(view, z, ex):
+        if pinned_direct():
+            return lambda: _pinned_direct(
+                os.path.join(z, "fs.img"), [(rel, os.path.abspath(src)) for rel, src in jobs],
+                superblock_epoch(view), native=native, sizes=sizes, new_mode=LUKS_NEW_MODE,
+                undo_dir=z, log=log, timeout=timeout)
         jobs_exec = [(rel, ex.to_exec_path(os.path.abspath(src))) for rel, src in jobs]
         return _pinned_script(0, jobs_exec, "", superblock_epoch(view), native=native,
                               sizes=sizes, dev='"$PAD_Z/fs.img"', new_mode=LUKS_NEW_MODE)
 
     def after(view, out):
-        if native:
+        left = _still_native(native, out)
+        if left:
             bs, exts = _native_extents(out)
-            _write_native_into(view, 0, jobs, native, bs, exts)
+            _write_native_into(view, 0, jobs, left, bs, exts)
     try:
         out = _luks_local(image_path, part_offset, luks, part_size, make, log, timeout,
                           after=after)
@@ -1954,6 +2301,22 @@ def remove_paths(image_path, part_offset, paths, epoch, log=None, timeout=600):
     files = [p for p in paths if not p.endswith("/")]
     dirs = sorted({p.rstrip("/") for p in paths if p.endswith("/")}, key=lambda d: -d.count("/"))
     cmds = ['rm "%s"' % p for p in files] + ['rmdir "%s"' % d for d in dirs]
+    _refuse_question_mark(image_path)
+    if pinned_direct():
+        try:
+            run = _Sessions(_direct_tools(), "%s?offset=%d" % (os.path.abspath(image_path), int(part_offset)),
+                            epoch, log=log, timeout=timeout)
+            there = run.read(['stat "%s"' % p for p in files + dirs])
+            cmds = [c for c, a in zip(cmds, there) if "Inode:" in a]
+            if cmds:
+                run.write(cmds, strict=False)       # a folder that still holds something stays
+            run.fsck()
+        except Ext4GrowUnavailable:
+            raise
+        except Ext4GrowError as e:
+            raise Ext4GrowError("Couldn't take files off the card:\n%s" % e) from e
+        log("Took %d file(s) and %d folder(s) off the card." % (len(files), len(dirs)), "info")
+        return len(files) + len(dirs)
     ex = create_executor()
     ok, msg = _start_check(ex)
     if not ok:

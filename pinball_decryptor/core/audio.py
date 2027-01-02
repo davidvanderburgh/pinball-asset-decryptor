@@ -93,6 +93,19 @@ def _ffmpeg_candidates(name):
             if base:
                 cands.append(os.path.join(base, "ffmpeg", "bin", exe))
         cands.append(rf"C:\ffmpeg\bin\{exe}")
+        # A download unpacked by hand keeps its versioned folder,
+        # ffmpeg-9.1-full_build\bin, often inside a folder of the user's own
+        # (PAD-2818).  install_prerequisites.ps1 Get-FfmpegFolders searches
+        # the same places.
+        for base in (local_app, os.environ.get("ProgramFiles", ""),
+                     os.environ.get("ProgramFiles(x86)", ""), "C:\\"):
+            if not base:
+                continue
+            for sub in (("ffmpeg*",), ("ffmpeg*", "ffmpeg*")):
+                for c in sorted(_glob.glob(os.path.join(
+                        _glob.escape(base), *sub, "bin", exe)), reverse=True):
+                    if c not in cands:
+                        cands.append(c)
         return cands
     if sys.platform == "darwin":
         # ffmpeg-full is keg-only: brew never links it into bin (PAD-2398).

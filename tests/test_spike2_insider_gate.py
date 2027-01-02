@@ -79,7 +79,7 @@ def test_the_runtime_names_the_gate_and_arms_it_before_anything_else():
                      r"\s*mspk_arm\(\);[^\n]*\n[^\n]*\n"   # PAD-2714: nor does a phone's music in attract
                      r"\s*if \(\(\(clipv_only \|\| sndm_only \|\| pic_only \|\| scnv_only \|\| idle_only \|\| wqr_cfg_only\(\) \|\| hand_cfg_only\(\) \|\| comp_cfg_only\(\)"
                      r" \|\| \(cabs_only && n_cabs\)\)\s*\|\| feed_cfg_only\(\) \|\| acc_cfg_only\(\) \|\| mset_cfg_only\(\) \|\| smc_cfg_only\(\) \|\| icn_cfg_only\(\)\s*\|\| quiet_cfg_only\(\) \|\| lock_cfg_only\(\) \|\| race_cfg_only\(\) \|\| duel_cfg_only\(\) \|\| mspk_cfg_only\(\)\)"   # 2026-12-09: the service menu alone
-                     r"\s*&& !attract_wanted\(\) && !coop_wanted\(\) && !rec_wanted\(\) && !msel_wanted\(\)\) \{.*?"
+                     r"\s*&& !attract_wanted\(\) && !coop_wanted\(\) && !rec_wanted\(\) && !msel_wanted\(\) && !tmg_wanted\(\)\) \{.*?"
                      r"if \(\(hand\.on \|\| n_cabs \|\| acc\.on \|\| mgain_any \|\| dex_wanted\(\) \|\| icn\.on \|\| quiet_wanted\(\) \|\| lock_wanted\(\) \|\| race_wanted\(\)\)\s*&& !hook\(fn\(\"tick\"\), on_hand_tick\)\) \{[^{}]*\}"
                      r"\s*if \(acc\.on && spk_live\) \{.*?\n        \}\s*return;"   # PAD-1607: Spike 3 ends a ball on the bus
                      r"\s*\}\s*\n\s*if \(!insider_arm\(\)\) \{",

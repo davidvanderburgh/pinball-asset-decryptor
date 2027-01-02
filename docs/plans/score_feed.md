@@ -22,9 +22,10 @@ game scores and user info if logged in, then push them to an external server sep
   written for it; TLS has no library in the runtime.
 - **An IP address, no names.** The runtime may not block or start threads (SDK rules 1-2, enforced by
   `build_mode.sh`), and a name lookup blocks. The send itself is a non-blocking state machine on the game's tick.
-- **Insider user ids, not names.** The machine holds each logged-in player's 16-byte account id (PAD-1108 found the
-  tables); the name shown on screen comes from Stern's servers. The id is the same every game, so the owner's server
-  can map it to a name once.
+- **Insider user ids and initials.** The machine holds each logged-in player's 16-byte account id (PAD-1108 found the
+  tables), the same every game. PAD-2827 (Jim-Beam) added their initials as `names`, as Spike 1 and the other makers
+  send them: the game keeps a record of each logged-in user in memory, initials included, filled in at the login
+  (`coop_play.insider_initials` finds the field). A name typed on the phone page wins. The username is not sent.
 - **One report per game, at its end**, not the high-score table: the owner's server keeps its own board from them.
 
 ## Proof
@@ -41,7 +42,7 @@ broken' on jaws, are indistinguishable from standard games". Each report now car
 name), read by the runtime while the game runs from the flags the start menu's entries set and the port's Challenge
 list (PAD-615/619: a challenge's flag, or the GamePlayModes index). `scorefeed.cfg` gains `type <flag> <name>` lines
 off the card's flag names (`score_feed.type_lines`), so a port with no Challenge list still tells a challenge game
-(unnamed). Jaws' menu also has Cooperation and Team Play, with flags of their own: they are types too, not standard.
+(unnamed). A TIMED GAME (PAD-2778) is `timed` and adds `minutes`. Jaws' menu also has Cooperation and Team Play, with flags of their own: they are types too, not standard.
 Details: MODE_SDK.md "The score feed". Tests: `tests/test_pad1204_score_feed.py` (the JSON, the type rule, the type
 lines). Emulator: Jaws Premium/LE 1.02 (kit `C:\tmp\PAD-1344\rig`).
 
@@ -209,3 +210,12 @@ A run the game's end stops has none in the feed. The flight recorder has every r
 with the game's type. `core/trophies.py` reads both ways and counts a run it hears of twice once.
 Proof: `tests/test_pad2718_trophies.py`, `tests/test_pad1575_live_feed.py`, and `scripts/proof_pad2718_rig.py` plays
 a two-player game on the emulator (Godzilla LE 1.17).
+
+## PAD-2822: "Send scores?" on Stern SAM
+
+The initials tick puts in a second program, `tools/sam_feed/sam_ask.c`, in a gap of its own (Family Guy has no gap for both).
+The question is drawn on the game's initials page: the page's entry in the game's page table is replaced, and the program
+jumps on to the game's own page when no question is up. The music is the event the game posts for its high scores. In some
+games the "type your initials" event is only a spoken line, and the tune starts two events before it: the program reads the
+listener at the time to tell. Wheel of Fortune has neither, so `sam_ask_tune.bin` plays one of its tunes by number.
+No, or 20 seconds without an answer, sends no `player_score` and no report. Live events are not held back.

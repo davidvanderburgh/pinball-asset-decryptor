@@ -27,10 +27,10 @@ BAUD = 57600
 LIVE_TIP = ("Also sends a game's start and end, and the scores every 2 seconds as they change. The TV page and the "
             "topper screen then follow the game live. Off by default.")
 LIVE_NOTE = "Write puts it in the game file."
-INITIALS_TIP = ("After each game the display asks every player for three initials, on the game's own high score page. "
-                "They are sent with the scores. A player who just entered them for a high score is not asked again. "
-                "The page closes by itself after about 45 seconds when nobody types. Start begins a new game once every "
-                "player is done.")
+INITIALS_TIP = ("After each game the display asks \"Send scores?\" while the game's own high score music plays. The flipper "
+                "buttons pick No or Yes, and Start answers. On Yes, each player types three initials on the game's own "
+                "high score page, and they are sent with the scores. On No, or with no answer for 20 seconds, the final "
+                "scores are not sent. A player who just entered initials for a high score is not asked for them again.")
 TIP = ("After every game the machine sends the players' final scores to a server of your own on your network (a "
        "high-score board on a TV, a spreadsheet, a home automation hub...). This machine has no networking, so the "
        "scores leave by the serial plug on its CPU board, J4. A small board like an ESP32, or a computer, sits beside "

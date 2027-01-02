@@ -52,8 +52,9 @@ from dataclasses import dataclass
 #: award record read by table and level - value, growth, cap - and editable, PAD-798; 5: a mode
 #: constructor that stores its vptr post-indexed, or is called a word before its push, is found -
 #: Jurassic Park LE/Pro 1.16 read 11 of their 24 modes, PAD-834; 6: a C++ title's start line names the
-#: class whose virtual starts the mode, as the hand tables do - the Modes tab's How it works, PAD-1064)
-READER_REV = 6
+#: class whose virtual starts the mode, as the hand tables do - the Modes tab's How it works, PAD-1064; 7: a 64-bit C++ title (Spike 3) names what
+#: starts its modes, and the settings its modes hand on or read in code of their own, PAD-2826)
+READER_REV = 7
 
 #: game programs as Stern shipped them (sha1 -> "game version"), every build this app has seen
 KNOWN_STOCK = {

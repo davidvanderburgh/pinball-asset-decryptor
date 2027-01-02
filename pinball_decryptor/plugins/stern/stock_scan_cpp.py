@@ -723,6 +723,10 @@ def read(prog, model=None, step=None, cancel=None):
     reading = S.Reading(fam[0])
     say(0.25, "Finding the modes")
     objs = init_objects(prog, model, root)
+    a64 = getattr(prog, "a64", False)
+    if a64:                                     # parity: dispatch, spike3_starts reads the 64-bit programs' starts
+        from . import spike3_rules, spike3_starts
+        spike3_rules.settle_classes(prog, model, objs)
     check()
     fw = set(FRAMEWORK) | {c for c in model if c.endswith("_null")}
     modes = [o for o in objs if S.derives(model, o["class"], "cmode") and o["class"] not in fw]
@@ -733,7 +737,8 @@ def read(prog, model=None, step=None, cancel=None):
     if adjt is not None:
         adj = {i: adjt.entry(i) for i in range(adjt.count)}
     ids = {o["id"] for o in objs if o["id"] is not None}
-    getter, getter_reg = find_mode_getter(prog, ids)
+    # parity: dispatch, spike3_starts finds the 64-bit programs' own getter
+    getter, getter_reg = find_mode_getter(prog, ids) if not a64 else (None, None)
     starts = starter_slots(prog, getter, getter_reg) if getter else {}
     check()
     mode_classes = sorted({o["class"] for o in modes})
@@ -774,6 +779,12 @@ def read(prog, model=None, step=None, cancel=None):
                 if k == s_ for call in t.calls):
             start_slot = s_
             break
+    started, save_slots = {}, set()
+    if a64:                                     # parity: dispatch, spike3_starts reads the 64-bit programs' starts
+        say(0.47, "Finding what starts each mode")
+        started, a64_start = spike3_starts.start_facts(prog, model, objs, check)
+        save_slots = spike3_starts.setting_slots(facts, adj)
+        check()
 
     # reset (crule): the slot whose overrides store the most award-like constants (strd)
     reset_slot = None
@@ -793,6 +804,8 @@ def read(prog, model=None, step=None, cancel=None):
 
     reading.engine = {"get_adjustment": get_adj, "award_add": award_add, "mode_getter": getter,
                       "start_slot": start_slot, "title_slot": title_slot}
+    if a64:                                     # parity: dispatch, spike3_starts reads the 64-bit programs' starts
+        reading.engine["start_slot"] = a64_start
     if award_off is not None:
         reading.engine["award_field"] = award_off
     if not modes:
@@ -837,8 +850,12 @@ def read(prog, model=None, step=None, cancel=None):
                 by = starter_of(prog, model, vas, slot_of)
                 m.facts.append("start start: the mode getter(%d) at %s then v[%d]%s" % (
                     rid, ",".join("0x%x" % v for v in vas[:4]), slot, ", in %s" % by if by else ""))
+        if mid == o["id"]:
+            m.facts.extend(started.get(mid, ()))
         _mode_rows(prog, model, m, o, c, fs, roles, get_adj, adj, award_add, award_off,
                    timer_slots, tmodel, held, set(mode_classes), award_layout_)
+        if a64:                                 # parity: dispatch, spike3_starts reads the 64-bit programs' starts
+            spike3_starts.setting_rows(prog, m, fs, roles, get_adj, adj, save_slots, held, set(mode_classes))
         m.facts.append("# overrides: %s" % " ".join("v[%d]=0x%x" % (k, f) for k, f, _t, _c in fs))
         reading.modes.append(m)
     S.settle_shared(reading)

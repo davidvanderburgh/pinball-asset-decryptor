@@ -260,6 +260,31 @@ def _installed(prog, by_vptr, call):
     return None
 
 
+def _cmode_vptrs(model):
+    from . import stock_scan as S
+    return {model[c]["vtable"] + 16: c for c in model
+            if (model[c] or {}).get("vtable") and S.derives(model, c, "cmode")}
+
+
+def settle_classes(prog, model, objs):
+    """Gives each mode object of *objs* the class whose vtable it ends up with (:func:`_installed`)."""
+    from . import stock_scan as S
+    by_vptr = _cmode_vptrs(model)
+    for o in objs:
+        if o.get("class") and o.get("ctor_call") and S.derives(model, o["class"], "cmode"):
+            o["class"] = _installed(prog, by_vptr, o["ctor_call"]) or o["class"]
+
+
+def start_slots(prog, model, objs):
+    """``(START slot, running slot)`` of the rule virtuals; (None, None) when they cannot be placed."""
+    from . import stock_scan as S
+    slot = _start_slot(prog, model)
+    if slot is not None:
+        return slot, _running_slot(prog, model, slot)
+    classes = sorted({o["class"] for o in objs if o.get("class") and S.derives(model, o["class"], "cmode")})
+    return _slots_by_shape(prog, model, classes) or (None, None)
+
+
 def read(raw):
     """``{"table", "count", "start_slot", "can_slot", "running_slot", "modes": [(id, vptr, name)], "objs": {id: va}}`` from a
     Spike 3 game program's bytes, else None (a plain-C title, or a program the reader cannot place). ``table`` and
@@ -275,17 +300,12 @@ def read(raw):
     objs = C.init_objects(prog, model, fam[0])
     tab = _table(prog, objs)
     classes = sorted({o["class"] for o in objs if o.get("class") and S.derives(model, o["class"], "cmode")})
-    slot = _start_slot(prog, model)
-    if slot is not None:
-        running = _running_slot(prog, model, slot)
-    else:
-        slot, running = _slots_by_shape(prog, model, classes) or (None, None)
+    slot, running = start_slots(prog, model, objs)
     if slot is None:
         return None
     can = _can_slot(prog, model, classes, slot, running) if running is not None else None
     fw = set(C.FRAMEWORK)
-    by_vptr = {model[c]["vtable"] + 16: c for c in model
-               if (model[c] or {}).get("vtable") and S.derives(model, c, "cmode")}
+    by_vptr = _cmode_vptrs(model)
     modes = []
     for o in objs:
         c = o.get("class")

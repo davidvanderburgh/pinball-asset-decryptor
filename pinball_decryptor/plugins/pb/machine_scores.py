@@ -52,7 +52,7 @@ CHAMPS = {
         ("AUTOGRAPH HUNT CHAMP", 94, 97, _SCORE, "SYN", 10000000),
         ("CHAMPION OF THE WORLD", 102, 105, _SCORE, "WOW", 10000000)]),
 }
-MAIN = {"queen": "TOP PERFORMERS"}
+MAIN = {"queen": "TOP PERFORMERS", "alien": "TOP MARINES"}
 
 
 class Store:

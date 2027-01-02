@@ -75,6 +75,12 @@ SPARE = 8 << 20
 #: :func:`_on_disk`), and the 5% the file system keeps back for root stays untouched below it.  8 MB of a 16 MB free
 #: Godzilla card refused a Send whose biggest change was one 15 MB mode file
 ROOT_SPARE = 1 << 20
+#: PAD-2784: beside a file a Send replaced while the game runs: the copy the game still has open, under this name, so
+#: the card can go back to read-only.  The next Send takes it away
+KEPT_TAG = ".pad-was"
+#: PAD-2784: bytes a second put on the card while the game runs.  The game reads its clips off the same card, and one
+#: that waits too long for a clip restarts itself.  Half of what a good Wi-Fi link carries; not measured on a real card
+LIVE_RATE = 4 << 20
 #: the file system's block: a file takes whole ones
 FS_BLOCK = 4096
 #: the longest command sent on the command line itself; longer goes as a script file (dropbear's MAX_CMD_LEN 9000)
@@ -222,8 +228,9 @@ class _Tree:
 class _ChunkFile(io.RawIOBase):
     """A file of the build image, read in order, for an upload."""
 
-    def __init__(self, tree, node, arrived=None):
+    def __init__(self, tree, node, arrived=None, pace=None):
         self._tree, self._node = tree, node
+        self._pace = pace or (lambda n: None)           # PAD-2784: waits so that the card isn't kept busy
         #: PAD-2456: told how much of the file is on the machine for good while it uploads
         self.arrived = arrived
         self.rewind()
@@ -245,7 +252,21 @@ class _ChunkFile(io.RawIOBase):
         end = len(self._buf) if n is None or n < 0 else min(len(self._buf), self._at + n)
         out = self._buf[self._at:end]
         self._at = end
+        self._pace(len(out))
         return out
+
+
+class _Pace:
+    """PAD-2784: called with each number of bytes, it waits so that they go at *rate* a second at most."""
+
+    def __init__(self, rate, clock=time.monotonic, sleep=time.sleep):
+        self.rate, self._clock, self._sleep, self._free = rate, clock, sleep, None
+
+    def __call__(self, n):
+        now = self._clock()
+        self._free = max(now, self._free or now) + n / float(self.rate)
+        if self._free - now > 0.05:
+            self._sleep(self._free - now)
 
 
 class Op:
@@ -877,6 +898,17 @@ class Machine:
         raise NotImplementedError
 
     # ---- PAD-1427: what the machine shows while a Send changes it (a machine with no screen shows nothing)
+    def game_pids(self):
+        """PAD-2784: the process ids of the running game (a set), or None when this machine can't say."""
+        return None
+
+    def keep_open_copies(self, pairs):
+        """PAD-2784: of the ``(file, other name)`` *pairs* about to be replaced, those a running program has open get
+        the other name as well.  A file with no name left that is still open keeps its partition writable.  Returns the open files."""
+
+    def drop_kept(self, paths):
+        """PAD-2784: remove those of *paths* (:meth:`keep_open_copies`' names) no running program has open now."""
+
     def pause_game(self):
         """Hold the game for a Send: the card's own message screen says PAD is updating it."""
 
@@ -1408,6 +1440,20 @@ done 2>/dev/null | sort -u
 awk '$5 == "/" {d = $3} {dev[NR] = $3; src[NR] = $4; at[NR] = $5}
      END {for (i in dev) if (dev[i] == d && src[i] != "/" && at[i] != "/") print "@BIND " at[i] " " src[i]}' \
   /proc/self/mountinfo 2>/dev/null
+"""
+
+#: PAD-2784: is this very file (not its name: a replaced one has lost that) open or mapped in a running program?  By
+#: inode number, every program's read once: a Send can bring a hundred clips, and a command per open file takes the
+#: machine seconds.  A number that matches by chance (another partition's) only keeps a name too many
+OPEN_FN = r"""
+H=" $({ ls -diL /proc/[0-9]*/exe /proc/[0-9]*/fd/* | awk '{print $1}'; cat /proc/[0-9]*/maps | awk '$5 > 0 {print $5}'; } \
+  2>/dev/null | sort -u | tr '\n' ' ') "
+is_open() {
+  i=$(ls -di "$1" 2>/dev/null | awk '{print $1}')
+  [ -n "$i" ] || return 1
+  case "$H" in *" $i "*) return 0 ;; esac
+  return 1
+}
 """
 
 #: PAD-1444: the machine's clock, then type, size, mtime, inode and ctime of each file (metadata only: no file is read)
@@ -2225,7 +2271,9 @@ class SshMachine(Machine):
             return {}
         # PAD-1899: it hashes every file it is given (a Send's new files: gigabytes, at ~20 MB/s on a Godzilla), so
         # it gets the time the other hashing steps get, not the 10 minutes of a quick command
-        _rc, out = self.sh(STATE_SCRIPT, stdin=("\n".join(paths) + "\n").encode("utf-8", "surrogateescape"),
+        # PAD-2784: after the game's own work when it runs beside this
+        nice = "renice -n 10 -p $$ >/dev/null 2>&1\n" if getattr(self, "background", False) else ""
+        _rc, out = self.sh(nice + STATE_SCRIPT, stdin=("\n".join(paths) + "\n").encode("utf-8", "surrogateescape"),
                            timeout=7200)
         lines = out.splitlines()
         if len(lines) != len(paths):
@@ -2304,6 +2352,26 @@ class SshMachine(Machine):
             lines.append(("rmdir %s 2>/dev/null || true" if is_dir else "rm -f %s") % _q(path))
         if len(lines) > 1:
             self.sh("\n".join(lines))
+
+    def game_pids(self):
+        _rc, out = self.sh(PIDS_FN + 'echo "PAD_PIDS $(pids_of $PAD_GAMES)"', check=False, timeout=30)
+        for line in out.splitlines():
+            if line.startswith("PAD_PIDS"):
+                return {int(x) for x in line.split()[1:] if x.isdigit()}
+        return None
+
+    def keep_open_copies(self, pairs):
+        if not pairs:
+            return []
+        _rc, text = self.sh(OPEN_FN + "\n".join("if is_open %s; then ln -f %s %s; echo 'OPEN %d'; fi"
+                                                 % (_q(a), _q(a), _q(b), i) for i, (a, b) in enumerate(pairs)) +
+                            "\ntrue", check=False, timeout=120)
+        return [pairs[int(x[5:])][0] for x in text.splitlines() if x.startswith("OPEN ") and x[5:].isdigit()]
+
+    def drop_kept(self, paths):
+        if paths:
+            self.sh(OPEN_FN + "\n".join("is_open %s || rm -f %s" % (_q(p), _q(p)) for p in paths) + "\ntrue",
+                    check=False, timeout=120)
 
     def hardlink(self, pairs):
         pairs = list(pairs)
@@ -3314,8 +3382,51 @@ def _quick_changes(ops, state, machine, ledger, in_ledger):
     return needed, odd
 
 
+def hold(machine, log):
+    """PAD-1427 (David: "I'm concerned about letting the game run while we are doing updates and I want to make sure we
+    have a clean isolated update path"): the game is held, the machine's screen saying PAD is updating it, before the
+    Send changes anything of the card.  PAD-2784: only a Send of nothing but clips and sounds runs beside a game."""
+    machine.background = False
+    if not machine.game_held():
+        log("Holding the machine's game for the Send (a game being played ends); its screen shows PAD updating it "
+            "until the Send is done.", "info")
+    machine.pause_game()
+
+
+def _sort_live(plan, needed, machine, ledger, pids):
+    """PAD-2784: ``(ops, "")`` when what is *needed* can all go on while the game runs, else ``(needed, why)``."""
+    if machine.game_held():
+        return needed, "the game is being held already"
+    if not pids:
+        return needed, "the game isn't running" if pids is not None else "this machine can't say if its game is running"
+    if (ledger or {}).get("pending"):
+        return needed, "an earlier Send stopped part way"
+    from ..plugins.stern import live_send
+    ops, why = live_send.sort(plan, needed, machine)
+    if why:
+        return needed, why
+    for mount, spare in ((GAMES, SPARE), (ROOT, ROOT_SPARE)):
+        mine = [_on_disk(op.size) for op in ops if op.kind == "put" and op.mount == mount]
+        if mine and machine.free(mount) < sum(mine) + spare:
+            return needed, "the card has no room for a second copy of the changed files"
+    return ops, ""
+
+
+def _write_sounds(machine, op, pace, progress):
+    """PAD-2784: *op*'s ranges written while the game runs, a megabyte at a time.  *progress* gets the bytes."""
+    for off, data, _stock in op.ranges:
+        for i in range(0, len(data), 1 << 20):
+            part = data[i:i + (1 << 20)]
+            machine.write_ranges(op.path, [(off + i, part)])
+            pace(len(part))
+            progress(len(part))
+
+
 def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
-    """Make the machine's system and game partitions match the build's.  Returns a summary line."""
+    """Make the machine's system and game partitions match the build's.  Returns a summary line.
+
+    PAD-2784: when all it changes is what the running game picks up by itself (video clips, sounds that keep their
+    size: plugins/stern/live_send.py) the game is neither held nor restarted."""
     log = log or (lambda *a, **k: None)
     progress = progress or (lambda *a, **k: None)
     cancel = cancel or (lambda: False)
@@ -3378,6 +3489,15 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             machine.resume_game(screen_text("NOTHING TO", "UPDATE", "RESTARTING GAME"))
         return "The machine already has this build."
 
+    playing = machine.game_pids() if restart else None
+    needed, why = _sort_live(plan, needed, machine, ledger, playing) if restart else (needed, "")
+    live = restart and not why
+    if live:
+        log("Only video clips and sounds changed: they go in while the game runs.", "info")
+    elif restart:
+        log("This Send restarts the game: %s." % why, "info")
+    pace = _Pace(LIVE_RATE) if live else None
+
     puts = [op for op in needed if op.kind == "put"]
     total = sum(op.size for op in puts) or 1
     # room: a new copy beside each file it replaces, while the game runs.  Without it (David: "space is scarce on
@@ -3434,10 +3554,11 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
     arrivals = Arrivals(machine, temps, cancel)     # PAD-2456: reads what arrives back beside the Send
     reboot_after = False
     changed = False
+    done_words = ""
     # PAD-1427: the game is held for the Send (a game being played ends), and the machine's screen says PAD is
     # updating it, how far along, and that the connection is live
-    if restart or tight or one_by_one:
-        machine.pause_game()
+    if not live and (restart or tight or one_by_one):
+        hold(machine, log)
     progress = _also_on_screen(machine, progress)
     unread = cache.unread({op.path for op in needed})
     reader = _Unread(machine, unread, cancel) if unread else None
@@ -3485,10 +3606,18 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         if leftovers:
             log("Clearing %d copy(s) an earlier Send left on the system partition..." % len(leftovers), "info")
             machine.remove(leftovers)
+        # PAD-2784: what earlier Sends left: copies the game had open, and (one cut off while the game ran) uploads
+        kept = [p for p in on_machine if posixpath.basename(p).startswith(".") and p.endswith((KEPT_TAG, TMP_TAG))]
+        if kept and GAMES in rw:
+            machine.drop_kept(kept)
         rec = plan.record()
-        machine.write_ledger(dict(rec, pending=True,
-                                  paths=sorted(set(rec["paths"]) | set((ledger or {}).get("paths") or [])),
-                                  ranges=dict((ledger or {}).get("ranges") or {}, **rec["ranges"])))
+
+        def begin():
+            machine.write_ledger(dict(rec, pending=True,
+                                      paths=sorted(set(rec["paths"]) | set((ledger or {}).get("paths") or [])),
+                                      ranges=dict((ledger or {}).get("ranges") or {}, **rec["ranges"])))
+        if not live:
+            begin()
         for op in sorted((o for o in needed if o.kind == "mkdir"), key=lambda o: o.path.count("/")):
             machine.mkdir(op.path, op.mode, op.uid, op.gid)
         sent = 0
@@ -3543,7 +3672,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             coming = arrivals.expect(op.path, tmp, op.size, op.sha1,
                                      "%s didn't arrive whole on the machine (its check failed); nothing was changed. "
                                      "Send again.", digests=lambda: out_t.digests(op.node))
-            machine.upload(tmp, _ChunkFile(out_t, op.node, coming), op.size, op.mode, op.uid, op.gid, cb)
+            machine.upload(tmp, _ChunkFile(out_t, op.node, coming, pace), op.size, op.mode, op.uid, op.gid, cb)
             picture.upto(op.path, op.size)
             coming.done()
             sent += op.size
@@ -3552,6 +3681,13 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         log("Every file arrived whole; putting them in place.", "info")
         progress(1, 1, "Finishing")
         check()
+        if live:
+            # nothing is changed until here, so a live Send stopped earlier leaves no mark: the next can go live too
+            begin()
+            loaded = [p for p in machine.keep_open_copies([
+                (final, posixpath.join(posixpath.dirname(final), "." + posixpath.basename(final) + KEPT_TAG))
+                for _tmp, final in uploads]) or () if p.endswith(".asset")]
+            changed = True
         if temps and not changed:
             # PAD-2006: the renames change the machine: from here a lost connection must not put the game back on a
             # half-changed card saying "nothing changed", and a game its watchdog gave back is held again first
@@ -3571,16 +3707,31 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                         cancel, temps, removable=op.path in removable, old=existing.get(op.path, 0),
                         progress=lambda done, base=sent: progress(base + done, total, "Updating"), log=log)
             sent += op.size
+        sounds = [0, sum(len(b) for op in needed if op.kind == "patch" for _o, b, _s in op.ranges)]
+
+        def wrote(n):
+            sounds[0] += n
+            progress(sounds[0], sounds[1], "Finishing: writing the sounds")
         for op in needed:
             if op.kind != "patch":
                 continue
-            machine.write_ranges(op.path, [(off, b) for off, b, _s in op.ranges])
+            if live:
+                _write_sounds(machine, op, pace, wrote)
+            else:
+                machine.write_ranges(op.path, [(off, b) for off, b, _s in op.ranges])
             back = machine.read_ranges(op.path, [(off, len(b)) for off, b, _s in op.ranges])
             if back != [b for _off, b, _s in op.ranges]:
                 raise SendError("The changes inside %s didn't read back as sent; Send again." % op.path)
         if reader is not None:
             wrong = set(cache.confirm(unread, reader.finish(progress)))
             if wrong:
+                if live:
+                    # the card isn't what it was taken to be: these files can be of any kind
+                    log("This Send restarts the game after all: the machine's card was changed outside the machine.",
+                        "info")
+                    live = False
+                    hold(machine, log)
+                    machine.screen_changing()
                 if not tight:
                     machine.stop_game()             # in place: the machine restarts at the end, as with no room
                     tight = True
@@ -3602,7 +3753,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
             log("Restarting the machine on the new files...", "info")
             restart = False
             reboot_after = True
-        if not reboot_after and any(boot_only(op.path) for op in needed):
+        if not live and not reboot_after and any(boot_only(op.path) for op in needed):
             # PAD-1467: a restarted game does not pick these up - the machine reads them when IT starts
             log("Restarting the machine: this Send changed files it reads only when it starts (its Wi-Fi "
                 "start-up or driver, or how it starts the game).", "info")
@@ -3612,9 +3763,27 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         cache.remember({op.path: op.sha1 for op in puts})
         cache.save(rebooting=reboot_after)
         remember()
-        if restart:
+        if live:
+            now = machine.game_pids()
+            if now and now & playing:
+                done_words = "; the game kept running"
+                log("The game kept running. New clips show and new sounds are heard the next time they play.",
+                    "success")
+                if loaded:
+                    # the game keeps the last clip of each part of the screen open and only rewinds it (Star Wars ELG)
+                    log("%s loaded in the game during the Send: the new picture shows once another clip has played there."
+                        % ("1 clip was" if len(loaded) == 1 else "%d clips were" % len(loaded)), "info")
+            elif now:
+                done_words = "; the game restarted by itself while they went on"
+                log("The game restarted by itself while the files went on; it runs on the new files.", "warning")
+            else:
+                done_words = "; the game isn't running"
+                log("The game stopped while the files went on and isn't running now; switch the machine off and on.",
+                    "warning")
+        elif restart:
             line = machine.resume_game()
             if "RESTARTED" in line:
+                done_words = "; the game restarted on the new files"
                 log("The game restarted on the new files.", "success")
             elif "NOT_RUNNING" in line:
                 log("The game wasn't running; it starts on the new files the next time it does.", "info")
@@ -3626,10 +3795,15 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         if temps:
             with contextlib.suppress(Exception):
                 machine.remove(temps)
+        if live:
+            with contextlib.suppress(Exception):
+                log("The Send stopped part way, with the game still running. Send again to finish it." if changed else
+                    "The Send stopped before anything changed; the game kept running.", "warning")
         with contextlib.suppress(Exception):
             machine.screen_stopped(changed)
         raise
     finally:
+        machine.background = False
         arrivals.stop()
         if reader is not None:
             reader.stop()
@@ -3643,7 +3817,7 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
     if reboot_after:
         machine.reboot()
     return "Sent %d change(s) (%s) to the machine%s." % (len(needed), _human(sum(op.size for op in puts)),
-                                                         "; it is restarting" if reboot_after else "")
+                                                         "; it is restarting" if reboot_after else done_words)
 
 
 #: PAD-1467: files the machine reads only when it starts, so a Send that changed one restarts the machine, not
@@ -5216,12 +5390,13 @@ def send_image(image, machine, log=None, progress=None, cancel=None, replace_men
     with open_target(image, log) as target:
         check_layout(target, machine.layout(), replace_menu_card)
         check_test_card_target(target, machine, replace_menu_card)
-        # PAD-1427 (David: "I'm concerned about letting the game run while we are doing updates and I want to make
-        # sure we have a clean isolated update path"): the game is held, the machine's screen saying PAD is updating
-        # it, before the Send reads or changes anything of the card - nothing of a Send runs beside a game
-        log("Holding the machine's game for the Send (a game being played ends); its screen shows PAD updating it "
-            "until the Send is done.", "info")
-        machine.pause_game()
+        # PAD-2784: a build of the card the machine runs is compared beside the game, as what it changes says whether
+        # the game must be held at all (send()).  Any other image holds it before anything is read
+        if target.plan is not None:
+            log("Comparing with the machine's card while the game runs...", "info")
+            machine.background = True
+        else:
+            hold(machine, log)
         try:
             if target.plan is not None:
                 try:
@@ -5229,6 +5404,7 @@ def send_image(image, machine, log=None, progress=None, cancel=None, replace_men
                 except NotThisCard as e:
                     log(str(e).split(" Write the card")[0] + "; sending the whole image's differences instead.",
                         "info")
+                    hold(machine, log)
             if target.info.get("enabled"):
                 from . import pad_ssh_key
                 mine = pad_ssh_key.public_line().split()

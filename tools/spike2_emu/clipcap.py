@@ -734,6 +734,7 @@ def main(argv):
                 if pace and not looking:
                     looking = True
                     pace.film(True)
+                    pace.rest = True                        # it has only just changed its speed
                 if pace and speed > 1 and pace.behind(speed):
                     speed = max(1.0, speed / 2)
                     say("this PC does not keep up: going on at %gx" % speed)

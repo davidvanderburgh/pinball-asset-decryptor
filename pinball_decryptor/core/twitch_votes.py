@@ -28,7 +28,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 
-from . import net, ssh_card
+from . import net
 
 HOST, IRC_PORT = "irc.chat.twitch.tv", 6697
 CHANNEL = re.compile(r"[a-z0-9_]{3,25}")
@@ -64,6 +64,7 @@ def offered(mfr):
     Pedretti (PAD-2736)."""
     # parity: a SAM machine's serial plug is wired to send only. Spike 1's return line carries names and handicaps, and
     # no vote yet
+    from . import ssh_card                                  # the card tools: PAD in the tray does without (PAD-2776)
     return ssh_card.offered(mfr) or bool(getattr(getattr(mfr, "capabilities", None), "ped_feed", False))
 
 

@@ -36,6 +36,14 @@ if __name__ == "__main__":
         from pinball_decryptor.core.stem_split import worker_main
         sys.exit(worker_main(sys.argv[2:]))
 
+    if sys.argv[1:2] == ["--pages-tray"]:               # PAD-2776: PAD in the tray
+        from pinball_decryptor.tray.icon import main as tray_main
+        sys.exit(tray_main(sys.argv[2:]))
+
+    if sys.argv[1:2] == ["--pages-machine"]:            # its helper, which talks to the machine
+        from pinball_decryptor.tray.helper import main as hands_main
+        sys.exit(hands_main())
+
     if sys.argv[1:2] == ["--sam-play"]:                 # PAD-2512: a Stern SAM game, for the Emulate tab
         from pinball_decryptor.plugins.pinmame_classic.sam_play import main as sam_main
         sys.exit(sam_main(sys.argv[2:]))

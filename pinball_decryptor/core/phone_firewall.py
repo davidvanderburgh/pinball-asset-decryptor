@@ -6,6 +6,7 @@ the page's port, for devices on the same network only (one administrator prompt)
 
 import base64
 import json
+import os
 import subprocess
 import sys
 
@@ -33,48 +34,55 @@ def _quoted(text):
     return "'%s'" % text.replace("'", "''").replace("\u2019", "\u2019\u2019")
 
 
-def look_script(exe):
+def _names(programs):
+    """A PowerShell list of them, each once."""
+    return ", ".join(_quoted(p) for p in {os.path.normpath(p).lower(): p for p in programs}.values())
+
+
+def look_script(exe, *more):
     """PowerShell that prints ``{"profiles", "enabled", "own", "allow", "block"}``: the kinds of network this computer
-    is on now, whether the firewall is on there, and the rules for the page. It only reads."""
+    is on now, whether the firewall is on there, and the rules for the page. ``allow`` takes a rule for every one of the programs (*more*: PAD in the
+    tray, which serves the page while PAD is closed), ``block`` is one for any. It only reads."""
     return ("$ErrorActionPreference = 'Stop'\n"
             "$f = New-Object -ComObject HNetCfg.FwPolicy2\n"
             "$now = $f.CurrentProfileTypes\n"
             "$on = $false\n"
             "foreach ($t in 1, 2, 4) { if (($now -band $t) -and $f.FirewallEnabled($t)) { $on = $true } }\n"
-            "$own = $false; $allow = $false; $block = $false\n"
+            "$who = @(%s)\n"
+            "$own = $false; $may = @{}; $block = $false\n"
             "foreach ($r in $f.Rules) {\n"
             "  if (-not $r.Enabled -or $r.Direction -ne 1 -or -not ($r.Profiles -band $now)) { continue }\n"
             "  if ($r.Name -eq %s) { $own = $true }\n"
-            "  elseif ($r.ApplicationName -ieq %s -and ($r.Protocol -eq 6 -or $r.Protocol -eq 256)) {\n"
-            "    if ($r.Action -eq 1) { $allow = $true } else { $block = $true }\n"
+            "  elseif ($who -contains $r.ApplicationName -and ($r.Protocol -eq 6 -or $r.Protocol -eq 256)) {\n"
+            "    if ($r.Action -eq 1) { $may[$r.ApplicationName.ToLower()] = 1 } else { $block = $true }\n"
             "  }\n"
             "}\n"
-            "@{profiles = $now; enabled = $on; own = $own; allow = $allow; block = $block} | ConvertTo-Json -Compress\n"
-            % (_quoted(RULE), _quoted(exe)))
+            "@{profiles = $now; enabled = $on; own = $own; allow = ($may.Count -eq $who.Count); block = $block} | ConvertTo-Json -Compress\n"
+            % (_names((exe,) + more), _quoted(RULE)))
 
 
-def open_script(exe, port):
-    """What the administrator prompt runs: this program's own "blocked" answers off, the page's one rule on."""
+def open_script(exe, port, *more):
+    """What the administrator prompt runs: these programs' own "blocked" answers off, the page's one rule on."""
     return ("$ErrorActionPreference = 'Stop'\n"
             "$f = New-Object -ComObject HNetCfg.FwPolicy2\n"
             "foreach ($r in $f.Rules) {\n"
-            "  if ($r.Enabled -and $r.Direction -eq 1 -and $r.Action -eq 0 -and $r.ApplicationName -ieq %s) "
+            "  if ($r.Enabled -and $r.Direction -eq 1 -and $r.Action -eq 0 -and @(%s) -contains $r.ApplicationName) "
             "{ $r.Enabled = $false }\n"
             "}\n"
             "netsh advfirewall firewall delete rule name=%s | Out-Null\n"
             "netsh advfirewall firewall add rule name=%s dir=in action=allow protocol=TCP localport=%d "
             "remoteip=localsubnet profile=private,domain | Out-Null\n"
-            "exit $LASTEXITCODE\n" % (_quoted(exe), _quoted(RULE), _quoted(RULE), int(port)))
+            "exit $LASTEXITCODE\n" % (_names((exe,) + more), _quoted(RULE), _quoted(RULE), int(port)))
 
 
 def _encoded(script):
     return base64.b64encode(script.encode("utf-16-le")).decode()
 
 
-def open_command(exe, port):
+def open_command(exe, port, *more):
     ps = ("$p = Start-Process -FilePath powershell.exe -ArgumentList "
           "'-NoProfile','-NonInteractive','-EncodedCommand','%s' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; "
-          "exit $p.ExitCode" % _encoded(open_script(exe, port)))
+          "exit $p.ExitCode" % _encoded(open_script(exe, port, *more)))
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps]
 
 
@@ -95,21 +103,21 @@ def _run(args, timeout):
                           stdin=subprocess.DEVNULL)
 
 
-def check(run=_run):
-    """:func:`verdict` for this computer. Nothing to say anywhere but Windows, or when Windows doesn't answer."""
+def check(run=_run, more=()):
+    """:func:`verdict` for this computer, for this program and *more*. Nothing to say anywhere but Windows, or when Windows doesn't answer."""
     if sys.platform != "win32":
         return "", False
     try:
         got = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                   _encoded(look_script(program()))], 60)
+                   _encoded(look_script(program(), *more))], 60)
         return verdict(json.loads(got.stdout.decode("utf-8", "replace")))
     except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
         return "", False
 
 
-def let_in(port, run=_run):
+def let_in(port, run=_run, more=()):
     """Ask Windows for the rule (the administrator prompt). True when it went on."""
     try:
-        return run(open_command(program(), port), 300).returncode == 0
+        return run(open_command(program(), port, *more), 300).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False

@@ -878,12 +878,25 @@ function MachineCare({ n }) {
   <//>`;
 }
 
+// PAD-2776: the pages go on from an icon by the clock while the window is closed (webui/pages_tray_host.py)
+function KeepOn({ n }) {
+  const t = n.tray;
+  if (!t || !(n.subs || []).some((x) => ["phone", "league", "live", "trophies", "twitch"].includes(x.key))) return null;
+  return html`<section class="net-keep goto-net-keep" aria-label="When PAD is closed">
+    <${Check} checked=${!!t.on} wrap label="Keep the phone and TV pages on when PAD is closed" onChange=${(v) => call("network.pages_keep", v)}
+      title="The phone page, the TV pages, phone alerts, trophies, names, League night and chat votes go on from a small PAD icon by the clock. Off by default." />
+    ${t.on ? html`<span class="small muted">To open PAD or stop the pages, use the PAD icon by the clock. After you restart this computer, open PAD once.
+      Alerts about machine problems and service, and the power schedule, only work while PAD is open.</span>` : null}
+    <${Said} text=${t.note} kind=${t.bad ? "err" : ""} />
+  </section>`;
+}
+
 // PAD-2292: the phone page (webui/phone_host.py): a code to scan, and what the page needs to be of use
 function PhonePage({ n, s }) {
   const p = n.phone || {};
   return html`<${Card} cls="net-opt goto-net-phone" title="Phone page">
-      <p class="net-does">Scan a code with your phone and it shows this machine. The page comes from this computer, so it
-        works while PAD is open and the phone is on the same network.</p>
+      <p class="net-does">Scan a code with your phone and it shows this machine. The page comes from this computer, so the
+        phone has to be on the same network. ${(n.tray || {}).on ? "It stays on when PAD is closed." : "It works while PAD is open."}</p>
       <${Check} checked=${!!p.on} wrap label="Turn on the phone page" onChange=${(v) => call("network.phone_set", v)}
         title="Lets a phone on your home network open the page. Off by default. It stays on until you turn it off." />
       ${p.on && p.code ? html`<div class="net-phone">
@@ -924,7 +937,7 @@ function PhoneAlerts({ n, s, p }) {
       <p class="net-does">Your phone gets a notice when a score of yours is beaten, a game ends on a new high score, a
         machine has a problem, or it is due for service. It works away from home too, and the phone page can be closed.</p>
       <${Check} checked=${!!a.on} wrap label="Turn on phone alerts" onChange=${(v) => tell("turn", v)}
-        title="Sends notices to your phone while PAD is open on this computer. Off by default." />
+        title="Sends notices to your phone. Off by default." />
       ${a.on ? html`<div class="net-phone">
         ${a.code ? html`<${ScanCode} code=${a.code} />` : null}
         <div class="net-phone-side">
@@ -960,7 +973,8 @@ function PhoneAlerts({ n, s, p }) {
         missing="This game has no score feed yet, so it sends no score alerts." />
       <${Said} text=${a.why} kind="err" />
       ${!p.on ? html`<${LetIn} p=${p} />` : null}` : null}
-      <span class="small muted">Alerts come while PAD is open on this computer; minimized is fine. They go through ntfy.sh, a
+      <span class="small muted">${(n.tray || {}).on ? "Score alerts come with PAD closed too. Alerts about problems and service come while PAD is open."
+        : "Alerts come while PAD is open on this computer; minimized is fine."} They go through ntfy.sh, a
         free service outside your home. It sees the names, scores, games and service jobs in them, and so does anyone you
         give the code or the name to.</span>
     <//>`;
@@ -972,7 +986,7 @@ function ChampionPhotos({ n, on }) {
   if (!on && !list.length) return null;
   return html`<${Card} cls="net-opt goto-net-photos" title="Champion photos">
       <p class="net-does">After a high score, the phone page offers to take a photo. The machine shows it beside the initials
-        and the score between games, while PAD is open and the phone page is on.</p>
+        and the score between games, while the phone page is on.</p>
       ${list.length ? html`<ul class="champ-list">${list.map((c) => html`<li key=${c.id}>
         ${c.thumb ? html`<img src=${c.thumb} alt="" width="56" height="56" />` : html`<span class="champ-none"></span>`}
         <div class="champ-text"><b>${[c.initials, c.name].filter(Boolean).join(" · ") || "No initials"}</b>
@@ -1158,7 +1172,8 @@ function Overview({ n, s }) {
   return html`
     ${n.offered === false && !n.alone ? html`<${Note}>Remote access is not available for this machine.<//>` : null}
     ${group("Network settings", settingsSub(s, n), settings)}
-    ${group(n.sam || n.whitestar ? "On your screens" : n.alone ? "With the scores" : "Remote access", n.sam || n.whitestar ? "What this computer shows of the scores it gets" : n.alone ? "What this computer does with the scores it gets" : remoteSub(n), remote)}`;
+    ${group(n.sam || n.whitestar ? "On your screens" : n.alone ? "With the scores" : "Remote access", n.sam || n.whitestar ? "What this computer shows of the scores it gets" : n.alone ? "What this computer does with the scores it gets" : remoteSub(n), remote)}
+    <${KeepOn} n=${n} />`;
 }
 
 // PAD-2725: the duel being played, drawn as on the TV page (core/duelrace.js); the winner takes this display, not the window

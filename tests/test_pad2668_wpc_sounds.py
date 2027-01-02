@@ -256,7 +256,7 @@ def test_replaced_sounds_are_on_the_chips(made, tmp_path):
         _save(_wav(project, track), pcm)
     run, out = _write(src, project, tmp_path)
     assert run.ok, run.text
-    assert "Replaced 2 sound(s)" in run.text
+    assert "Replaced 2 sounds" in run.text
     assert "afm_s3.l1 (256 KB)" in run.text and "afm_s2" not in run.text
     assert "Room left on the chips" in run.said
     new, pairs = _check_set(src, out, want)
@@ -326,7 +326,7 @@ def test_lengths_are_kept(made, tmp_path):
 def test_nothing_changed_is_a_copy(made, tmp_path):
     src, project = _project(tmp_path, made)
     run, out = _write(src, project, tmp_path)
-    assert run.ok and "No changed sounds" in run.text
+    assert run.ok and "No changes found" in run.text
     _check_set(src, out, {})
 
 
@@ -345,7 +345,7 @@ def test_revert_puts_the_original_back(made, tmp_path):
     _save(path, _tone(900, 60))
     run = _Run(dcs_pipeline.RevertPipeline, src, str(project),
                ["%s/%s" % (AUDIO, path.name)])
-    assert run.ok and run.text == "Restored 1 original sound(s)."
+    assert run.ok and run.text == "Restored 1 original file(s)."
     assert path.read_bytes() == first
 
 
@@ -400,7 +400,7 @@ def test_a_mod_pack_carries_the_sounds(made, tmp_path):
     modpack.export_mod_pack(str(mine), pack)
     modpack.import_mod_pack(pack, str(theirs))
     run, out = _write(src, theirs, tmp_path)
-    assert run.ok and "Replaced 1 sound(s)" in run.text
+    assert run.ok and "Replaced 1 sound" in run.text
     new, pairs = _check_set(src, out, {2})
     assert _alike(_heard(new, pairs[2][1]), _tone(900, 60)) > 0.99
 

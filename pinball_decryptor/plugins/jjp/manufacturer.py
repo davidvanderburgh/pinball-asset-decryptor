@@ -130,8 +130,8 @@ class _WriteWrapper(StandaloneModPipeline):
         return super()._last_build()
 
     def _intercept_done(self, success, summary):
-        if not success:
-            self._user_done_cb(False, summary)
+        if not success or self.lay_over is not None:    # PAD-2785: for the emulator no file is built
+            self._user_done_cb(success, summary)
             return
         self.plan_step("save")
         new_summary = self._move_output(summary)
@@ -544,6 +544,12 @@ class JJPManufacturer(Manufacturer):
                                log_cb, phase_cb, progress_cb, done_cb)
         p.dev_capture = bool(dev_capture)
         return p
+
+    def plays_project(self, original):
+        """PAD-2785: the emulator plays the open project over its install ISO."""
+        if not original or original.lower().endswith(".iso"):
+            return None
+        return "the emulator runs install ISOs only"
 
     def make_write_pipeline(self, original_path, assets_dir, output_path,
                             log_cb, phase_cb, progress_cb, done_cb,

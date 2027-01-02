@@ -3,13 +3,23 @@
  *
  * PADFIX_SIZES="<file number>:<size>,...": say these files are that long.  A
  * Godot game's program can get new pictures and sounds at its end after the
- * game was saved (boxwarm.py); criu would refuse it for its length alone. */
+ * game was saved (boxwarm.py); criu would refuse it for its length alone.
+ *
+ * What lay unread on a serial line at the save goes back before the program
+ * that reads it runs again.  criu keeps up to 16 KB of it, the line holds
+ * about 12: writing the rest waited for ever (Dune's light boards, PAD-2805).
+ * Here the line takes what it holds and the rest is dropped, as criu itself
+ * does with it when it saves. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #ifndef SO_PASSSEC
 #define SO_PASSSEC 34
@@ -84,4 +94,33 @@ int fstat64(int fd, struct stat64 *st)
 		p = *e == ',' ? e + 1 : e;
 	}
 	return rc;
+}
+
+ssize_t write(int fd, const void *buf, size_t len)
+{
+	static ssize_t (*real)(int, const void *, size_t);
+	size_t done = 0;
+	int flags, tries = 0;
+
+	if (!real)
+		real = dlsym(RTLD_NEXT, "write");
+	if (len <= 4096 || !isatty(fd))         /* (any line holds that much) */
+		return real(fd, buf, len);
+	flags = fcntl(fd, F_GETFL);
+	fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	while (done < len) {
+		struct pollfd p = { fd, POLLOUT, 0 };
+		ssize_t n = real(fd, (const char *)buf + done, len - done);
+
+		if (n > 0)
+			done += n;
+		else if (n < 0 && errno != EAGAIN && errno != EINTR)
+			break;
+		else if (++tries > 5)           /* full: nobody reads it yet */
+			break;
+		else
+			poll(&p, 1, 20);
+	}
+	fcntl(fd, F_SETFL, flags);
+	return done;
 }

@@ -5,7 +5,8 @@
 The project should be a copy: its voices are found anew.  The listening is a real run of the real model; what it told the page
 is kept with its times and then shown again at those times while the page's clock is stepped by hand (shot_pad2294_motion.py),
 so the GIF runs at the run's own speed.  PAD_SHOT_REPO names an older checkout to film, PAD_SHOT_STILL=1 films with reduced
-motion.
+motion.  PAD_SHOT_MFR names the maker of the project (stern when not given), PAD_SHOT_CALLOUTS the folder
+whose sounds are its callouts, for a project that was not auto-named.
 """
 import json
 import os
@@ -21,13 +22,15 @@ import webui_shot
 
 HOST = os.path.join(S.REPO, "scripts", "shot_pad2720_host.py")
 STILL = os.environ.get("PAD_SHOT_STILL") == "1"
+MAKER = os.environ.get("PAD_SHOT_MFR") or "stern"
+CALLOUTS = os.environ.get("PAD_SHOT_CALLOUTS")
 FRAME = 40
 
 
 def serve(scratch, project):
     path = os.path.join(scratch, "settings_in.json")
-    s = {"disclaimer_accepted": True, "getting_started_at_launch": False, "last_manufacturer": "stern",
-         "manufacturers": {"stern": {"extract_output": project, "write_assets": project}}}
+    s = {"disclaimer_accepted": True, "getting_started_at_launch": False, "last_manufacturer": MAKER,
+         "manufacturers": {MAKER: {"extract_output": project, "write_assets": project}}}
     if os.environ.get("PAD_SHOT_THEME"):
         s["theme"] = os.environ["PAD_SHOT_THEME"]
     with open(path, "w", encoding="utf-8") as f:
@@ -63,6 +66,9 @@ def opened(p, url):
         page.get_by_text("Hide log").click()
     webui_shot.api(url, "ui.select_tab", "audio")
     wait(lambda: not audio(url).get("scanning") and audio(url).get("rows"))
+    if CALLOUTS:
+        mine = [r["k"] for r in audio(url)["rows"] if r["k"].startswith(CALLOUTS)]
+        webui_shot.api(url, "audio.menu_action", "settype_callouts", mine[0], mine)
     webui_shot.api(url, "audio.set_type", "Callouts")
     time.sleep(2)
     return page
@@ -163,7 +169,7 @@ def main():
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
-            webui_shot.api(url, "ui.pick_manufacturer", "stern")
+            webui_shot.api(url, "ui.pick_manufacturer", MAKER)
             for name in names:
                 page = opened(p, url)
                 page.evaluate("""async () => { const m = await import('/static/js/core/store.js');

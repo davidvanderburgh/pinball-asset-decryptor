@@ -173,7 +173,7 @@ The R&M autoflash ISO is a bare ext4 image (`compression: "none"`) and skips ste
 
 ## Write / repack pipeline
 
-`WritePipeline` ([pipeline.py:543-813](../../pinball_decryptor/plugins/spooky/pipeline.py#L543)). `original_path` is accepted for contract compatibility but discarded — Write reads format/game from `.spooky_meta` ([pipeline.py:550-553](../../pinball_decryptor/plugins/spooky/pipeline.py#L550)).
+`WritePipeline` ([pipeline.py:670-1406](../../pinball_decryptor/plugins/spooky/pipeline.py#L670)). `original_path` is only what a zip update's unchanged files are copied from — Write reads format/game from `.spooky_meta` ([pipeline.py:690](../../pinball_decryptor/plugins/spooky/pipeline.py#L690)).
 
 **Phase 0 — Detect** ([pipeline.py:559-582](../../pinball_decryptor/plugins/spooky/pipeline.py#L559)): load `.spooky_meta`; reject `clonezilla` and `aes_pkg` formats ("cannot be re-packaged").
 
@@ -181,9 +181,9 @@ The R&M autoflash ISO is a bare ext4 image (`compression: "none"`) and skips ste
 
 **Phase 2 — Repack** ([pipeline.py:615-674](../../pinball_decryptor/plugins/spooky/pipeline.py#L615)): `_build_output` dispatches on `format_type`, the inverse of Extract. Every packer walks the project through `_scan_for_tar`, which drops what the app itself put there — `formats.generated_at_root()`: `GENERATED_DIRS` (`_extracted_assets`, `_pck_contents`, plus `core.checksums.NON_ASSET_DIRS`: `build`, `.hydrate`, `card_files`, `logs`) and any root **dot-entry the `.checksums.md5` baseline doesn't list** (`.spooky_meta`, `.hashcache.json`, `.staged_changes.json`, `.pinproj`, … — sidecars are written outside the baseline, so one that IS in it came out of the archive and still packs). Matched only at the project root, so a game that ships its own `build/` deeper in the tree keeps it. Without that, a rebuilt update carried PAD's derivative copies of the game's own media *and* the previous build's output file:
 
-- `rm_pkg`/`ac_pkg` → `create_zip` to `.tmp.zip`, then `encrypt_aes_pkg` ([pipeline.py:676-698](../../pinball_decryptor/plugins/spooky/pipeline.py#L676)).
+- `rm_pkg`/`ac_pkg`/`plain_zip` → `_build_zip` (PAD-2811): one pass over `formats.plan_tree`, a `core/zip_patch.py` `ZipPlan`. Files that are still the original's are copied over compressed as they are, the rest is packed, and an AES package is encrypted as it is written. It is made as `<output>.partial` and takes its name once it is whole. With no readable original (a card image, a moved or damaged file) everything is packed from the folder. A file the original holds under two names that differ only in case (Rick and Morty's `E_close.mp4` / `e_close.mp4`) keeps both.
 - `um_pkg`/`h78_pkg` → `create_tar_gz` to `.tmp.tar.gz`, then `encrypt_gpg_symmetric` ([pipeline.py:700-722](../../pinball_decryptor/plugins/spooky/pipeline.py#L700)).
-- `tar_gz` → `create_tar_gz`; `plain_tar` → `create_tar`; `plain_zip` → `create_zip` (direct) — [pipeline.py:649-669](../../pinball_decryptor/plugins/spooky/pipeline.py#L649).
+- `tar_gz` → `create_tar_gz`; `plain_tar` → `create_tar` — [pipeline.py:649-669](../../pinball_decryptor/plugins/spooky/pipeline.py#L649). A tar.gz is one compressed stream with no separately packed files to copy, so it is packed whole, on every core.
 - `gpg_tar_gz` → `create_tar_gz` to temp, then `sign_beetlejuice` (logs the AGREE-dialog warning) — [pipeline.py:724-748](../../pinball_decryptor/plugins/spooky/pipeline.py#L724).
 
 **Phase 3 — Done** ([pipeline.py:624-635](../../pinball_decryptor/plugins/spooky/pipeline.py#L624)): print install instructions with the per-extension USB naming convention from `USB_NAMING` ([games.py:180-186](../../pinball_decryptor/plugins/spooky/games.py#L180)), e.g. `rm-gamecode-YYYYMMDD.pkg`, `vYYYY.MM.DD.HH.scooby`.

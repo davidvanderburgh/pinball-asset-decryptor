@@ -48,16 +48,24 @@ def test_both_makers_have_the_tab(manufacturers_by_key):
     assert stern._SPIKE1_CAPS.multiboot is True
 
 
-def test_the_build_sends_words_and_no_pictures(case):
+def test_the_build_sends_words_and_sounds_and_no_pictures(case):
     assert backend_for(case.key) is case.be and case.be.words_only
     args = mt.build_args(case.form)
     assert args[:2] == [case.tool, "build"]
     value = {a: args[i + 1] for i, a in enumerate(args[:-1]) if a.startswith("--")}
     assert value["--titles"] == "ONE;TWO" and value["--timeout"] == "12" and value["--default"] == "1"
     assert value["--heading"] == "CHOOSE" and value["--subtitles"] == "a;" and value["--out"] == wsl("C:/c/both.img")
-    assert not {"--selector-dir", "--media-dir", "--theme", "--volume", "--sound-move"} & set(value)
-    labels = [label for label, _argv in mt.build_commands(case.form, cwd="/repo", prepare=True)]
-    assert labels == ["plan", "build", "verify"]
+    assert value["--volume"] == str(case.form.volume)
+    assert not {"--selector-dir", "--theme", "--sound-move"} & set(value)
+    loud = mt.replace(case.form, media_dir="C:/c/media", volume=70)         # PAD-2794: the menu's sounds
+    for args in (mt.plan_args(loud), mt.build_args(loud), mt.inject_args(loud, "C:/c/both.img"),
+                 mt.update_args(loud, "C:/c/both.img")):
+        assert args[args.index("--media-dir") + 1] == wsl("C:/c/media")
+        assert args[1] == "plan" or args[args.index("--volume") + 1] == "70"
+    steps = mt.build_commands(loud, cwd="/repo", prepare=True)
+    assert [label for label, _argv in steps] == ["prepare", "plan", "build", "verify"]
+    made = mt.prepare_args(loud, "C:/c/media")
+    assert made[:2] == [case.tool, "media"] and "--sound-move" in made and "--sound-confirm" in made
 
 
 def test_the_tool_takes_every_flag_the_tab_sends(case):

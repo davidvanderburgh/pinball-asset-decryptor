@@ -1562,6 +1562,11 @@ class Manufacturer(ABC):
         """
         return 0
 
+    def dot_shades_of(self, assets_dir, name):
+        """:meth:`dot_shades` of the animation called *name*, for a game that
+        has some in fewer shades than others."""
+        return self.dot_shades()
+
     def dot_pace(self, assets_dir, name):
         """``(pictures a second, known)`` of the animation called *name*
         (:meth:`animation_frames`): *known* is False for a likely guess.

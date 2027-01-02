@@ -16,6 +16,10 @@ name=$(basename "$SRC" .zip | tr -c 'A-Za-z0-9_\n-' '_')
 LAYOUT=2                        # goes up when chipset.py lays out something new, so an old build isn't used again
 key=$({ echo "$LAYOUT"; find "$SRC" -maxdepth 2 -type f -printf '%P %s %T@\n' | sort; } | md5sum | cut -c1-8)
 DEST=$P2K_CACHE/$name-$key
+# One start unpacks at a time; a second one of the same build waits and finds it done (PAD-2805).
+mkdir -p "$P2K_CACHE"
+exec 9<"$P2K_CACHE"
+flock -w 3600 9 || { echo "prepare.sh: another start is still unpacking" >&2; exit 3; }
 if [ -f "$DEST/.complete" ]; then
     touch "$DEST/.complete"
     echo "build=$DEST"

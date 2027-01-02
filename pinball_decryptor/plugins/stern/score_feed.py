@@ -303,6 +303,7 @@ def cfg_text(url, title, game_elf, only, live=False, player=0):
 
 #: PAD-1204 (David: "I'd like to see the sample API contract for the scores API"): what the machine sends and what it
 #: expects back, as the Play options tab shows it. The fields are pad_mode_runtime.c feed_json's, in its order.
+TIMED_TYPE = ', or "timed" for a Timed game'
 FIELDS = (
     ("source", "string", 'always "PAD score feed"'),
     ("game", "string", "the game and its version, as the app names the card"),
@@ -310,8 +311,7 @@ FIELDS = (
     ("game_number", "integer", "games sent since the machine was switched on: 1, 2, 3..."),
     ("game_type", "string or null",
      'what the start menu (CHOOSE YOUR MODE OF PLAY) made the game: "standard", "challenge", "competition", '
-     '"tournament", "head_to_head", "team" or "cooperation" (each game offers its own few), or "timed" for a Timed '
-     "game; null when the machine cannot tell"),
+     '"tournament", "head_to_head", "team" or "cooperation" (each game offers its own few)' + TIMED_TYPE + "; null when the machine cannot tell"),
     ("minutes", "integer", "only for a Timed game: the minutes of play each player had"),
     ("challenge", "string or null",
      'the challenge played, as the game names it (e.g. "The Shark Is Broken"); null when it is not a challenge game '
@@ -346,7 +346,7 @@ ANSWER = ("Answer with any 2xx status (200 or 204); the body is not read. Anythi
           "game go. The game never waits for your server.")
 
 
-def sample_request(url=PLACEHOLDER):
+def sample_request(url=PLACEHOLDER, sample=None):
     """The request the machine sends to *url* for :data:`SAMPLE`, as text (HTTP/1.0, one line of JSON)."""
     import json
     m = re.match(r"^http://([^/:?]+)(?::(\d+))?([/?].*)?$", (url or "").strip()) or \
@@ -354,20 +354,57 @@ def sample_request(url=PLACEHOLDER):
     host, port, path = m.group(1), m.group(2), m.group(3) or "/"
     if not path.startswith("/"):
         path = "/" + path
-    body = json.dumps(SAMPLE, separators=(",", ":"))
+    body = json.dumps(sample or SAMPLE, separators=(",", ":"))
     return ("POST %s HTTP/1.0\nHost: %s\nUser-Agent: PAD-score-feed\nContent-Type: application/json\n"
             "Content-Length: %d\nConnection: close\n\n%s"
             % (path, host + (":" + port if port and port != "80" else ""), len(body), body))
 
 
-def contract(url=""):
-    """The Play options tab's API contract for the score feed, for *url* (or the example address)."""
+#: :func:`contract` takes the manufacturer, as not every Stern platform sends every field (PAD-2806)
+BY_PLATFORM = True
+
+
+def never_sent(mfr):
+    """The fields and live events that a machine of *mfr*'s current platform never sends, as the feature they tell about
+    is not on it (PAD-2806). None for *mfr*: the whole contract, so nothing is left out."""
+    from . import duel, timed_game
+    out = set()
+    if mfr is not None and not duel.offered(mfr):
+        out.add("duel")
+    if mfr is not None and not timed_game.offered(mfr):
+        out.update(("minutes", "game_type timed"))
+    return out
+
+
+def _rows(fields, gone, live=False):
+    """*fields* as the contract shows them, without what is in *gone*."""
+    out = []
+    for n, t, w in fields:
+        if "game_type timed" in gone and n == "game_type":
+            if live:                                        # a live event has it in a Timed game only
+                continue
+            w = w.replace(TIMED_TYPE, "")
+        if live and n == "event":
+            w = "what happened: " + ", ".join(e for e, _ in LIVE_EVENTS if e not in gone)
+        if n not in gone:
+            out.append({"name": n, "type": t, "what": w})
+    return out
+
+
+def contract(url="", mfr=None):
+    """The Play options tab's API contract for the score feed, for *url* (or the example address), with what *mfr*'s
+    current platform sends (None: everything a Stern machine can send)."""
     import json
     good = url and not url_problem(url)
-    return {"request": sample_request(url.strip() if good else PLACEHOLDER),
-            "body": json.dumps(SAMPLE, indent=2),
-            "fields": [{"name": n, "type": t, "what": w} for n, t, w in FIELDS],
-            "answer": ANSWER, "live": live_contract()}
+    gone = never_sent(mfr)
+    sample = dict(SAMPLE)
+    if "game_type timed" in gone:
+        sample.pop("minutes")
+        sample["game_type"] = "standard"
+    request = sample_request(url.strip() if good else PLACEHOLDER, sample)
+    return {"request": request, "body": json.dumps(sample, indent=2),
+            "fields": _rows(FIELDS, gone),
+            "answer": ANSWER, "live": live_contract(mfr)}
 
 
 # ---- PAD-1575: the score feed DURING a game ----------------------------------------------------------------------
@@ -460,12 +497,13 @@ def players_line(game_elf, player=0):
     return "players 0x%08x 0x%08x" % (pc[1], pc[2]) if pc else ""
 
 
-def live_contract():
-    """PAD-1575: the live events' part of the API contract, as the Network tab shows it."""
+def live_contract(mfr=None):
+    """PAD-1575: the live events' part of the API contract, as the Network tab shows it (*mfr* as for :func:`contract`)."""
     import json
+    gone = never_sent(mfr)
     return {"body": json.dumps(LIVE_SAMPLE, indent=2),
-            "fields": [{"name": n, "type": t, "what": w} for n, t, w in LIVE_FIELDS],
-            "events": [{"name": n, "what": w} for n, w in LIVE_EVENTS],
+            "fields": _rows(LIVE_FIELDS, gone, live=True),
+            "events": [{"name": n, "what": w} for n, w in LIVE_EVENTS if n not in gone],
             "answer": LIVE_ANSWER}
 
 

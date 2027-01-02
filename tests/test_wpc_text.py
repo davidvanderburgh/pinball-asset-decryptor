@@ -53,8 +53,8 @@ def test_only_the_rom_the_game_runs_and_its_referenced_lines(tmp_path):
 
 
 def test_fit_keeps_codes_capitals_and_length():
-    assert W.fit("INSERT COINS", "pad coins") == ("PAD COINS   ", None)
-    assert W.fit("AWARD %b CREDIT", "GIVE %B FREE") == ("GIVE %b FREE   ",
+    assert W.fit("INSERT COINS", "pad coins") == ("PAD COINS\0\0\0", None)
+    assert W.fit("AWARD %b CREDIT", "GIVE %B FREE") == ("GIVE %b FREE\0\0\0",
                                                         None)
     assert W.fit("AWARD %b CREDIT", "GIVE FREE")[0] is None
     assert W.fit("INSERT COINS", "INSERT MORE COINS")[0] is None
@@ -85,7 +85,7 @@ def test_write_edits_in_place_then_takes_them_back(tmp_path):
     assert W.apply_text_edits(p, lambda m, *a: logs.append(m)) == 1
     raw = open(rom, "rb").read()
     assert len(raw) == len(stock) and W.is_wpc_rom(raw)
-    assert raw[0x4100:0x410d] == b"PAD COINS   \0"
+    assert raw[0x4100:0x410d] == b"PAD COINS\0\0\0\0"
     assert any("keep the game's codes" in m for m in logs)
     # a scan after the Write still offers the shipped line
     assert {r["original"] for r in text_manifest.load(p)} >= {"INSERT COINS"}

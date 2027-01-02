@@ -5,7 +5,9 @@
 It is diffmulti.py's builder with a card for an output. The card is a copy of the first version's own, and its game
 partition gets one more folder, `pad_boot`: the menu, its list, and every other version whole. A file two versions
 share is kept once (a hard link), so another version costs only what differs in it. The menu is drawn on the
-machine's dot display, so it shows words: no pictures, no sound, no colours.
+machine's dot display, so it shows words: no pictures, no colours. Its sounds (PAD-2794: a soundtrack, each version's own
+music and confirm sound, the move sound) are WAV files in the menu's `media` folder, and the program that draws it plays
+them.
 
 `update` (PAD-2524) changes a finished card where it is: the folders of the games that changed are written again, the
 others stay. The card says in its build.json that it is being updated until all is in, so one that was cut short is
@@ -48,7 +50,7 @@ MB = 1024 * 1024
 # Left free in the game partition: ext4 itself holds back up to 4096 blocks (16 MB) that not even root may fill, and 8 MB
 SPARE = 24 * MB
 CHUNK = 4 * MB
-MENU_WORDS = "the menu draws on the machine's dot display: titles and the line under them only"
+MENU_WORDS = "the menu draws on the machine's dot display, so it has sounds and no pictures"
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -250,6 +252,8 @@ class CardMulti(DiffMulti):
         self.target = None                      # the reader of the card an update writes in
         self.staying = set()                    # the versions already on it (their places in the list)
         self.freed = 0                          # what the folders it drops give back
+        self.sounds = 0                         # the menu's sound files that go on the card
+        self.had_sounds = 0                     # those on the card being changed: they go
 
     # ---------------------------------------------------------------- what a maker's driver says
     def linkable(self, rel, entry):
@@ -414,16 +418,19 @@ class CardMulti(DiffMulti):
 
     def fit(self, pkgs):
         """The bytes all other versions and the menu take, or Refused with the two numbers"""
-        need = sum(self.needs(pkgs)) + diffmulti.MENU_BYTES - self.freed
+        need = sum(self.needs(pkgs)) + diffmulti.MENU_BYTES + self.sounds - self.freed
         have, where = self.room(pkgs[0])
         if need > have:
-            raise Refused("the other versions need %s and only %s is %s. Fewer versions, or versions that change fewer "
-                          "files, take less" % (mb(need), mb(max(0, have)), where))
+            sounds = " and the menu's sounds (%s)" % mb(self.sounds) if self.sounds else ""
+            raise Refused("the other versions%s need %s and only %s is %s. Fewer versions, %sor versions that change "
+                          "fewer files, take less" % (sounds, mb(need), mb(max(0, have)), where,
+                                                      "shorter music, " if sounds else ""))
         return need, have, where
 
     # ---------------------------------------------------------------- plan
     def plan(self, a):
         pkgs, slugs, diffs = self.inputs(a)
+        self.sounds = self.sound_bytes(a.media_dir, len(pkgs))
         need, have, where = self.fit(pkgs)
         total = os.path.getsize(pkgs[0].path)
         sizes = self.needs(pkgs)
@@ -437,7 +444,8 @@ class CardMulti(DiffMulti):
         print("image-size 0 %s %d %s, its whole card" % (STOCK, total - need, pkgs[0].base))
         for i, (p, s, n) in enumerate(zip(pkgs[1:], slugs, sizes), 1):
             print("image-size %d %s %d what differs in %s (%s in all)" % (i, s, n, p.base, gb(p.size)))
-        print("image-size overhead %d the menu" % diffmulti.MENU_BYTES)
+        print("image-size overhead %d the menu%s" % (diffmulti.MENU_BYTES + self.sounds,
+                                                     " and its sounds" if self.sounds else ""))
         print("card-size %d the finished card image" % total)
         print("room: the other versions take %s of the %s %s" % (mb(need), mb(have), where))
         for k, cap in CARD_SIZES.items():
@@ -455,10 +463,15 @@ class CardMulti(DiffMulti):
     def build_lists(self, slugs, diffs, stamp):
         return {}
 
+    @staticmethod
+    def sound_bytes(media_dir, count):
+        """What the menu's files in *media_dir* take on the card"""
+        if not media_dir:
+            return 0
+        return sum(-(-os.path.getsize(f) // 4096) * 4096 for f in mkc.plan_media(media_dir, count)["files"].values())
+
     def build(self, a):
-        if a.media_dir:
-            say("media: %s, so the pictures and sounds are left out" % MENU_WORDS)
-            a.media_dir = None
+        self.sounds = self.sound_bytes(a.media_dir, 1 + len(a.extra))
         return DiffMulti.build(self, a)
 
     def write(self, part, pkgs, slugs, diffs, menu):
@@ -494,7 +507,10 @@ class CardMulti(DiffMulti):
             reader, boot, _first = self.read_card(path)
             self.target = reader
             self.staying = {i for i, m in enumerate(matched) if i and m is not None}
-            self.freed = self.gives_back(reader, ["%s/%s" % (self.place(boot), s) for s in self.dropped()])
+            self.freed = self.gives_back(reader, ["%s/%s" % (self.place(boot), s) for s in self.dropped()]
+                                         ) + self.had_sounds
+        if self.sounds is None:                 # the card's own sounds go on, while its list of games is the same
+            self.sounds = self.had_sounds if matched == list(range(len(self.old.rows))) else 0
         self.fit(pkgs)
         size = os.path.getsize(pkgs[0].path) if whole else 0
         return ("whole" if whole else "in-place", [len(pkgs[0].files)] + [len(f) for f in self.shares(pkgs)],
@@ -519,7 +535,7 @@ class CardMulti(DiffMulti):
         return sum(-(-n["size"] // 4096) * 4096 for i, n in nodes.items() if names[i] >= n["links"])
 
     def update(self, a):
-        a.media_dir = None                      # MENU_WORDS
+        self.sounds = self.sound_bytes(a.media_dir, 1 + len(a.extra)) if a.media_dir else None
         return DiffMulti.update(self, a)
 
     def make(self, out, a, pkgs, slugs, diffs, conf, media, media_dir):
@@ -554,6 +570,7 @@ class CardMulti(DiffMulti):
                 PROGRESS.step("adding %s" % p.base)
                 self.lay_version(p, os.path.join(vers, s), placed)
             done = menu.pop(mkc.BUILD_MANIFEST)
+            self.drop_sounds(top)
             self.lay_words(top, menu)
             self.lay_menu(root, pkgs, slugs)        # after the words, as a build does: it sets what may run
             run("sync", "-f", root)
@@ -563,12 +580,23 @@ class CardMulti(DiffMulti):
             % (out, len(comes), len(pkgs)))
         say("on the machine: %s" % self.install_words(out))
 
+    @staticmethod
+    def drop_sounds(boot):
+        """The menu's sounds off the card, before the new ones: there may not be room for both"""
+        shutil.rmtree(os.path.join(boot, "media"), ignore_errors=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(os.path.join(boot, mkc.MEDIA_MANIFEST))
+
     def lay_words(self, boot, menu):
+        """The menu's files: their bytes, or the path of a sound"""
         for rel, (data, mode) in menu.items():
             out = os.path.join(boot, rel)
             os.makedirs(os.path.dirname(out), exist_ok=True)
-            with open(out + ".new", "wb") as f:
-                f.write(data)
+            if isinstance(data, str):
+                shutil.copyfile(data, out + ".new")
+            else:
+                with open(out + ".new", "wb") as f:
+                    f.write(data)
             # a file of the menu already there may be one that runs: it stays so
             os.chmod(out + ".new", stat.S_IMODE(os.stat(out).st_mode) if os.path.isfile(out) else mode)
             os.replace(out + ".new", out)
@@ -613,8 +641,9 @@ class CardMulti(DiffMulti):
             if top.rstrip("/") in dirs:
                 builds[slug] = sum(1 for r in files if r.startswith(top))
         for rel, (_i, node) in files.items():
-            if not rel.startswith(tuple(tops.values()) or ("\0",)) and node["size"] < MB:
+            if not rel.startswith(tuple(tops.values()) or ("\0",)) and (node["size"] < MB or rel.startswith("media/")):
                 got[rel] = reader.read_file_bytes(node)
+        self.had_sounds = sum(-(-len(d) // 4096) * 4096 for r, d in got.items() if r.startswith("media/"))
         if "images.conf" not in got:
             raise Refused("%s: its boot menu has no list of games" % os.path.basename(path))
         return {"hook": self.is_hooked(reader, boot, first), "missing": [s for s in slugs if not builds.get(s)],
@@ -635,7 +664,12 @@ class CardMulti(DiffMulti):
         bad += ["%s has no game program" % s for s in facts["programs"] if s not in facts["missing"]]
         if (diffmulti._json(got.get(mkc.BUILD_MANIFEST)) or {}).get("updating") is not None:
             bad.insert(0, pu.UNFINISHED)
-        images = bof.parse_conf(got["images.conf"].decode("utf-8", "replace"))["images"]
+        conf = bof.parse_conf(got["images.conf"].decode("utf-8", "replace"))
+        images = conf["images"]
+        sounds = {conf.get(k) for k in ("soundtrack", "sound_move", "sound_confirm")} | {
+            name for _art, _anim, music, confirm in conf["media"] for name in (music, confirm)}
+        bad += ["the menu's sound %s is not on the card" % s for s in sorted(sounds - {None, "", "none"})
+                if not got.get("media/" + s)]
         if not images or images[0][0] != STOCK:
             bad.append("the first game is not the first in the list")
         for b in bad:
@@ -705,18 +739,35 @@ class CardMulti(DiffMulti):
 
     # ---------------------------------------------------------------- a new menu on a built card
     def put_menu(self, path, part, menu):
-        """In place: only the list and the build's record change"""
-        reader, boot, _first = self.read_card(path)
-        with self.games(path, 0) as root:
-            self.lay_words(os.path.join(root, boot), menu)
+        """In place: the list, the sounds and the build's record change, and a menu program older than this tool's"""
+        self.target, boot, _first = self.read_card(path)
+        new = sum(-(-os.path.getsize(d) // 4096) * 4096 for d, _mode in menu.values() if isinstance(d, str))
+        more = max(0, new - self.had_sounds)
+        if more:
+            have, where = self.room(None)
+            if more > have:
+                raise Refused("the menu's sounds need %s more and only %s is %s. Shorter music takes less"
+                              % (mb(more), mb(max(0, have)), where))
+        with self.games(path, more) as root:
+            top = os.path.join(root, boot)
+            self.drop_sounds(top)
+            self.lay_words(top, collections.OrderedDict(menu, **{n: (d, menu[n][1]) for n, d in self.programs().items()
+                                                                 if n in menu}))
+            self.renew_menu(top)
+
+    def programs(self):
+        """{name in the menu's folder: bytes} of the menu's programs this tool comes with"""
+        return {}
+
+    def renew_menu(self, top):
+        """The menu program in *top* made again, where it is made on the card"""
 
     def media(self, a):
-        """The same steps as another maker's card, with nothing in them"""
-        os.makedirs(a.out, exist_ok=True)
-        say("media: %s" % MENU_WORDS)
-        with open(os.path.join(a.out, mkc.MEDIA_MANIFEST), "w", encoding="utf-8") as f:
-            json.dump({"images": [{} for _ in [a.primary] + list(a.extra)]}, f)
-        return 0
+        """The sounds alone"""
+        if a.art or a.anim or getattr(a, "backdrop", None):
+            say("media: %s" % MENU_WORDS)
+        a.art, a.anim, a.backdrop = ["none"], [], None
+        return DiffMulti.media(self, a)
 
     def parser(self):
         ap = DiffMulti.parser(self)

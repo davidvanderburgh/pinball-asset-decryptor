@@ -814,7 +814,7 @@ def test_each_fighter_own_size(tmp_path):
     with open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "battle_page.js"),
               encoding="utf-8") as f:
         js = f.read()
-    assert 'path=${at(i, "size")}' in js and "b.fsize_max" in js
+    assert 'path=${at("size")}' in js and "b.fsize_max" in js
 
 
 # ---- round 10 -------------------------------------------------------------------------------------------------------

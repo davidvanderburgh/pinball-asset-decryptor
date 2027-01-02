@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 
+from ..core import staged_originals               # noqa: F401  (the generated source uses it)
 from ..plugins import padrules_modes as _RM
 from ..plugins import proc_modes as _PM
 from . import modes_maker_views as MV          # noqa: F401  (the generated source uses it)
@@ -141,7 +142,8 @@ def _chicago(cls, SM):
         mk = SM.mk()
         lines = []
         try:
-            mk.refresh(project, SM.title_dir(label, seed=False), SM.load_port(label), log=lines.append)
+            mk.refresh(project, SM.title_dir(label, seed=False), SM.load_port(label), log=lines.append,
+                       card_rom=lambda p: staged_originals.pristine_path(project, p))
         except mk.Refused as e:
             raise ValueError(str(e)) from None
         msg = "Put the modes into the project. Write the card on the Write tab to get them onto it."

@@ -23,7 +23,7 @@ _spec = importlib.util.spec_from_file_location("pad2770_rig_lay_over", os.path.j
 RIG = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(RIG)
 
-MAKERS = ["ap", "bof", "dp", "pb", "pedretti", "spooky"]
+MAKERS = ["ap", "bof", "dp", "jjp", "pb", "pedretti", "spooky"]
 RECORDS = (".checksums.md5", ".hashcache.json", ".spooky_meta", ".zipcrc.json")
 
 

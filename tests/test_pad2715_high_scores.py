@@ -127,12 +127,45 @@ def test_a_damaged_store_is_refused(break_it):
         S.Table(live, copy)
 
 
-def test_a_spike_3_machine_is_named():
-    live, copy = store()
-    live = live[:S._BLOCKS] + live[S._BLOCKS:].replace(struct.pack("<I", S.SCORE_ID), struct.pack("<I", S.SPIKE3_ID))
-    live = live[:S._SEC + 12] + struct.pack("<I", zlib.crc32(live[S._BLOCKS:])) + live[S._BLOCKS - 4:]
-    with pytest.raises(S.StoreError, match="Spike 3"):
-        S.Table(live, copy)
+def spike3(score_at=72, lines=LINES, blank=False):
+    """The same scores as a Spike 3 game keeps them."""
+    def wide(initials, score):
+        r = bytearray(row(96, initials, score))
+        r[72:88] = bytes(score_at - 72) + struct.pack("<Q", score) + bytes(80 - score_at)
+        struct.pack_into("<H", r, 88, ~sum(r[:88]) & 0xFFFF)
+        return bytes(r)
+    live, _copy = store()
+    live = bytearray(live)
+    at = live.index(struct.pack("<I", S.SCORE_ID))
+    struct.pack_into("<I", live, at, S.SPIKE3_ID)
+    rows = [wide(*line) for line in lines]
+    live[at + 12 + 96:at + 12 + 96 * (len(rows) + 1)] = b"".join(rows)
+    kept = b"".join(key(t) + struct.pack("<I", i + 1) + (bytes(96) if blank else r) for i, (t, r) in enumerate(zip(TITLES, rows)))
+    head = bytearray(0xC8)
+    head[:4] = b"MAP0"
+    struct.pack_into("<H", head, 0x40, len(rows))
+    struct.pack_into("<QQ", head, 0xB8, len(head), len(head) + (len(kept) + 15) // 16 * 16)
+    return S.seal(live), bytes(head) + kept + bytes(-len(kept) % 16) + b"what follows"
+
+
+@pytest.mark.parametrize("score_at", [72, 80])
+def test_a_spike_3_store_is_read_and_changed(score_at):
+    live, copy = spike3(score_at)
+    t = S.Table(live, copy)
+    assert t.files() == (live, copy) and seen(t) == LINES
+    t.rename(1, "ZED")
+    new_live, new_copy = t.files()
+    again = S.Table(new_live, new_copy)
+    assert seen(again) == [("ZED", 900)] + LINES[1:]
+    assert len(new_live) == len(live) and new_copy.endswith(b"what follows")
+    assert new_copy[0xC8 + 24:0xC8 + 24 + 96] == again.raw(1), "the copy an update reads has it too"
+
+
+def test_a_young_spike_3_store_keeps_its_blank_copy():
+    live, copy = spike3(blank=True)
+    t = S.Table(live, copy)
+    t.rename(1, "ZED")
+    assert seen(t)[0] == ("ZED", 900) and t.files()[1] == copy
 
 
 def test_a_setting_over_255_is_read():

@@ -15,6 +15,7 @@ tab's Try it (PAD-1605) with ``modes=(runtime, folder)``: the stock ISO run
 with the person's custom modes preloaded, for that start only.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from .. import emulate_jjp_core as jjp
 from .. import compat, wslg_windows
 from ..emulate_jjp_common import RigTabMixin, rig_off
 from ..emulate_jjp_replay import JJPReplayMixin
+from ..emulate_project import PlayProjectMixin
 from .base import TabService, rpc
 
 INTRO = ("Run a Jersey Jack game on this PC. The game is a native x86-64 "
@@ -146,7 +148,7 @@ _REMOTE_FAULTS = {"unreachable": "Key server not answering",
 PHASES = ("Restore image", "Boot", "Game", "Ready")
 
 
-class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
+class EmulateJJPTab(PlayProjectMixin, JJPReplayMixin, RigTabMixin, TabService):
     ns = "emulate_jjp"
     key = "Emulate JJP"
     label = "Emulate"
@@ -163,6 +165,8 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
     POLL_FIRST_MS = jjp.POLL_FIRST_MS
     _FOOTER_STEPS = jjp.FOOTER_STEPS
     _RESTORE_PCT = jjp.RESTORE_PCT
+    _box_core = jjp                         # PAD-2785: whose rig plays the project
+    _cancelling = False                     # a start here has no Cancel
     PLAYLOG = "jjp"                         # PAD-2754: the Sound and video log
 
     def __init__(self, window):
@@ -192,6 +196,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         self._finding = False
         self._find_stop = False
         self._init_key_setting()
+        self._init_project(self.jjp_emulate_iso_var)     # PAD-2785
         self._mr_init()                 # PAD-1805: Replay a machine game
         ok = jjp.rig_available()
         self.set(intro=INTRO, iso_tip=ISO_TIP, model_tip=MODEL_TIP, fix_tip=FIX_TIP,
@@ -217,6 +222,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
 
     def on_manufacturer(self, mfr):
         self._pad_sync()
+        self._project_show()
         if getattr(self, "_visible", False):
             self._schedule_poll()
         else:
@@ -523,6 +529,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
 
     def on_show(self):
         self._show_own_phases()
+        self._project_show()
         self._reload_volume()
         # entry shows the rig's last known state at once; the next poll
         # repaints within a couple of seconds
@@ -693,8 +700,29 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
         kw["go_busy"] = self._go_busy
         self.set(**kw)
 
+    # -- the open project, with no Write (PAD-2785) --------------------------
+    def _project_have(self, job):
+        """Restore the kept copy of the game if this is its first start, and fill ``job.lay.have`` with what the rig
+        has of the project's changes from before.  The script's exit code, from the start's worker."""
+        out = os.path.join(job.folder, "have.json")
+        rc, _key = self._run_launch(jjp.rig_cmd_root(
+            "project.sh", job.original, _rig.wsl_path(out), env=rigslot.board_env() + rigslot.quiet_env()))
+        if rc == 0:
+            with open(out, encoding="utf-8") as f:
+                job.lay.have = json.load(f)
+        return rc
+
+    def _project_modes_env(self, lay, rig_path):
+        if not lay.modes_dir or not lay.modes_so:
+            return []
+        return ["JJP_MODS_SO=%s" % rig_path(lay.modes_so), "JJP_MODS_DIR=%s" % rig_path(lay.modes_dir)]
+
     def _start_async(self):
-        iso = self.iso_path()
+        # a Modes tab Try it is the stock game with those modes, never the project
+        job = None if self._try_modes else self._project_job()
+        if job is False:
+            return
+        iso = job.original if job else self.iso_path()
         if not iso and self._info.get("image_mounted") != "1":
             # PAD-2673: a card already on the Extract tab is not asked for again
             from ..emulate_tabs import extract_card
@@ -708,6 +736,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                 "in place — nothing is written to it.")
             return
         if self._refuse_off():
+            self._project_end(job)
             return
         if self._info.get("dongle_present") != "1":
             # Not fatal here: the attach below may be exactly what is missing.
@@ -744,6 +773,18 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                     self._post(self._boot_fail, "The security key could not be "
                                "reached. The log says why.")
                     return
+                if job:
+                    rc = self._project_have(job)
+                    if rc:
+                        self._start_over(rc, jjp.EXIT_TEXT.get(rc, ""))
+                        return
+                project = self._project_env(job)
+                if project is None:
+                    self._project_stopped()
+                    return
+                if job:
+                    self._log("JJP: playing the original ISO%s. Nothing is written to it."
+                              % (" plus your project's changes" if project else ""))
                 self._log("JJP: starting the rig (this takes a minute on a "
                           "first run — the image has to be restored). Each step "
                           "is shown below as it runs.")
@@ -755,7 +796,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
                         # PAD_AUDIO=1: a rig is silent unless asked (PAD-253)
                         env=["PAD_AUDIO=1",
                              "PAD_AUDIO_CTL=" + self._audio_ctl_file()]
-                        + self._modes_env(modes) + room + self._model_env() + self._plog_env()
+                        + self._modes_env(modes) + room + project + self._model_env() + self._plog_env()
                         + rigslot.board_env() + rigslot.quiet_env()),
                     timeout=1800)
                 up = rc == 0 and not saw_wrong_key
@@ -772,6 +813,7 @@ class EmulateJJPTab(JJPReplayMixin, RigTabMixin, TabService):
             except Exception as exc:                       # noqa: BLE001
                 self._start_broke(exc)
             finally:
+                self._project_end(job)
                 if not up:
                     self._release_remote()
                 self._release()

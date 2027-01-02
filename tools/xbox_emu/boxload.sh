@@ -78,7 +78,10 @@ done < "$BOX/mounts"
 # numbers from the save mean nothing until the game is back
 mkfifo -m 666 "$BOX/audio.fifo"
 box_sound "$AUDIO"
-export LD_PRELOAD_CRIU=$BOX/pad/tools/xbox_emu/criufix.so
+# this version's, not the one the save brought: an older save loads with its fixes too.
+# (A copy: LD_PRELOAD cannot name a path with a space in it.)
+cp "$XBOX_TOOLS/criufix.so" "$BOX/criufix.so"
+export LD_PRELOAD_CRIU=$BOX/criufix.so
 OK=0
 export PADFIX_SIZES=                    # "<file number>:<size>,": what criufix.so tells criu
 for _ in 1 2 3 4 5 6 7 8; do

@@ -471,12 +471,12 @@ class DiffMulti:
         part = out + ".part"
         try:
             self.write(part, pkgs, slugs, diffs, menu)
+            size = os.path.getsize(part)        # before the rename: a Windows drive can miss the new name for a moment
             os.replace(part, out)
         finally:
             if os.path.exists(part):
                 os.unlink(part)
         PROGRESS.finish()
-        size = os.path.getsize(out)
         say("wrote %s (%s)" % (out, gb(size)))
         if self.one_file and size > FAT32_MAX:
             say("warning: %s is bigger than a FAT32 stick holds in one file (%s): format the stick as exFAT"
@@ -714,7 +714,7 @@ class DiffMulti:
         """The menu's settings *a* does not name, from the menu the file has; -> (its media, the folder they are in)"""
         media_dir = a.media_dir
         if media_dir is None and mkc.MEDIA_MANIFEST in got:
-            if matched is not None and matched != list(range(count)):
+            if matched is not None and matched != list(range(len(old["images"]))):
                 say("media: the list of games changed, so the pictures and sounds are left out (--media-dir gives new "
                     "ones)")
             else:

@@ -751,7 +751,6 @@ CANT = [
     ("Emulator starts without a boot after an edit", {"JJP"},
      "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
      "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
-    ("Emulate your changes without a Write", {"JJP"}, "its game runs from the install ISO with its USB key"),
     ("Emulate your changes without a Write", {"CGC", "Spike 1"},
      "a Write there changes the card image in place, so there is no update to build and unpack again"),
     ("Rewind in the emulator", {"JJP"},

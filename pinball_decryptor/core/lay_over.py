@@ -47,6 +47,10 @@ class LayOver:
         self.tree = ""          # a whole game folder in the rig's Linux, instead of a set (Barrels of Fun)
         self.same_linux = True  # does the rig see what a Write makes in Linux?  Not in a Mac's container
         self.modes_dir = ""     # a folder of custom modes the rig itself puts in, as the Modes tab's Try it (Dutch Pinball)
+        self.modes_so = ""      # the program that plays them, built ahead (Jersey Jack)
+        self.have = {}          # rel -> key: what the rig already has laid over this game (Jersey Jack)
+        self.keeps = {}         # rel -> key: of those, the ones that still stand
+        self.keys = {}          # rel -> key of a file in puts: the rig notes it beside the file
         self.at_end = []        # called when the start is over, whatever came of it
         self.key = ""           # the project as it was laid over (key_of)
         self.changed = 0        # the project's own changed files, for the log
@@ -54,8 +58,9 @@ class LayOver:
         self._n = 0
         os.makedirs(folder, exist_ok=True)
 
-    def put(self, rel, what, mode=None):
-        """*what* (a file's path, or its bytes) as *rel*.  A later one of the same name wins."""
+    def put(self, rel, what, mode=None, key=""):
+        """*what* (a file's path, or its bytes) as *rel*.  A later one of the same name wins.  *key*: what it was
+        made from, for a rig that keeps the files (:attr:`have`)."""
         rel = clean(rel)
         if isinstance(what, (bytes, bytearray)):
             self._n += 1
@@ -67,8 +72,15 @@ class LayOver:
             if not os.path.isfile(path):
                 raise LayOverError("no such file: %s" % path)
         self.removes.discard(rel)
+        self.keeps.pop(rel, None)
         self.puts.pop(rel, None)
         self.puts[rel] = (path, mode)
+        if key:
+            self.keys[rel] = key
+
+    def keep(self, rel, key):
+        """*rel* as the rig has it from an earlier start, made from the same things (*key*)."""
+        self.keeps[clean(rel)] = key
 
     def folder_entry(self, rel, mode=0o755):
         """An (empty) folder the game needs."""
@@ -82,7 +94,7 @@ class LayOver:
         self.removes.add(rel)
 
     def __bool__(self):
-        return bool(self.puts or self.removes or self.tree or self.modes_dir)
+        return bool(self.puts or self.keeps or self.removes or self.tree or self.modes_dir)
 
     def write(self, rig_path, carry=False):
         """Write the manifest; returns its folder, which is what the rig is given (``PAD_PROJECT``).  *rig_path* turns
@@ -103,7 +115,8 @@ class LayOver:
                 rows.append([rel, os.path.basename(path) if inside else rig_path(path), mode])
         with open(os.path.join(self.folder, MANIFEST), "w", encoding="utf-8", newline="\n") as f:
             json.dump({"version": VERSION, "put": rows, "remove": sorted(self.removes), "tree": self.tree,
-                       "key": self.key}, f)
+                       "key": self.key, "keep": self.keeps,
+                       "keys": {rel: self.keys[rel] for rel in self.puts if rel in self.keys}}, f)
         return self.folder
 
 

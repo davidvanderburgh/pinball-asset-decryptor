@@ -160,13 +160,26 @@ static struct {
 /* round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the numbers a fight
  * plays by, a set for the normal battle and one for the tournament ("tour <line>" lines in battle.cfg; with none, the
  * tournament plays by the normal set). cfg holds the fight's own set: on_pick loads it. */
-struct play { unsigned health, damage, power, card, end_s, win_wait, win_speed; struct round r[NROUND];
+/* round 28 (DoomWalrus666: "change elements of the fighters based on whether it is normal version or tournament
+ * version"): what a fighter can have another value of in the tournament. Only these: the lines after the "tour" ones
+ * (sounds, pictures) are both versions' */
+struct ftune { char kind[10]; unsigned value; char ability[18], does[100]; unsigned size, hold_ms, power; int shake; };
+struct play { struct ftune ft[2][NF]; unsigned health, damage, power, card, end_s, win_wait, win_speed; struct round r[NROUND];
               unsigned n_rounds, min_rounds, healths[NROUND]; struct hshot hs[NHARM]; int nh;
               unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
               unsigned combo_intro, combo_pause; };
 static struct play play_norm, play_tour;
 static void play_save(struct play *p)
 {
+    int k, i;
+    for (k = 0; k < 2; k++) for (i = 0; i < NF; i++) {
+        const struct fighter *f = &cfg.f[k][i];
+        struct ftune *t = &p->ft[k][i];
+        __builtin_memcpy(t->kind, f->kind, sizeof t->kind);
+        __builtin_memcpy(t->ability, f->ability, sizeof t->ability);
+        __builtin_memcpy(t->does, f->does, sizeof t->does);
+        t->value = f->value; t->size = f->size; t->hold_ms = f->hold_ms; t->power = f->power; t->shake = f->shake;
+    }
     p->health = cfg.health; p->damage = cfg.damage; p->power = cfg.power; p->card = cfg.card; p->end_s = cfg.end_s;
     p->win_wait = cfg.win_wait; p->win_speed = cfg.win_speed;
     __builtin_memcpy(p->r, cfg.r, sizeof p->r);
@@ -179,6 +192,15 @@ static void play_save(struct play *p)
 }
 static void play_load(const struct play *p)
 {
+    int k, i;
+    for (k = 0; k < 2; k++) for (i = 0; i < NF; i++) {
+        struct fighter *f = &cfg.f[k][i];
+        const struct ftune *t = &p->ft[k][i];
+        __builtin_memcpy(f->kind, t->kind, sizeof f->kind);
+        __builtin_memcpy(f->ability, t->ability, sizeof f->ability);
+        __builtin_memcpy(f->does, t->does, sizeof f->does);
+        f->value = t->value; f->size = t->size; f->hold_ms = t->hold_ms; f->power = t->power; f->shake = t->shake;
+    }
     cfg.health = p->health; cfg.damage = p->damage; cfg.power = p->power; cfg.card = p->card; cfg.end_s = p->end_s;
     cfg.win_wait = p->win_wait; cfg.win_speed = p->win_speed;
     __builtin_memcpy(cfg.r, p->r, sizeof cfg.r);
@@ -313,7 +335,8 @@ static void parse(void)
         const char *line = s;
         int is_tour;
         s = word(s, w, sizeof w);
-        is_tour = s_eq(w, "tour");             /* round 19: "tour <numbers|card|end|round|swap|combo ...>" */
+        is_tour = s_eq(w, "tour");             /* round 19: "tour <numbers|card|end|round|swap|combo ...>",
+                                                * round 28: "tour <fkind|fsize|fpower|special ...>" */
         if (is_tour) s = word(s, w, sizeof w);
         if (is_tour != in_tour) {              /* cfg holds the set the line is for while it is read */
             if (is_tour) {
@@ -503,6 +526,17 @@ static void parse(void)
                 an->fw = v[0]; an->fh = v[1]; an->cols = v[2] ? v[2] : 1; an->n = v[3];
                 an->fps = v[4] ? v[4] : 12; an->loop = v[5];
                 if (!an->fw || !an->fh || !an->n) an->pic[0] = 0;
+            }
+        } else if (s_eq(w, "fkind")) {     /* round 28: fkind <side> <fighter> <kind> <value> <ability>|<what it does> */
+            unsigned k, i;
+            s = word(s, w, sizeof w); k = (unsigned)num(w);
+            s = word(s, w, sizeof w); i = (unsigned)num(w);
+            if (k >= 1 && k <= 2 && i >= 1 && i <= NF) {
+                struct fighter *f = &cfg.f[k - 1][i - 1];
+                s = word(s, f->kind, sizeof f->kind);
+                s = word(s, w, sizeof w); f->value = (unsigned)num(w);
+                s = field(s, f->ability, sizeof f->ability);
+                field(s, f->does, sizeof f->does);
             }
         } else if (s_eq(w, "fsize")) {     /* round 11: fsize <side> <fighter> <percent> - one fighter's own size */
             unsigned k, i;
@@ -3730,8 +3764,9 @@ static void step_select(const struct pm_input *in)
         for (k = 0, b.cur[s] = (b.cur[s] + 1) % n; k < n && picked(s, b.cur[s]); k++) b.cur[s] = (b.cur[s] + 1) % n;
     if (in->b[PM_BTN_ACTION].pressed || in->b[PM_BTN_START].pressed || in_phase() > 30000u) {
         b.pick[s] = b.cur[s];
-        pm_log("battle: player %d picks %s (%s %s %u)", s + 1, cfg.f[s][b.cur[s]].name, cfg.f[s][b.cur[s]].ability,
-               cfg.f[s][b.cur[s]].kind, cfg.f[s][b.cur[s]].value);
+        pm_log("battle: player %d picks %s (%s %s %u, bar fills at " D1 ", size %u%%)", s + 1, cfg.f[s][b.cur[s]].name,
+               cfg.f[s][b.cur[s]].ability, cfg.f[s][b.cur[s]].kind, cfg.f[s][b.cur[s]].value,
+               T1(cfg.f[s][b.cur[s]].power ? cfg.f[s][b.cur[s]].power : cfg.power), fsize(&cfg.f[s][b.cur[s]]));
         fighter_sound(s, 2);                        /* round 17: the fighter's own pick sound */
         if (b.tourney) {                            /* round 18: one for each round, in the order they fight */
             b.picks[s][b.npick++] = b.cur[s];

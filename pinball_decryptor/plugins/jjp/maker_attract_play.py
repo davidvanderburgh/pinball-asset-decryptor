@@ -68,6 +68,8 @@ class Preview:
             step = {"key": "i%d" % i, "kind": "own", "item": i, "file": "", "seconds": float(it["seconds"] or 6),
                     "name": it["file"] or (it["text"].split("\n")[0] if it["text"] else "Text card")}
             path = self._path(it["file"])
+            if self._path(it.get("sound_file")):        # PAD-2836: heard with it
+                step["sound"] = self._path(it["sound_file"])
             if it["kind"] == "clip":
                 long = self._seconds(path) if path else 0
                 asked = float(it["seconds"] or 0)

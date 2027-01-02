@@ -137,7 +137,8 @@ class Pace:
 
     Above 1x the game runs no faster than it can keep up with: at 4x a loop that takes 100 ms of real time looks at its
     switches every 400 ms of the game's, and a replay fed on time is then played late. step() eases the speed down to
-    where the game's passes are GAP_MS apart (Block.gap()), never under 1x, and up again as it can."""
+    where the game's passes are GAP_MS apart (Block.gap()), never under 1x, and up again as it can. A `steady` order ends
+    that (clipcap.py, PAD-2803)."""
 
     def __init__(self, block, where, freeze=None, speed=1.0, clock=time.monotonic, say=None):
         self.block = block
@@ -148,6 +149,7 @@ class Pace:
         self.paused = False
         self.want = speed or 1.0         # what was asked for; the game may run slower (step())
         self.eased, self.look = False, 0.0
+        self.steady = False              # no easing: a video is being recorded, whose recorder judges the game itself
         self.real = clock
         if block:
             # asked at 1x too: it puts every wait the game makes from here on the shim's clock, so a pause can hold it
@@ -194,6 +196,10 @@ class Pace:
         elif what == "stop":
             self.end()
             return True
+        elif what == "steady":
+            self.steady = True
+            if self.block and not self.paused:
+                self._ask(self.want)
         elif what in ("speed", "jump") and not self.block:
             self.say("this rig runs the game at its own speed only (%s refused)" % what)
         elif what == "speed":
@@ -228,7 +234,7 @@ class Pace:
     def _ease(self):
         """Run at what was asked for, or as fast as the game keeps up with."""
         r = self.real()
-        if not self.block or self.paused or self.want <= 1.0 or r - self.look < EASE_S:
+        if not self.block or self.steady or self.paused or self.want <= 1.0 or r - self.look < EASE_S:
             return
         self.look = r
         gap, k, asked = self.block.gap(), self.block.speed(), self.block.asked()

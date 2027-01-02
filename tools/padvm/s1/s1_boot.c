@@ -10,6 +10,7 @@
  *   /games/<first>/                 the first version, as the maker (or the app) made it
  *   /games/pad_boot/game            this host; its other files are links to the first version's
  *   /games/pad_boot/images.conf     the list; /games/pad_boot/first holds the first version's folder name
+ *   /games/pad_boot/media/          the menu's sounds, WAV files (PAD-2794)
  *   /games/pad_boot/files/<v>/      another version, whole (identical files are hard links)
  *   /data/pad_boot/last             the version started last
  *   /data/pad_boot/<v>/nv           another version's settings and scores, laid over /data/nv while it runs
@@ -26,19 +27,21 @@
 #include "vm_total.h"
 #include "vm_words.h"
 #include "pb_menu.h"
+#include "pb_sound.h"
 #include "s1_boot_data.h"            /* PB_SW: the left and right flipper buttons and START, {node, index} */
 
 /* ---- the kernel ---- */
-static long sc5(long n, long a, long b, long c, long d, long e)
+static long sc6(long n, long a, long b, long c, long d, long e, long f)
 {
     register long r7 __asm__("r7") = n, r0 __asm__("r0") = a, r1 __asm__("r1") = b, r2 __asm__("r2") = c,
-                  r3 __asm__("r3") = d, r4 __asm__("r4") = e;
-    __asm__ volatile("svc #0" : "+r"(r0) : "r"(r7), "r"(r1), "r"(r2), "r"(r3), "r"(r4) : "memory", "cc");
+                  r3 __asm__("r3") = d, r4 __asm__("r4") = e, r5 __asm__("r5") = f;
+    __asm__ volatile("svc #0" : "+r"(r0) : "r"(r7), "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5) : "memory", "cc");
     return r0;
 }
+#define sc5(n, a, b, c, d, e) sc6(n, a, b, c, d, e, 0)
 #define SC(n, a, b, c) sc5(n, (long)(a), (long)(b), (long)(c), 0, 0)
-enum { N_read = 3, N_write = 4, N_open = 5, N_close = 6, N_unlink = 10, N_execve = 11, N_chdir = 12, N_mount = 21,
-       N_sync = 36, N_rename = 38, N_mkdir = 39, N_umount2 = 52, N_fsync = 118, N_getdents64 = 217,
+enum { N_read = 3, N_write = 4, N_open = 5, N_close = 6, N_unlink = 10, N_execve = 11, N_chdir = 12, N_lseek = 19, N_mount = 21,
+       N_sync = 36, N_rename = 38, N_mkdir = 39, N_umount2 = 52, N_fsync = 118, N_mmap2 = 192, N_getdents64 = 217,
        N_exit_group = 248, N_clock_gettime = 263 };
 #define O_WR 01101                   /* O_WRONLY | O_CREAT | O_TRUNC */
 #define MS_BIND 4096
@@ -61,6 +64,7 @@ void __aeabi_memclr8(void *d, unsigned n) { memset(d, 0, n); }
 #define KEPT "/data/pad_boot"
 #define RUN "/tmp/pad_boot.run"
 #define NV "/data/nv"
+#define NV_MENU "/tmp/pad_boot_nv"
 #define QUICK_S 30                   /* a version that quits sooner than this after its start ... */
 #define QUICK_N 5                    /* ... this many times in a row gives way to the first one */
 
@@ -192,7 +196,44 @@ static int own_settings(const char *v, int copy)
 /* ---- the start of the program ---- */
 static pb_t menu;
 static int menu_on;                  /* this run is the menu's (else the host simply plays: the last resort) */
-static char conf[4096], first[PB_SLUG];
+static char conf[8192], first[PB_SLUG];
+static pbs_t sound;
+
+/* The host's settings are a copy in memory of the version's played last, so it comes up as loud as the operator set that
+ * one (the volume is a setting of the program's) and cannot touch a version's own. Another title's settings are no use
+ * to it: then the first version's. */
+static int menu_settings(void)
+{
+    char last[PB_SLUG], nv[PATH], game[PATH];
+    long fd = -1;
+    slurp(KEPT "/last", last, sizeof last);
+    if (pb_name_ok(last) && join(nv, KEPT "/", last, "/nv", 0) && join(game, nv, "/", first, 0))
+        fd = SC(N_open, game, 040000, 0);
+    if (fd >= 0) SC(N_close, fd, 0, 0);
+    SC(N_mkdir, NV_MENU, 0777, 0);
+    sc5(N_mount, (long)"pad_boot", (long)NV_MENU, (long)"tmpfs", 0, 0);
+    int ok = copy_tree(fd >= 0 ? nv : NV, NV_MENU, 3) && sc5(N_mount, (long)NV_MENU, (long)NV, 0, MS_BIND, 0) == 0;
+    SC(N_umount2, NV_MENU, MNT_DETACH, 0);                                  /* what lies over /data/nv stays */
+    return ok;
+}
+
+/* the sounds of the list, mapped: read from the card as they play */
+static void sounds(int conf_len)
+{
+    pbs_load(&sound, &menu, conf, conf_len);
+    sound.gain = sound.vol * 65536 / 100;          /* the programs play near full scale: the amplifier sets the volume */
+    for (int i = 0; i < sound.n; i++) {
+        char path[PATH];
+        long fd = join(path, BOOT "media/", sound.clip[i].name, 0, 0) ? SC(N_open, path, 0, 0) : -1, size, at;
+        if (fd >= 0) {
+            size = SC(N_lseek, fd, 0, 2);
+            at = size > 0 ? sc6(N_mmap2, 0, size, 1 /* PROT_READ */, 1 /* MAP_SHARED */, fd, 0) : -1;
+            SC(N_close, fd, 0, 0);
+            if ((unsigned long)at < 0xfffff000ul && pbs_wav(&sound.clip[i], (const uint8_t *)at, (uint32_t)size)) continue;
+        }
+        say("no sound from ", sound.clip[i].name, 0);
+    }
+}
 
 /* the version's program in this one's place; comes back only when that failed */
 static void become(int i, char **envp)
@@ -232,8 +273,8 @@ __attribute__((used)) void pad_entry(long *sp)
     char **envp = (char **)(sp + 1 + sp[0] + 1);
     int64_t now = now_ms();
     plain_nv();
-    int n = slurp(BOOT "images.conf", conf, sizeof conf);
-    pb_load(&menu, conf, n < 0 ? 0 : n);
+    int n = slurp(BOOT "images.conf", conf, sizeof conf), conf_len = n < 0 ? 0 : n;
+    pb_load(&menu, conf, conf_len);
     n = slurp(BOOT "first", first, sizeof first);
     while (n > 0 && first[n - 1] <= ' ') first[--n] = 0;
     if (!pb_name_ok(first)) { say("no first version named", 0, 0); return; }
@@ -269,7 +310,8 @@ __attribute__((used)) void pad_entry(long *sp)
         }
     }
     SC(N_mkdir, KEPT, 0755, 0);
-    own_settings("menu", 0);                       /* the host's own: it must not touch a version's */
+    if (!menu_settings()) own_settings("menu", 0);                          /* it must not touch a version's */
+    sounds(conf_len);
     menu_on = 1;
     say("the menu", 0, 0);
 }
@@ -317,6 +359,16 @@ int pad_transfer(const unsigned char *tx, unsigned char *rx)
     return g_transfer(tx, rx);
 }
 
+/* what the program's sound thread sends to the amplifier: 16-bit stereo, 44100 a second. Its own sounds are not heard
+ * while the menu is up. */
+int pad_i2s_write(int fd, const void *buf, unsigned n)
+{
+    static int16_t out[2048];
+    if (!menu_on || n > sizeof out || (n & 3)) return g_write(fd, buf, n);
+    pbs_mix(&sound, out, (int)(n / 4), 44100);
+    return g_write(fd, out, n);
+}
+
 static void choose(int i)
 {
     SC(N_mkdir, KEPT, 0755, 0);
@@ -332,7 +384,8 @@ int pad_panel_write(int fd, const void *buf, unsigned n)
     static uint8_t sh[VMD_W * VMD_H], out[4096];
     static unsigned taken[3];
     static int64_t t0;
-    static int open;
+    static int open, was, picked = -1;
+    static unsigned moves;
     if (!menu_on || n < 2048 || n > sizeof out) return g_write(fd, buf, n);
     int64_t now = now_ms();
     if (!t0) t0 = now;
@@ -345,11 +398,15 @@ int pad_panel_write(int fd, const void *buf, unsigned n)
         pb_open(&menu, last, now);
         open = 1;
         menu.wait = 1;
+        was = menu.sel;
     } else if (open == 1) { open = 2; menu.wait = 0; say(ready ? "the buttons answer" : "no buttons yet: counting down", 0, 0); }
     for (int k = 0; k < 3; k++)
         while (taken[k] != pressed[k]) { taken[k]++; pb_press(&menu, k, now); }
     int i = pb_step(&menu, now);
-    if (i >= 0) choose(i);
+    if (i >= 0) picked = i;
+    if (menu.sel != was) { was = menu.sel; moves++; }
+    pbs_show(&sound, menu.sel, moves, picked >= 0);
+    if (picked >= 0 && pbs_done(&sound, now)) choose(picked);               /* once its sound has played out */
     pb_draw(&menu, sh, now);
     memcpy(out, buf, n);
     memset(out, 0, 2048);                                               /* 4 bit-planes of 128 x 32 */

@@ -1,4 +1,4 @@
-// Emulate (Stern SAM and Whitestar): play a game in PinMAME, with the display on the tab.
+// Emulate (Stern SAM and Whitestar, Sega, Data East): play a game in PinMAME, with the display on the tab.
 // Python half: webui/tabs/emulate_sam.py.  The keyboard is the machine's
 // buttons while the display card has the focus.
 
@@ -161,6 +161,9 @@ export default function EmulateSAM() {
           <${Key} k="−" sym="minus" title="The red button inside the coin door. It turns the game's volume down. In the service menu it steps back.">Red<//>
           <${Key} k="+" sym="equal" title="The green button inside the coin door. It turns the game's volume up. In the service menu it steps on.">Green<//>
           <${Key} k="⏎" sym="Return" title="The black button inside the coin door. It opens the service menu, and picks a line in it.">Black<//>
+        </div>` : s.board === "de" ? html`<div class="sam-keys">
+          <${Key} k="+" sym="equal" title="The green button inside the coin door. In the service menu it turns around which way Black moves.">Green<//>
+          <${Key} k="⏎" sym="Return" title="The black button inside the coin door. It opens the service menu, then moves one line. Start changes the setting shown.">Black<//>
         </div>` : html`<div class="sam-keys">
           <${Key} k="C" sym="c" on=${s.door} title="Opens or shuts the coin door.">${s.door ? "Shut door" : "Open door"}<//>
           <${Key} k="⌫" sym="BackSpace">Back<//>

@@ -57,8 +57,8 @@ def test_the_loader_then_the_kernel_then_the_rest():
 
 def test_copy_order_puts_every_boot_file_before_the_first_image_piece(tmp_path):
     iso = _iso(tmp_path)
-    order = [os.path.relpath(p, str(iso)).replace("\\", "/")
-             for p in usbstick._copy_order(str(iso), usbstick._iter_files(str(iso)))]
+    order = usbstick._copy_order(
+        usbstick._FolderSource(str(iso)).sizes)
     assert order[:4] == ["syslinux/JJP_Recovery_1024_Blank_0bars.png", "syslinux/ldlinux.c32",
                          "syslinux/syslinux.cfg", "syslinux/vesamenu.c32"]
     assert order[4:6] == ["live/initrd.img", "live/vmlinuz"]

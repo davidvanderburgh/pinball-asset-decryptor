@@ -51,7 +51,8 @@ esac
 
 # One nested server at a time, or the game picks up a stale one - of either kind.
 pkill -f "Xephyr $JJP_NESTED( |$)" 2>/dev/null
-pkill -f "Xvfb $JJP_NESTED( |$)" 2>/dev/null; sleep 1
+pkill -f "Xvfb $JJP_NESTED( |$)" 2>/dev/null
+for _ in $(seq 10); do pgrep -f "X(ephyr|vfb) $JJP_NESTED( |$)" >/dev/null || break; sleep 0.1; done
 
 # HIDDEN (PAD_HIDDEN=1, the rig-wide knob, PAD-230): the same native-size screen
 # on a private Xvfb, so nothing appears on David's desktop.  grab.sh reads it
@@ -60,10 +61,10 @@ if [ "${PAD_HIDDEN:-0}" = "1" ]; then
     command -v Xvfb >/dev/null || { echo "display.sh: Xvfb missing.  apt-get install -y xvfb" >&2; exit 3; }
     setsid Xvfb "$JJP_NESTED" -screen 0 "${JJP_MAIN_MODE}x24" +extension GLX -nolisten tcp -ac \
         >$JJP_LOG_DIR/jjp_xephyr.log 2>&1 &
-    for i in $(seq 1 15); do
-        sleep 1
+    for i in $(seq 1 150); do
+        sleep 0.1
         if DISPLAY=$JJP_NESTED xdpyinfo >/dev/null 2>&1; then
-            echo "Xvfb (hidden) up on $JJP_NESTED after ${i}s"
+            echo "Xvfb (hidden) up on $JJP_NESTED after $((i / 10)).$((i % 10))s"
             exit 0
         fi
     done
@@ -89,10 +90,10 @@ else
         -no-host-grab -ac >$JJP_LOG_DIR/jjp_xephyr.log 2>&1 &
 fi
 
-for i in $(seq 1 15); do
-    sleep 1
+for i in $(seq 1 150); do
+    sleep 0.1
     if DISPLAY=$JJP_NESTED xdpyinfo >/dev/null 2>&1; then
-        echo "Xephyr up on $JJP_NESTED after ${i}s"
+        echo "Xephyr up on $JJP_NESTED after $((i / 10)).$((i % 10))s"
         DISPLAY=$JJP_NESTED xdpyinfo 2>/dev/null | grep -E 'dimensions|number of screens'
         # Put the window back on the monitor it was last closed on.  Nothing
         # else does this: Xephyr cannot position its own host window and WSLg

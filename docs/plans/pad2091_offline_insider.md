@@ -72,3 +72,9 @@ its whole Insider side offline.
 - **Offline replaces online on that card**: while the tick is on, nothing reaches Stern (scores, achievements,
   progression stay on the machine).
 - **PAD's own achievement list** from the game's objective and property names, no Stern text or icons.
+- **Awards during the game (PAD-2839)**: a game checks an achievement as its counter moves only when bit 0 of the
+  counter's flags is set. The build sets it in the program for every counter on the list, and off puts the stock flags back.
+- **Pictures (PAD-2839)**: PAD's own star, medal, cup and crown, on the card beside padagent, which puts them in the
+  game's picture folder when the game asks for one.
+- **Title code (PAD-2839)**: the game drops saved progress sent under another title's code, and asks for it at boot, before
+  any session names the title. The build reads the code from the program and writes it in padinsider.cfg (`title POK`).

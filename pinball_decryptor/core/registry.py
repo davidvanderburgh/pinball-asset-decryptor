@@ -132,7 +132,7 @@ class Capabilities:
     # Medieval Madness, Attack From Mars, Monster Bash, Cactus Canyon;
     # tools/cgcpf_emu: Pulp Fiction).  See webui/tabs/emulate_cgc.py.
     emulate_cgc: bool = False
-    # Emulate tab for Stern SAM and Whitestar (PAD-2512, PAD-2809): the game runs in PinMAME, on this
+    # Emulate tab for Stern SAM and Whitestar, Sega and Data East (PAD-2512, PAD-2809, PAD-2812): the game runs in PinMAME, on this
     # computer itself.  See webui/tabs/emulate_sam.py.
     emulate_sam: bool = False
     # Emulate tab for Pedretti Gaming (PAD-2510): tools/pedretti_emu runs
@@ -1561,6 +1561,11 @@ class Manufacturer(ABC):
         (the default): no such display, or its frames can't be written.
         """
         return 0
+
+    def dot_shades_of(self, assets_dir, name):
+        """:meth:`dot_shades` of the animation called *name*, for a game that
+        has some in fewer shades than others."""
+        return self.dot_shades()
 
     def dot_pace(self, assets_dir, name):
         """``(pictures a second, known)`` of the animation called *name*

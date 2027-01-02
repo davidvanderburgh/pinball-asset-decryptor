@@ -140,7 +140,7 @@ def _read(fd):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the command is wsl.exe's")
 def test_the_tab_starts_it_as_root_on_its_own_rig(tmp_path):
-    from test_pad2464_gamepad import web_app
+    from tests.webui_harness import web_app
     with web_app(tmp_path, mfr="jjp") as w:
         cmd = " ".join(w.window.service("emulate_jjp")._pad_cmd()).replace("\\", "/")
         assert "-u root" in cmd and cmd.endswith("/jjpjoy.sh")

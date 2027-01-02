@@ -14,6 +14,7 @@ export const PLACES = [
   po("", "prolonged_comp", "Prolonged Competition", "tournament extra ball", (s) => s.comp_shown),
   po("", "timed_game", "Timed game", "minutes clock countdown time limit same time each player league", (s) => s.timed_shown),
   po("", "idle", "Inactivity pauses timers", "idle pause timer", (s) => s.idle_shown),
+  po("", "saved_ask", "Ask about saved progress", "save progression insider story start over question", (s) => s.ask_shown),
   po("", "wifi_qr", "Phone Wi-Fi QR codes", "wireless network password scan", (s) => s.wqr_shown),
   po("", "lamp_colours", "Lamp colors", "insert colors lights retheme playfield", (s) => s.lampc_shown),
   po("", "colour_blind", "Color-blind insert colors", "colorblind lights accessibility", (s) => s.cvd_shown),

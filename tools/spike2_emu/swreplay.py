@@ -285,7 +285,7 @@ class Control:
             try:
                 if a[0] == "speed" and len(a) == 2:
                     out.append(("speed", min(SPEEDS[1], max(SPEEDS[0], float(a[1])))))
-                elif a[0] in ("pause", "resume", "stop") and len(a) == 1:
+                elif a[0] in ("pause", "resume", "stop", "steady") and len(a) == 1:
                     out.append((a[0], None))
                 elif a[0] == "jump" and len(a) == 2:
                     out.append(("jump", int(float(a[1]))))

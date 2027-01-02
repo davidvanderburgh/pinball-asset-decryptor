@@ -43,6 +43,7 @@ from . import mode_project as MP
 from . import mode_write as MW
 from . import saved_progress as SP
 from . import sound_modes as SMo
+from ...core import speaker as SPK
 
 #: on the games partition (relative to /games)
 MODE_DIR = "pad/padmode"
@@ -97,6 +98,9 @@ exec "$G" "$@"
 MULTIBOOT_WORDS = ("this is a multi-boot card; modes go on a card of the one game they were "
                    "made for")
 
+
+#: PAD-2799: the files beside the runtime that are run, not read: the speaker's receivers and their script
+PROGRAMS = (SPK.SCRIPT_NAME, SPK.BT_RECEIVER) + SPK.RECEIVER_NAMES
 
 #: PAD-1297: why each part of the mode family a project can ask for is left out of a Spike 3
 #: build that passed its own checks (a title the part's gate refuses has said why already), in
@@ -187,7 +191,8 @@ class Spike3ModePlan:
             out.append((PROGRAM_NAME, self.program, 0o755))
         for path in (list(p["cfgs"]) + list(p.get("assets") or ()) + list(p.get("extras") or ())
                      + [p["port"]] + ([p["bundle"]] if p.get("bundle") else [])):
-            out.append((os.path.basename(path), path, 0o644))
+            name = os.path.basename(path)
+            out.append((name, path, 0o755 if name in PROGRAMS else 0o644))
         return out
 
 
@@ -442,6 +447,17 @@ def lights_wanted(project, real_card=True):
     lights = RL.wanted(project)
     prof = _feed_prof(project, real_card) if lights else None
     return (lights, prof) if prof is not None else (None, None)
+
+
+def speaker_wanted(project, real_card=True):
+    """PAD-2799: ``(the name phones list, profile)`` when this Spike 3 card makes the machine a speaker
+    (:mod:`.machine_speaker`), else ``("", None)``. Not on Try it's build, as on Spike 2. Quiet: the engine's Write
+    (``_speaker_for_build``) has already said why one is left out."""
+    from ...core import speaker as SK
+    from . import machine_speaker as MSP
+    on, name = SK.load(project)
+    prof = _feed_prof(project, True) if on and real_card and not SK.name_problem(name) else None
+    return (MSP.card_name(project, prof), prof) if prof is not None and not MSP.title_refusal(prof) else ("", None)
 
 
 def _feed_prof(project, real_card):
@@ -945,7 +961,7 @@ def _quiet_cfg(work, setting, project, program, only):
 def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, ""), coop_setting=0, coop_ok=True,
          hand_setting=0, saved_setting=0, cvd_setting=0, spk_setting=0, diff_setting=0, coop_rows=None,
          comp_setting=0, video_setting=0, history_setting=0, shared_cfg="", boot_cfg="", practice=None,
-         online_setting=0, scene_sets=None, image_setting=0, theme_setting=0, battle_rows=None, cap_setting=0,
+         online_setting=0, scene_sets=None, image_setting=0, theme_setting=0, scene_helps=(), battle_rows=None, cap_setting=0,
          look_settings=None, quiet_setting=0, start_rows=None, play_setting=0, race_setting=0,
          progress=None, cancel=None):
     """The project's modes for the Spike 3 games volume *reader*, built into *scratch*, or
@@ -982,6 +998,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         log(_line, "warning")
     feed, feed_prof = feed_wanted(project, real_card=real_card)
     lights, lights_prof = lights_wanted(project, real_card=real_card)      # PAD-2529
+    speaker, speaker_prof = speaker_wanted(project, real_card=real_card)    # PAD-2799
     feed_prof = feed_prof or lights_prof
     coop_prof = coop_wanted(project, real_card=real_card) if coop_ok else None
     hand_prof = hand_wanted(project, real_card=real_card)
@@ -1034,7 +1051,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     else:
         modes = MW.project_modes(project)
         code = MW.code_mode_list(project)        # PAD-1295: compiled for the card's 64-bit ARM
-    if (not modes and not code and not feed and not lights and not slots and not stime_maybe and music is None and coop_prof is None
+    if (not modes and not code and not feed and not speaker and not lights and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not race_setting and not smenu
@@ -1053,7 +1070,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         why = MW.card_refusal(project, real_card=real_card)
         if why:
             modes, code = left(why)
-    if (not modes and not code and not feed and not lights and not slots and not stime_maybe and music is None and coop_prof is None
+    if (not modes and not code and not feed and not speaker and not lights and not slots and not stime_maybe and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not race_setting and not smenu
@@ -1066,6 +1083,9 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
         if feed:
             log("Score feed: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the score feed goes on").replace("they were", "it was"), "warning")
+        if speaker:
+            log("Speaker: left out of this build: %s." % MULTIBOOT_WORDS.replace(
+                "modes go on", "the speaker goes on").replace("they were", "it was"), "warning")
         if lights:
             log("Room lights: left out of this build: %s." % MULTIBOOT_WORDS.replace(
                 "modes go on", "the room lights go on"), "warning")
@@ -1123,7 +1143,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                                 coop_prof is not None, log)
     stime, stime_prof = (screen_times_wanted(project, game_raw, log, real_card=real_card) if stime_maybe
                          else ([], None))
-    if (not modes and not code and not feed and not lights and not slots and not stime and music is None and coop_prof is None
+    if (not modes and not code and not feed and not speaker and not lights and not slots and not stime and music is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not race_setting and not smenu
@@ -1251,6 +1271,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                 if scn is not None and (image_setting or theme_setting):    # PAD-2144, PAD-2377: the same grow's
                     image_setting = live.get(MS.IMAGE_SET, 0)
                     theme_setting = live.get(MS.THEMES, 0)
+                    scene_helps = _placed                   # PAD-2846: that grow's help lines too
                     if not image_setting and not theme_setting:
                         log("Themes: left out of this build: the game's operator menu has no room for THEMES or IMAGE "
                             "SET beside MUSIC MODE.", "warning")
@@ -1292,8 +1313,8 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
             project, scn, game_raw,
             lambda rel: (lambda n: bytes(reader.read_file_bytes(n)) if n is not None else None)(MW.lookup(reader, rel)),
             os.path.join(scratch, "scenes"), live=image_setting, theme=theme_setting,
-            only=not (modes or code), log=log, arch="a64")
-    if (not modes and not code and not feed and not lights and not slots and not stime and mus is None and coop_prof is None
+            only=not (modes or code), log=log, arch="a64", helps=scene_helps)
+    if (not modes and not code and not feed and not speaker and not lights and not slots and not stime and mus is None and coop_prof is None
             and hand_prof is None and comp_prof is None and not recs and att_prof is None
             and not cabs and acc_opts is None and not history_setting and not shared_cfg and not boot_cfg and not practice
             and not quiet_setting and not play_setting and not race_setting and not smenu
@@ -1345,6 +1366,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
                      os.path.join(scratch, "modes"), sound_ok=(False, "a Spike 3 card"), log=log,
                      end_sound=None, own_sounds=used, code_ok=True, arch="a64",
                      modes_on=bool(modes or code), score_feed=feed, score_feed_prof=feed_prof, room_lights=lights,
+                     speaker=speaker, speaker_prof=speaker_prof,                      # PAD-2799
                      online_setting=online_setting,                                   # PAD-2142
                      variants=bool(slots), variants_prof=var_prof,
                      screen_times=stime, screen_prof=stime_prof,
@@ -1436,6 +1458,7 @@ def plan(project, reader, scratch, log=None, real_card=True, sound_ok=(True, "")
     # describe() names Spike 2's place for the mode files; this card's is the games partition
     lines = [l.replace("on the system partition", "in /games/" + MODE_DIR)
              for l in result.lines]
+    lines = [l for l in lines if not l.startswith("speaker: ")]     # PAD-2799: _speaker_for_build has said it
     lines = [("Score feed: " + l[len("score feed: "):]) if l.startswith("score feed: ") else l
              for l in lines]
     # PAD-1323: and so do the random clips' and the screen times'

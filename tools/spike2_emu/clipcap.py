@@ -7,10 +7,11 @@ It runs beside a replay's feeder and reads the feeder's state file, so it knows 
 is. With --ctl it asks the feeder to go fast up to a few seconds before the stretch. It records from LEAD_MS before the
 stretch to TAIL_MS after it, and then ends the replay.
 
-It records at normal speed, or with --speed K at K times that (PAD-2709, Spike 2: the rig's switch block and renderer
-have to know of it). Everything is kept by the game's own clock then: a K times shorter wait, the same video. Pace
-watches whether the game keeps up. Before the stretch a game that does not is slowed down; one that falls behind inside
-it ends the recording with exit code BEHIND, for the caller to make it again at normal speed.
+It records at normal speed, or with --speed K at K times that (PAD-2709; PAD-2803 on every rig). Everything is kept by
+the game's own clock then: a K times shorter wait, the same video. --block is the run's control block: the switch block
+on Spike 2, the game-speed block (../replay/replayclock.py) everywhere else. Pace or DrawnPace watches whether the game
+keeps up. Before the stretch a game that does not is slowed down; one that falls behind inside it ends the recording
+with exit code BEHIND, for the caller to make it again at normal speed.
 
     SCREEN  --ring DIR        padglhost's ring directory (Spike 2 and Spike 3): glstream.req, see padglhost.c
             --x11 DISPLAY     an X display (JJP, Spooky), --x11-size WxH, --netns PID to look from inside one
@@ -57,6 +58,19 @@ LOOK_S, LATE_BEFORE, LATE_INSIDE = 3.0, 0.25, 0.60
 #: were late: (pictures a second, over at least this many seconds). A scene being loaded is a lull of a few seconds only.
 SLOW_BEFORE, SLOW_INSIDE = (12.0, 6.0), (11.5, 20.0)
 BEHIND = 7
+#: the other rigs (DrawnPace) are measured against themselves. A video shows at most CLIP_FPS pictures a second, so a game
+#: that draws ENOUGH keeps up, and so does one that draws SHARE of what it drew at normal speed just before. STILL: a
+#: screen that hardly moves (or is still loading) at normal speed, which is nothing to measure by. BEFORE, INSIDE: over how
+#: many seconds of the game it has to be behind
+ENOUGH, SHARE, STILL = 28.0, 0.9, 5.0
+BEFORE_S, INSIDE_S = 6.0, 20.0
+#: and the share of a video's pictures that has to be taken off the screen in time
+GRABBED = 0.85
+#: the fast part ends this long before the stretch there: the look at normal speed comes first
+JUMP_LOOK_MS = 30000
+#: a game whose main loop passes are further apart than this, ms of its own time, sees its switches late
+#: (replayclock.GAP_MS, and room for one that is just eased)
+GAP_LATE_MS = 100
 #: the live picture the app shows while this works (PAD-2763): how many a second of real time, and how wide
 EYE_FPS, EYE_WIDE = 5, 480
 EYES = ("clip_live.png", "clip_live.jpg")
@@ -243,10 +257,12 @@ class RingScreen:
 
 
 class X11Screen:
-    """A hidden game's own X display."""
+    """A hidden game's own X display. At speed it is looked at so many times more often, and each picture gets the
+    game's time."""
 
-    def __init__(self, display, size, out, netns=None):
-        self.display, self.size, self.netns = display, size, netns
+    def __init__(self, display, size, out, netns=None, speed=1.0):
+        self.display, self.size, self.netns, self.speed = display, size, netns, speed
+        self.frames = 0             # pictures taken so far
         self.out, self.t0, self.enc = os.path.join(out, "clip_screen.mkv"), None, None
         self.log = os.path.join(out, "clip_screen.log")
 
@@ -254,8 +270,10 @@ class X11Screen:
         # vfr: a frame that could not be taken is left out, for game_clip.py to fill. Filled in here (cfr), a busy PC
         # had more to encode the further it was behind, and the picture ended seconds before the sound (PAD-2376)
         cmd = ["ffmpeg", "-v", "error", "-progress", "pipe:1", "-stats_period", "0.1", "-y",
-               "-f", "x11grab", "-draw_mouse", "0", "-framerate", str(CLIP_FPS), "-video_size", "%dx%d" % self.size,
-               "-i", self.display, "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2", "-fps_mode", "vfr",
+               "-f", "x11grab", "-draw_mouse", "0", "-framerate", "%g" % (CLIP_FPS * self.speed),
+               "-video_size", "%dx%d" % self.size, "-i", self.display,
+               "-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2" + (",setpts=PTS*%g" % self.speed if self.speed != 1 else ""),
+               "-fps_mode", "vfr",
                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "14",
                "-pix_fmt", "yuv420p", self.out]
         if self.netns:
@@ -265,13 +283,12 @@ class X11Screen:
         seen = []
 
         def follow():
-            frames = 0
             for line in self.enc.stdout:
                 k, _, v = line.strip().partition("=")
                 if k == "frame":
-                    frames = int(v) if v.isdigit() else 0
-                elif k == "out_time_us" and frames and not seen and v.lstrip("-").isdigit():
-                    seen.append(time.monotonic() - max(0, int(v)) / 1e6)        # the last frame's own time
+                    self.frames = int(v) if v.isdigit() else 0
+                elif k == "out_time_us" and self.frames and not seen and v.lstrip("-").isdigit():
+                    seen.append(time.monotonic() - max(0, int(v)) / 1e6 / self.speed)   # the last frame's own time
         threading.Thread(target=follow, daemon=True).start()
         end = time.monotonic() + 15
         while not seen and self.enc.poll() is None and time.monotonic() < end:
@@ -432,7 +449,7 @@ class Pace:
     def film(self, on):
         self.padsw.set_film(self.m, on)
         self.fresh()
-        self.looks = []
+        self.looks, self.run = [], 0
 
     def slow(self, least, secs):
         """Whether the game drew fewer than *least* pictures a second over its last *secs* seconds. Never before that
@@ -460,6 +477,156 @@ class Pace:
         self.total = [self.total[0] + n, self.total[1] + late]
         return late / n if n else 1.0
 
+    wants_base = False              # the shim counts the late ones: nothing to compare with
+
+    def behind(self, speed, inside=False, _grabbed=None):
+        """Look again: whether the game is behind. None when too little was played to say."""
+        late = self.late(speed)
+        if late is None:
+            return None
+        say("at %gx: %.1f pictures a second, %.0f%% late" % (speed, self.rate, late * 100))
+        if not inside:
+            return late > LATE_BEFORE or self.slow(*SLOW_BEFORE)
+        self.run = self.run + 1 if late > LATE_INSIDE else 0
+        return self.run >= 3 or self.slow(*SLOW_INSIDE)
+
+    def said(self, info):
+        info["pictures"], info["late"] = self.total
+        say("%d pictures drawn, %d of them late" % tuple(self.total))
+
+
+class DrawnPace:
+    """Whether a game keeps up on a rig that cannot tell which pictures were late (PAD-2803): by how many it draws for a
+    second of its own time. *count* says how many it has drawn, *gap* how far apart its main loop's passes are, in ms of
+    its own time (0 = it does not say)."""
+
+    def __init__(self, count, gap=lambda: 0):
+        self.count, self.gap = count, gap
+        self.base = None                    # pictures a second at normal speed
+        self.prev = None                    # the look before, at normal speed
+        self.rest = False                   # the next look is not counted: the game is catching up
+        self.kept = False                   # it has been seen to keep up at this speed
+        self.total = [0, 0]
+        self.looks, self.taken = [], 0
+        self.drawn = self.count()           # cannot be told: now, not in the stretch
+        self.fresh()
+
+    wants_base = True
+
+    def film(self, _on):
+        self.looks = []
+        self.taken = 0
+        self.fresh()
+
+    def fresh(self):
+        self.was, self.since = self._now(), time.monotonic()
+
+    def _now(self):
+        """The pictures so far; the last number known when the screen is gone, which the recorder notices by itself."""
+        try:
+            self.drawn = self.count()
+        except (OSError, struct.error):
+            pass
+        return self.drawn
+
+    def learn(self):
+        """Look at the game at normal speed. True when it is known: it moves, and no longer draws more every look, as
+        one does that has just come out of the fast part."""
+        played = time.monotonic() - self.since
+        if played < LOOK_S:
+            return False
+        rate = (self._now() - self.was) / played
+        if rate >= STILL:
+            self.base = rate
+        known = rate >= STILL and self.prev is not None and rate <= 1.2 * self.prev
+        self.prev = rate
+        self.fresh()
+        return known
+
+    def short(self, rate):
+        """Whether *rate* says the game is behind. However few: a game that is starved of time may draw next to nothing,
+        and a scene that stands still and is taken for one costs only time."""
+        return rate < min(ENOUGH, SHARE * self.base)
+
+    def behind(self, speed, inside=False, grabbed=None):
+        """Look again: whether the game is behind. None when too little was played to say. *grabbed*: the pictures the
+        recorder has taken off the screen so far."""
+        played = (time.monotonic() - self.since) * speed
+        if played < LOOK_S:
+            return None
+        if self.rest:
+            self.rest = False
+            self.fresh()
+            return None
+        n, gap = self._now() - self.was, self.gap()
+        took = None if grabbed is None else grabbed - self.taken
+        self.taken = grabbed or 0
+        self.looks.append((n, played, gap > GAP_LATE_MS, took))
+        self.fresh()
+        rate = n / played
+        short = self.short(rate)
+        self.kept = self.kept or not short
+        self.total = [self.total[0] + n, self.total[1] + (n if short else 0)]
+        say("at %gx: %.1f pictures a second (%.1f at normal speed)%s" % (
+            speed, rate, self.base, ", %d ms between two looks at its switches" % gap if gap > GAP_LATE_MS else ""))
+        if not inside and rate < 0.5 * min(ENOUGH, SHARE * self.base):
+            return True                     # nowhere near: no need to look twice
+        secs, t, back = INSIDE_S if inside else BEFORE_S, 0.0, []
+        for look in reversed(self.looks):
+            back.append(look)
+            t += look[1]
+            if t >= secs:
+                break
+        else:
+            return False                    # not long enough yet
+        if inside:                          # a scene that stands still for a moment is no reason to start over
+            slow = sum(self.short(k[0] / k[1]) for k in back) * 3 > len(back)
+        else:
+            slow = self.short(sum(k[0] for k in back) / t)
+        if slow or sum(k[2] for k in back) * 2 > len(back):
+            return True
+        if took is None or sum(k[3] or 0 for k in back) / t >= GRABBED * CLIP_FPS:
+            return False
+        say("at %gx: only %.1f pictures a second were taken off the screen" % (speed, sum(k[3] or 0 for k in back) / t))
+        return True
+
+    def said(self, info):
+        info["pictures"], info["normal"] = self.total[0], round(self.base, 1)
+        say("%d pictures drawn" % self.total[0])
+
+
+def ring_count(ring):
+    """The pictures the renderer has shown of the game's main screen (padgl.h main_shown), from its ring's header."""
+    path = os.path.join(ring, "padgl.ring")
+
+    def count():
+        with open(path, "rb") as f:
+            f.seek(128)
+            return struct.unpack("<Q", f.read(8))[0]
+    return count
+
+
+def open_pace(argv, opt):
+    """The judge of this rig's game: Spike 2's own, or by what is drawn."""
+    block = opt("--block")
+    with open(block, "rb") as f:
+        speedy = f.read(4) == struct.pack("<I", 0x50533353)         # replayclock.MAGIC
+    if not speedy:
+        return Pace(block)
+    sys.path.insert(0, os.path.join(HERE, "..", "replay"))
+    import replayclock
+    if "--ring" in argv:
+        return DrawnPace(ring_count(opt("--ring")))
+    import xdamage
+    return DrawnPace(xdamage.Damage(opt("--x11"), opt("--netns")).count, replayclock.Block(block).gap)
+
+
+def sure_speed(speed, fell, kept):
+    """The speed to film at now that the part starts. *kept*: the game was seen to keep up at *speed*; *fell*: it fell
+    behind at a higher one. A part right at the start leaves no time to see either: 2x then. One that fell behind and was
+    not seen to recover goes at normal speed, because starting over would cost far more."""
+    return speed if kept else 1.0 if fell else min(speed, 2.0)
+
 
 def ask(ctl, line):
     if ctl:
@@ -480,7 +647,7 @@ def main(argv):
     speed, pace, ended = opt("--speed", float, 1.0), None, []
     if speed != 1:
         try:
-            pace = Pace(opt("--block"))
+            pace = open_pace(argv, opt)
         except Exception as e:                               # noqa: BLE001 - normal speed needs none of it
             say("recording at normal speed: %s" % e)
             speed = 1.0
@@ -523,7 +690,9 @@ def main(argv):
         lamps = None
 
     # -- up to the stretch
-    asked, fast, looking, jump_ms = False, False, False, JUMP_FAST_MS if speed != 1 else JUMP_MS
+    asked, fast, looking, fell = False, False, False, False
+    jumps = landed = watched = ready = False        # DrawnPace's look at normal speed
+    jump_ms = JUMP_MS if speed == 1 else JUMP_LOOK_MS if pace.wants_base else JUMP_FAST_MS
     while True:
         if ended:
             return finish("stopped before the part to record")
@@ -537,26 +706,50 @@ def main(argv):
             if not asked and ctl and s["at"] >= go:
                 asked = True
                 if "--jump" in argv and s["at"] < lo - jump_ms - 3000:
+                    jumps = True
                     ask(ctl, "jump %d" % (lo - jump_ms))
                     say("playing up to the part to record")
-            if asked and not fast and s["at"] >= min(SETTLE_MS, lo - LEAD_MS - 2000):
+            if pace and pace.wants_base and not fast:
+                # how much it draws at normal speed: on the way, and once more as the jump has landed
+                landed = landed or s.get("jump") is not None
+                if s.get("jump") is not None or s.get("speed", 1.0) != 1 or s.get("paused"):
+                    watched = False
+                elif not watched:
+                    watched, pace.prev = True, None
+                    pace.fresh()
+                elif pace.learn():
+                    ready = asked and (landed or not jumps)
+            late_now = clock.at(time.monotonic()) >= lo - LEAD_MS - 2000
+            if asked and not fast and s["at"] >= min(SETTLE_MS, lo - LEAD_MS - 2000) and (
+                    not (pace and pace.wants_base) or ready or late_now):
                 fast = True
+                if pace and pace.wants_base and pace.base is None:
+                    say("recording at normal speed: its picture hardly moved before this part, so there is nothing to measure by")
+                    speed, pace = 1.0, None
                 if speed != 1:
+                    if pace.wants_base:
+                        ask(ctl, "steady")                  # the feeder's own easing off: this judges it instead
                     ask(ctl, "speed %g" % speed)            # during the jump: taken up when it lands
-            if s.get("jump") is None and s.get("speed", 1.0) == speed and not s.get("paused"):
+            if (fast or speed == 1) and s.get("jump") is None and s.get("speed", 1.0) == speed and not s.get("paused"):
                 if clock.at(time.monotonic()) >= lo - LEAD_MS:
-                    break
+                    k = sure_speed(speed, fell, pace.kept) if pace and pace.wants_base else speed
+                    if k == speed:
+                        break
+                    speed = k
+                    say("not seen to keep up before this part: going on at %gx" % speed)
+                    ask(ctl, "speed %g" % speed)
+                    continue
                 if pace and not looking:
                     looking = True
                     pace.film(True)
-                late = pace.late(speed) if pace else None
-                if late is not None:
-                    say("at %gx: %.1f pictures a second, %.0f%% late" % (speed, pace.rate, late * 100))
-                if late is not None and speed > 1 and (late > LATE_BEFORE or pace.slow(*SLOW_BEFORE)):
+                    pace.rest = True                        # it has only just changed its speed
+                if pace and speed > 1 and pace.behind(speed):
+                    fell = True
                     speed = max(1.0, speed / 2)
                     say("this PC does not keep up: going on at %gx" % speed)
                     ask(ctl, "speed %g" % speed)
                     pace.film(True)
+                    pace.rest, pace.kept = True, False
         time.sleep(0.02)
 
     # -- the stretch
@@ -566,7 +759,7 @@ def main(argv):
     if "--ring" in argv:
         screen = RingScreen(opt("--ring"), out, speed)
     else:
-        screen = X11Screen(opt("--x11"), x11_size, out, opt("--netns"))
+        screen = X11Screen(opt("--x11"), x11_size, out, opt("--netns"), speed)
     sound = PcmSound(opt("--pcm"), opt("--pcm-fmt", str, "48000 2")) if "--pcm" in argv else None
     if pace:
         pace.film(True)
@@ -583,9 +776,12 @@ def main(argv):
         screen.stop()
         return finish(str(e))
     t0 = rec(screen.t0)
+    if pace and pace.wants_base:
+        pace.film(True)
+        pace.taken = getattr(screen, "frames", 0)
     say("recording" + (" at %gx" % speed if speed != 1 else ""))
     blob = open(os.path.join(out, "clip_lamps.bin"), "wb") if layout else None
-    marks0, n, why, code, behind = len(clock.marks), 0, "", 1, 0
+    marks0, n, why, code = len(clock.marks), 0, "", 1
     if clock.last:
         clock.marks.append((time.monotonic(), clock.at(time.monotonic()), 1.0))
     while True:
@@ -599,12 +795,9 @@ def main(argv):
             break
         if clock.at(now) >= hi + TAIL_MS:
             break
-        late = pace.late(speed) if pace else None
-        if late is not None:
-            behind = behind + 1 if late > LATE_INSIDE else 0
-            if speed != 1 and (behind >= 3 or pace.slow(*SLOW_INSIDE)):
-                why, code = "this PC did not keep up at %gx" % speed, BEHIND
-                break
+        if pace and pace.behind(speed, True, getattr(screen, "frames", None)) and speed != 1:
+            why, code = "this PC did not keep up at %gx" % speed, BEHIND
+            break
         if blob:
             vis = lamps.tick(speed) if speed != 1 else lamps.tick()
             if vis is not None:
@@ -621,8 +814,7 @@ def main(argv):
     secs = rec() - t0
     screen.stop()
     if pace:
-        info["pictures"], info["late"] = pace.total
-        say("%d pictures drawn, %d of them late" % tuple(pace.total))
+        pace.said(info)
     if blob:
         blob.close()
         art = layout.get("art")

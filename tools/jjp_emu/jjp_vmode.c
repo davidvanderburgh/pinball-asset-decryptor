@@ -1048,12 +1048,10 @@ static struct video *vm_clip_open(const char *file)
 
 static void vm_clip_sound(int clip, int on)
 {
-    static void (*stop)(void *);
     vmode_t *v = vmp.v;
     if (!v || clip < 0 || clip >= VM_MAX_CLIPS || !v->clip_se[clip]) return;
     if (on) { play(v->clip_se[clip]); return; }
-    if (!stop) stop = (void (*)(void *))sym("_ZN11SoundEffect4stopEv");
-    if (stop) stop(v->clip_se[clip]);
+    stop_ours(v->clip_se[clip]);
 }
 
 static void vm_events(void)

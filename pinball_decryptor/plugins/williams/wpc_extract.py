@@ -139,7 +139,8 @@ def extract_dmd_assets(
     # ---- Locate the master tables ----
     log("Locating master tables (signature scan)...", "info")
     try:
-        rom = wpc_decode.WpcRom(rom_bytes)
+        from .wpc_art import plain_rom
+        rom = wpc_decode.WpcRom(plain_rom(rom_bytes))
     except ValueError as e:
         raise WpcDecodeError(str(e))
     tables = wpc_decode.find_table_addresses(rom)
@@ -425,7 +426,7 @@ def _render_animation_mp4(frames, sub, anim_dir,
 
     WPC animations frequently store two planes per displayable frame
     as consecutive table entries (low plane then high plane), giving
-    4-shade brightness via the same ``(low + 2*high) / 3`` formula
+    4-shade brightness via the same ``(2*low + high) / 3`` formula
     as the full-frame scenes.  We detect pairs by matching consecutive
     frames on (width, height, h_off, v_off) -- when they match, we
     render the pair through :func:`dmd_render._render_planes` as a

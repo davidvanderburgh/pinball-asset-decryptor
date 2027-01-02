@@ -7,17 +7,21 @@ into the unified app's :class:`BasePipeline` contract.
 import json
 import os
 import shutil
+import struct
 import threading
+import zipfile
 
-from ...core.checksums import generate_checksums
+from ...core import project_carrier, zip_patch
+from ...core.checksums import generate_checksums, modified_files, read_checksums
 from ...core.extract_feed import NO_FEED
 from ...core.pipeline_base import BasePipeline as _CoreBasePipeline
 from ...core.progress_plan import WRITE_STEPS
 from ...core.pipeline_base import PipelineError  # re-exported for callers
-from .crypto import AES_KEYS, decrypt_aes_pkg, encrypt_aes_pkg
-from .formats import (GENERATED_DIRS, GameFile, _scan_for_tar, create_tar, create_tar_gz, create_zip,
+from ..ap.crypto import AesPkgReader, AesPkgWriter      # the same container, another key
+from .crypto import AES_KEYS, decrypt_aes_pkg
+from .formats import (GENERATED_DIRS, GameFile, _scan_for_tar, create_tar, create_tar_gz,
                       detect_game, extract_card, extract_tar_gz,
-                      extract_zip, lay_changes)
+                      extract_zip, lay_changes, plan_tree)
 from .games import (GAME_DB, GODOT_GAMES, GPG_PASSPHRASES, P3_GAMES,
                     PINHECK_INSTALL, UNITY_GAMES, USB_NAMING,
                     USB_NAMING_BY_FORMAT)
@@ -93,6 +97,7 @@ class ExtractPipeline(_BasePipeline):
         # report and source search -- no Unity / Godot derivatives (never a
         # slot) and no checksums (the folder is thrown away).
         self.videos_only = videos_only
+        self._infos = None          # the zip's directory, when the update is one
         self._only = None
         if videos_only:
             from ...core.image_videos import is_video_name
@@ -179,6 +184,8 @@ class ExtractPipeline(_BasePipeline):
         self.indeterminate("Generating checksums...")
         n = generate_checksums(self.output_dir,
                                log_cb=self.log, progress_cb=self.progress)
+        if self._infos:             # PAD-2811: a Write then knows which files it can copy as they are
+            zip_patch.note(self.output_dir, read_checksums(self.output_dir), self._infos)
         self._write_meta(self.output_dir)
 
         # Phase 3: Done
@@ -216,7 +223,6 @@ class ExtractPipeline(_BasePipeline):
         if self.videos_only:
             # Same container as American Pinball's: decrypt the ZIP's
             # directory and its clips in place, not the whole archive.
-            from ..ap.crypto import AesPkgReader
             self.log("Reading the clips out of the AES-256-CBC package...")
             with AesPkgReader(self.input_path, key) as raw:
                 files = extract_zip(raw, self.output_dir,
@@ -250,6 +256,7 @@ class ExtractPipeline(_BasePipeline):
                 progress_cb=lambda d, t, n: self.progress(d, t, n),
                 only=self._only, feed=self._archive_feed())
             self.log(f"Extracted {len(files)} files", "success")
+            self._note_zip(temp_zip)
         finally:
             os.remove(temp_zip)
 
@@ -351,6 +358,11 @@ class ExtractPipeline(_BasePipeline):
             progress_cb=lambda d, t, n: self.progress(d, t, n),
                 only=self._only, feed=self._archive_feed())
         self.log(f"Extracted {len(files)} files", "success")
+        self._note_zip(self.input_path)
+
+    def _note_zip(self, path):
+        with zipfile.ZipFile(path) as z:
+            self._infos = z.infolist()
 
     # ------------------------------------------------------------------
     # Clonezilla path
@@ -675,10 +687,10 @@ class WritePipeline(_BasePipeline):
                  indeterminate_cb=None, keep_audio_length=False):
         super().__init__(log_cb, phase_cb, progress_cb, done_cb,
                          indeterminate_cb)
-        # original_path is accepted for unified-contract compatibility but
-        # is unused — Spooky reads format/game from .spooky_meta written
-        # by the Extract step.
-        del original_path
+        # Spooky reads format/game from .spooky_meta written by the Extract
+        # step; the original is only what a zip's unchanged files are copied
+        # from (PAD-2811), and a Write does without it when it must.
+        self.original_path = original_path
         self.assets_dir = assets_dir
         self.output_path = output_path
         self.keep_audio_length = keep_audio_length
@@ -692,6 +704,8 @@ class WritePipeline(_BasePipeline):
         #: from the Default Settings tab (app._hand_default_settings)
         self.default_settings = None
         self._baked = {}
+        #: {name: file mode} of the zip update just written
+        self.package_modes = {}
         #: PAD-2125: {program in the update: rebuilt file} from the Godot project
         self.programs = {}
 
@@ -827,10 +841,17 @@ class WritePipeline(_BasePipeline):
             changed = modified_files(self.assets_dir, {r: m for r, m in baseline.items() if r in files})
             changed += [r for r in files if r not in baseline and r.rsplit("/", 1)[-1] != ".DS_Store"]
             zipped = format_type in ("rm_pkg", "ac_pkg", "plain_zip")
+            names = ()
+            if zipped:
+                opened, src = self._original_zip(format_type)
+                if src is not None:
+                    names = [n for n in src.namelist() if not n.endswith("/")]
+                    src.close()
+                    opened.close()
             lay_changes(lay, self.assets_dir, changed,
                         [r for r in baseline if r not in files and not r.startswith("godot_project/")],
                         pad_modes=self._modes_beside_defaults() if format_type == "plain_tar" else self.pad_modes,
-                        replace=self._baked, swaps=self.programs, zipped=zipped)
+                        replace=self._baked, swaps=self.programs, zipped=zipped, original=names)
             lay.changed = total_changes + len(self.programs)
         if self.cancelled:
             self.done(False, "Canceled")
@@ -870,7 +891,8 @@ class WritePipeline(_BasePipeline):
             from . import remote_access as spooky_remote
             game_key = next((k for k, v in GAME_DB.items() if v["display"] == game_name), "")
             spooky_remote.write_send_record(self.output_path, self.assets_dir, game_key, changed + added,
-                                            self._remote, self.pad_modes, meta.get("source", ""), self.log)
+                                            self._remote, self.pad_modes, meta.get("source", ""), self.log,
+                                            package_modes=self.package_modes)
 
         if self.cancelled:
             self.done(False, "Canceled")
@@ -908,8 +930,11 @@ class WritePipeline(_BasePipeline):
         out = self.output_path
         os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
 
-        if format_type in ("rm_pkg", "ac_pkg"):
-            return self._build_aes_pkg(format_type)
+        if format_type in ("rm_pkg", "ac_pkg", "plain_zip"):
+            return self._build_zip(format_type)
+        # parity: the rest are tars.  A tar.gz is one compressed stream with
+        # no files in it to copy (create_tar_gz); Looney Tunes' plain tar is
+        # not compressed, so its Write only copies as it is.
         if format_type in ("um_pkg", "h78_pkg"):
             return self._build_gpg_symmetric_pkg(format_type)
         if format_type == "tar_gz":
@@ -932,16 +957,6 @@ class WritePipeline(_BasePipeline):
             if self.carry is not None:
                 self.carry.tail(out)
             self.log(f"Archive created: "
-                     f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
-            return True
-        if format_type == "plain_zip":
-            self.log("Creating ZIP archive...")
-            create_zip(self.assets_dir, out,
-                       progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes, extras=self.pad_extras)
-            if self.carry is not None:
-                self.carry.member(out)
-            self.log(f"ZIP created: "
                      f"{os.path.getsize(out) / (1024**3):.2f} GB", "success")
             return True
         if format_type == "gpg_tar_gz":
@@ -1000,32 +1015,71 @@ class WritePipeline(_BasePipeline):
             return {}
         return files
 
-    def _build_aes_pkg(self, format_type):
-        key = AES_KEYS[format_type]
-        self.log("Creating ZIP archive...")
-        temp_zip = self.output_path + ".tmp.zip"
+    def _original_zip(self, format_type):
+        """(the original update's file, its zip), decrypted as it is read; (None, None) when it cannot be."""
+        if (self.original_path or "").lower().endswith(".img"):
+            return None, None                   # a pinHeck SD card: its files were never in a zip
+        opened = None
         try:
-            create_zip(self.assets_dir, temp_zip,
-                       progress_cb=lambda d, t, n: self.progress(d, t, n),
-                       pad_modes=self.pad_modes, replace=self._baked, extras=self.pad_extras)
-            self.log(f"ZIP created: "
-                     f"{os.path.getsize(temp_zip) / (1024**3):.2f} GB",
-                     "success")
-            if self.cancelled:
-                return False
-            if self.carry is not None:
-                self.carry.member(temp_zip)
-            self.log("Encrypting with AES-256-CBC...")
-            encrypt_aes_pkg(temp_zip, self.output_path, key,
-                            progress_cb=lambda d, t: self.progress(d, t,
-                                                                  "Encrypting..."))
-            self.log(f"Encrypted .pkg: "
-                     f"{os.path.getsize(self.output_path) / (1024**3):.2f} GB",
-                     "success")
-        finally:
-            if os.path.exists(temp_zip):
-                os.remove(temp_zip)
+            key = AES_KEYS.get(format_type)
+            opened = AesPkgReader(self.original_path, key) if key else open(self.original_path, "rb")
+            return opened, zipfile.ZipFile(opened)
+        except (OSError, TypeError, ValueError, struct.error, zipfile.BadZipFile, NotImplementedError) as e:
+            if opened is not None:
+                opened.close()
+            self.log(f"The original update could not be read ({e}), so every file is packed from the project folder.",
+                     "warning")
+            return None, None
+
+    def _build_zip(self, format_type):
+        """A zip update, plain or encrypted, in one pass: unchanged files are copied from the original as they are
+        (PAD-2811, as American Pinball's PAD-2768).  False when it was canceled; the file that was there stays."""
+        # asked now: putting the sounds and pictures in changed the game's own files
+        baseline = read_checksums(self.assets_dir)
+        changed = set(modified_files(self.assets_dir, baseline))
+        bundle = self.carry.packed() if self.carry is not None else None
+        try:
+            try:
+                self._write_zip(format_type, True, baseline, changed, bundle)
+            except zip_patch.SourceError as e:
+                self.log(f"The original update is damaged ({e}), so every file is packed from the project folder.",
+                         "warning")
+                self._write_zip(format_type, False, baseline, changed, bundle)
+        except zip_patch.Cancelled:
+            self.done(False, "Canceled")
+            return False
+        self.log(f"Update created: {os.path.getsize(self.output_path) / (1024**3):.2f} GB", "success")
         return True
+
+    def _write_zip(self, format_type, use_original, baseline, changed, bundle):
+        def stopped():
+            return self.cancelled
+
+        if stopped():
+            raise zip_patch.Cancelled
+        self.log("Building the update...")
+        key = AES_KEYS.get(format_type)
+        with (AesPkgWriter(self.output_path, key, pad=b"\0") if key
+              else zip_patch.PartialFile(self.output_path)) as out:
+            opened, src = self._original_zip(format_type) if use_original else (None, None)
+            try:
+                same = zip_patch.unchanged(
+                    self.assets_dir, baseline, changed, src, stopped,
+                    lambda n: self.log(f"  Comparing {n} file(s) with the original update. The next Write skips "
+                                       f"this.")) if src else ()
+                if stopped():
+                    raise zip_patch.Cancelled
+                plan = plan_tree(self.assets_dir, src, same, self.pad_modes, self._baked, self.pad_extras)
+                self.package_modes = {n: plan.mode(n) for n in plan.namelist()}
+                if bundle:
+                    plan.put_file(project_carrier.NAME, bundle, 0o644, (2020, 1, 1, 0, 0, 0), stored=True)
+                self.log(f"  {plan.copied()} unchanged file(s) copied as they are, {plan.packed()} packed.")
+                plan.write(out, lambda d, t, n: self.progress(d, t, n), stopped,
+                           spool_dir=os.path.dirname(os.path.abspath(self.output_path)), check=True)
+            finally:
+                if opened is not None:              # before the new one may take its place
+                    src.close()
+                    opened.close()
 
     def _build_gpg_symmetric_pkg(self, format_type):
         passphrase = GPG_PASSPHRASES[format_type]

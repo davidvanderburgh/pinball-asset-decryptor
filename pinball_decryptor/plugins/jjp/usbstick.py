@@ -49,10 +49,15 @@ Per-OS mechanics:
     the app starts unelevated (PAD-1563), so formatting gets a one-shot
     UAC prompt (``Start-Process -Verb RunAs``).
   * macOS   — ``diskutil eraseDisk MS-DOS JJPUSB MBR`` (no root needed for
-    external media) and ``hdiutil attach`` for the ISO.
+    external media).  The ISO is read directly, never mounted: a tester's
+    mounted Godfather ISO listed no files, and the empty stick was called
+    ready (PAD-2851).  eraseDisk only asks
+    for the unmount, and macOS's own loginwindow can refuse it on a stick
+    just plugged in (PAD-2840), so a refusal is followed by a forced unmount
+    and another try.
   * Linux   — ``pkexec`` runs parted + mkfs.vfat (root needed for block
-    devices); ``udisksctl`` provides the unprivileged loop-mount of the ISO
-    and the stick mount/power-off.
+    devices); ``udisksctl`` mounts and powers off the stick.  The ISO is read
+    directly, as on macOS.
 
 Testability: a *directory* ``device_path`` is treated as an already-mounted
 stick (Format and Eject become no-ops) and a *directory* ``iso_path`` as
@@ -70,13 +75,14 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
+from ...core import iso9660
 from ...core.admin import PS_UTF8, UAC_DECLINED_MARK, is_admin, ps_runas
 from ...core.card_map import CardMap
 from ...core.pipeline_base import BasePipeline, PipelineError
-from ...core.rawdevice import _card_error_detail, is_device_path
+from ...core.rawdevice import (_card_error_detail, is_device_path,
+                               macos_force_unmount, system_disk_refusal)
 
 # FAT volume label — matches the name JJP's own Mac instructions pick.
 STICK_LABEL = "JJPUSB"
@@ -221,7 +227,10 @@ def _linux_partition_node(device):
 
 
 def _iter_files(root):
-    for dirpath, _dirs, files in os.walk(root):
+    def refuse(e):          # os.walk skips a folder it cannot read
+        raise e
+
+    for dirpath, _dirs, files in os.walk(root, onerror=refuse):
         for name in files:
             yield os.path.join(dirpath, name)
 
@@ -426,10 +435,40 @@ def _copy_rank(rel):
     return 3
 
 
-def _copy_order(src_root, paths):
-    """*paths* (under *src_root*) in the order they go onto the stick: boot
-    files first (see _copy_rank), alphabetical within a rank."""
-    return sorted(paths, key=lambda p: (_copy_rank(os.path.relpath(p, src_root)), p))
+def _copy_order(keys):
+    """*keys* (``home/partimag/...``) in the order they go onto the stick:
+    boot files first (see _copy_rank), alphabetical within a rank."""
+    return sorted(keys, key=lambda k: (_copy_rank(k), k))
+
+
+class _FolderSource:
+    """The ISO's files in a folder: a mounted ISO."""
+
+    def __init__(self, root):
+        self.root = root
+        self.sizes = {_rel_key(os.path.relpath(p, root)): os.path.getsize(p)
+                      for p in _iter_files(root)}
+
+    def open(self, key):
+        return open(os.path.join(self.root, *key.split("/")), "rb")
+
+
+class _IsoSource:
+    """The ISO's files read straight out of the image, nothing mounted."""
+
+    root = None
+
+    def __init__(self, path):
+        self.path = path
+        with open(path, "rb") as f:
+            self._files = {e.path.strip("/"): e
+                           for e in iso9660.list_every_file(f)}
+        self.sizes = {k: e.size for k, e in self._files.items()}
+
+    @contextlib.contextmanager
+    def open(self, key):
+        with open(self.path, "rb") as f:
+            yield iso9660.SegmentReader(f, self._files[key].segments)
 
 
 def iso_has_joliet(path):
@@ -486,7 +525,6 @@ CUT_SHORT_TEXT = ("The last update of this multi-boot ISO was cut short, so a ga
 
 def iso_update_cut_short(path):
     """Whether *path* is a multi-boot ISO an update left unfinished (PAD-2454: its build.json says so)."""
-    from ...core import iso9660
     try:
         with open(path, "rb") as f:
             hit = next((x for x in iso9660.list_files(f) if x.path.strip("/") == "jjp/padselect/build.json"), None)
@@ -708,10 +746,50 @@ def format_stick_windows(device_path, log, tool=None):
     return root
 
 
+#: diskutil could not get the stick to itself: the unmount was refused
+#: (-69888), or the disk was taken again before it was opened (-69877).
+_MAC_HELD_RE = re.compile(
+    r"-69888|-69877|in use by process|couldn.t unmount|resource busy", re.I)
+_MAC_HOLDER_RE = re.compile(r"in use by process \d+ \(([^)\n]+)\)")
+#: How often the erase is tried in all when the stick is held.
+_MAC_ERASE_TRIES = 4
+
+
+def _mac_held_text(holders):
+    """What to tell the user when macOS never let go of the stick."""
+    return ("The Mac would not let go of the USB stick, so it could not be "
+            "formatted%s.\n\nUnplug the stick, wait a few seconds, plug it "
+            "back in and make the stick again. If it happens again, close "
+            "any program or Finder window that is using the stick, or "
+            "restart the Mac.\n\nThe ISO is fine, so you don't need to build "
+            "it again. This stick is not ready: don't use it in the machine."
+            % (" (in use by %s)" % ", ".join(holders) if holders else ""))
+
+
 def format_stick_macos(device_path, log):
-    rc, out = _run_cmd(
-        ["diskutil", "eraseDisk", "MS-DOS", STICK_LABEL, "MBR", device_path],
-        timeout=300)
+    refused = system_disk_refusal(device_path)
+    if refused:
+        raise PipelineError(
+            PHASES[0],
+            "%s is this Mac's own disk, not a USB stick. Nothing was written "
+            "to it. Plug the stick in, click Refresh and pick it."
+            % device_path)
+    erase = ["diskutil", "eraseDisk", "MS-DOS", STICK_LABEL, "MBR",
+             device_path]
+    holders = []
+    for left in reversed(range(_MAC_ERASE_TRIES)):
+        rc, out = _run_cmd(erase, timeout=300)
+        if rc == 0 or not _MAC_HELD_RE.search(out):
+            break
+        log("The stick is in use: %s" % out, "info")
+        holders += [h for h in _MAC_HOLDER_RE.findall(out)
+                    if h not in holders]
+        if not left:
+            raise PipelineError(PHASES[1], _mac_held_text(holders))
+        log("Unmounting the stick by force and trying again...", "info")
+        ok, said = macos_force_unmount(device_path)
+        if not ok:
+            log("The forced unmount failed: %s" % said, "info")
     if rc != 0:
         raise PipelineError(
             PHASES[1], "diskutil eraseDisk failed:\n%s" % out)
@@ -781,53 +859,6 @@ def mount_iso_windows(iso_path, log):
             timeout=60)
 
     return root, _unmount
-
-
-def mount_iso_macos(iso_path, log):
-    rc, out = _run_cmd(
-        ["hdiutil", "attach", "-readonly", "-nobrowse", "-plist", iso_path],
-        timeout=120)
-    if rc != 0:
-        raise PipelineError(PHASES[0], "hdiutil attach failed:\n%s" % out)
-    mount = None
-    try:
-        for ent in plistlib.loads(out.encode()).get("system-entities", []):
-            if ent.get("mount-point"):
-                mount = ent["mount-point"]
-                break
-    except Exception:
-        pass
-    if not mount:
-        raise PipelineError(
-            PHASES[0], "hdiutil attach returned no mount point:\n%s" % out)
-
-    def _unmount():
-        _run_cmd(["hdiutil", "detach", mount, "-force"], timeout=60)
-
-    return mount, _unmount
-
-
-def mount_iso_linux(iso_path, log):
-    rc, out = _run_cmd(
-        ["udisksctl", "loop-setup", "-r", "-f", iso_path], timeout=60)
-    m = re.search(r"as (/dev/loop\d+)\.?$", out.strip())
-    if rc != 0 or not m:
-        raise PipelineError(
-            PHASES[0], "udisksctl loop-setup failed:\n%s" % out)
-    loop = m.group(1)
-    rc, out = _run_cmd(["udisksctl", "mount", "-b", loop], timeout=60)
-    mp = re.search(r" at (.+?)\.?$", out.strip())
-    if rc != 0 or not mp:
-        _run_cmd(["udisksctl", "loop-delete", "-b", loop], timeout=30)
-        raise PipelineError(
-            PHASES[0], "Mounting the ISO loop device failed:\n%s" % out)
-    mount = mp.group(1)
-
-    def _unmount():
-        _run_cmd(["udisksctl", "unmount", "-b", loop], timeout=60)
-        _run_cmd(["udisksctl", "loop-delete", "-b", loop], timeout=30)
-
-    return mount, _unmount
 
 
 # ---------------------------------------------------------------------------
@@ -1067,10 +1098,31 @@ class UsbStickPreparePipeline(BasePipeline):
                                                 format_stick_linux)
         return fn(self.device_path, self._log)
 
-    def _mount_iso(self):
-        fn = {"win32": mount_iso_windows,
-              "darwin": mount_iso_macos}.get(sys.platform, mount_iso_linux)
-        return fn(self.iso_path, self._log)
+    def _open_iso(self):
+        """``(source, close)``: the ISO's files.  Nothing is on the stick yet,
+        so an ISO whose files cannot all be listed is refused here."""
+        close = lambda: None                            # noqa: E731
+        try:
+            if os.path.isdir(self.iso_path):
+                source = _FolderSource(self.iso_path)
+            elif sys.platform == "win32":
+                # mounted, because the boot-code installer runs from it
+                self._log("Mounting the ISO to read its files...", "info")
+                root, close = mount_iso_windows(self.iso_path, self._log)
+                source = _FolderSource(root)
+            else:
+                self._log("Reading the ISO's file list...", "info")
+                source = _IsoSource(self.iso_path)
+            if not source.sizes:
+                raise iso9660.IsoError("it lists no files")
+        except (OSError, iso9660.IsoError) as e:
+            close()
+            raise PipelineError(
+                PHASES[0],
+                "The files in this ISO could not be read: %s. Nothing was "
+                "written to the stick.\n\nBuild or download the ISO again, "
+                "then make the stick from the new one." % e) from e
+        return source, close
 
     def _boot_tool(self, src_root):
         """The ISO's boot-code installer when this computer can run it."""
@@ -1092,10 +1144,6 @@ class UsbStickPreparePipeline(BasePipeline):
               "darwin": eject_stick_macos}.get(sys.platform,
                                                eject_stick_linux)
         fn(mount_root, self.device_path, self._log)
-
-    @staticmethod
-    def _rel(src, src_root):
-        return _rel_key(os.path.relpath(src, src_root))
 
     def _fresh_stick(self, premounted, iso_size, tool=None):
         """Format the stick; returns where it is mounted."""
@@ -1125,7 +1173,7 @@ class UsbStickPreparePipeline(BasePipeline):
                 % (iso_size / 1e9, free / 1e9))
         return mount_root
 
-    def _kept_files(self, mount_root, before, files, src_root, hashes,
+    def _kept_files(self, mount_root, before, source, hashes,
                     own=()):
         """The files the stick already holds as the ISO has them, each one's
         hash put in *hashes*.  Empty when the stick has to be prepared from
@@ -1133,19 +1181,18 @@ class UsbStickPreparePipeline(BasePipeline):
         or NOTHING changed - someone who writes the same ISO again wants the
         stick written, most likely because it did not work.  The files in
         *own* are the boot code's, and count neither way."""
-        files = [p for p in files if self._rel(p, src_root) not in own]
+        sizes = {k: n for k, n in source.sizes.items() if k not in own}
         before = {k: v for k, v in before.items() if k not in own}
         there = _untouched(mount_root, before)
-        same = [(p, self._rel(p, src_root)) for p in files]
-        same = [(p, k) for p, k in same
-                if k in there and there[k][0] == os.path.getsize(p)]
-        size = sum(os.path.getsize(p) for p, _k in same)
+        same = [k for k in _copy_order(sizes)
+                if k in there and there[k][0] == sizes[k]]
+        size = sum(sizes[k] for k in same)
         self._set_band(0, 10)
         read = 0
         kept = set()
-        for path, key in same:
+        for key in same:
             h = hashlib.sha256()
-            with open(path, "rb") as f:
+            with source.open(key) as f:
                 while True:
                     self._check_cancel()
                     chunk = f.read(_COPY_CHUNK)
@@ -1157,12 +1204,11 @@ class UsbStickPreparePipeline(BasePipeline):
             if h.hexdigest() == there[key][1]:
                 kept.add(key)
                 hashes[key] = there[key][1]
-        if len(kept) == len(files) and set(before) == kept:
+        if len(kept) == len(sizes) and set(before) == kept:
             self._log("The stick holds this ISO already, so all of it is "
                       "written again.", "info")
             return set()
-        need = sum(os.path.getsize(p) for p in files
-                   if self._rel(p, src_root) not in kept)
+        need = sum(n for k, n in sizes.items() if k not in kept)
         going = 0
         for key in set(before) - kept:
             try:
@@ -1202,7 +1248,7 @@ class UsbStickPreparePipeline(BasePipeline):
     def _read_iso(self, fin, key):
         try:
             return fin.read(_COPY_CHUNK)
-        except OSError as e:
+        except (OSError, iso9660.IsoError) as e:
             self._log("The ISO failed at %s: %s" % (key, e), "error")
             raise PipelineError(
                 PHASES[2],
@@ -1263,20 +1309,18 @@ class UsbStickPreparePipeline(BasePipeline):
                   "raw image).", "info")
         self._check_cancel()
 
-        # Mounted before the stick is touched: the ISO's boot-code installer
-        # runs in the same administrator step as the format.
-        if iso_is_dir:
-            src_root, unmount = self.iso_path, lambda: None
-        else:
-            self._log("Mounting the ISO to read its files...", "info")
-            src_root, unmount = self._mount_iso()
+        # Opened before the stick is touched: an ISO that cannot be read must
+        # not cost the stick, and on Windows its boot-code installer runs in
+        # the same administrator step as the format.
+        source, close = self._open_iso()
         try:
-            files = _copy_order(src_root, _iter_files(src_root))
-            total = sum(os.path.getsize(p) for p in files)
-            tool = None if premounted else self._boot_tool(src_root)
+            sizes = source.sizes
+            files = _copy_order(sizes)
+            total = sum(sizes.values())
+            tool = None if premounted else self._boot_tool(source.root)
             # the ISO's copies of the files the boot code brings itself
-            own = ({k for k in (self._rel(p, src_root) for p in files)
-                    if k.lower() in _BOOT_OWN} if tool else set())
+            own = ({k for k in files if k.lower() in _BOOT_OWN}
+                   if tool else set())
 
             # A stick prepared before keeps the files that have not changed
             # (PAD-2457): it is not formatted, only updated.
@@ -1289,12 +1333,11 @@ class UsbStickPreparePipeline(BasePipeline):
             if before is not None:
                 self._log("This stick was prepared by this app before: "
                           "looking for the files that changed.", "info")
-                kept = self._kept_files(found, before, files, src_root,
-                                        hashes, own)
+                kept = self._kept_files(found, before, source, hashes, own)
             if kept:
                 mount_root = found
                 if tool:
-                    if (self._rel(tool, src_root) not in kept
+                    if (_rel_key(os.path.relpath(tool, source.root)) not in kept
                             or not self._has_boot_code(mount_root, own)):
                         self._set_phase(1)
                         self._make_bootable(mount_root, tool)
@@ -1311,8 +1354,7 @@ class UsbStickPreparePipeline(BasePipeline):
             own = {k for k in own
                    if _stick_path(mount_root, *k.split("/")) is not None}
             kept = kept | own
-            to_copy = total - sum(os.path.getsize(p) for p in files
-                                  if self._rel(p, src_root) in kept)
+            to_copy = total - sum(sizes[k] for k in files if k in kept)
             if not fresh:
                 self._log("Copying %d of %d files (%.1f of %.1f GB): the rest "
                           "are on the stick already."
@@ -1330,21 +1372,20 @@ class UsbStickPreparePipeline(BasePipeline):
             card = CardMap(total, emit=self._card_cb)
             card.show()
             done = copied = 0
-            for src in files:
+            for key in files:
                 self._check_cancel()
-                key = self._rel(src, src_root)
                 if key in kept:
                     if key in own:
-                        with open(src, "rb") as fin:
+                        with source.open(key) as fin:
                             hashes[key] = hashlib.sha256(
                                 fin.read()).hexdigest()
-                    done += os.path.getsize(src)
+                    done += sizes[key]
                     self._on_it = done
                     card.fill_to(done, total, held=True)
                     continue
                 dst = os.path.join(mount_root, *key.split("/"))
                 h = hashlib.sha256()
-                with open(src, "rb") as fin, self._on_stick(
+                with source.open(key) as fin, self._on_stick(
                         2, mount_root, was_mount, total, key):
                     os.makedirs(os.path.dirname(dst) or mount_root,
                                 exist_ok=True)
@@ -1371,15 +1412,13 @@ class UsbStickPreparePipeline(BasePipeline):
             self._log("Verifying the copy...", "info")
             card.start_check()
             bad = []
-            for i, src in enumerate(files):
+            for i, key in enumerate(files):
                 self._check_cancel()
-                rel = os.path.relpath(src, src_root)
-                dst = os.path.join(mount_root, rel)
+                dst = os.path.join(mount_root, *key.split("/"))
                 if not os.path.isfile(dst):
-                    bad.append("%s (missing)" % rel)
-                elif (self._rel(src, src_root) not in own
-                      and os.path.getsize(dst) != os.path.getsize(src)):
-                    bad.append("%s (size mismatch)" % rel)
+                    bad.append("%s (missing)" % key)
+                elif key not in own and os.path.getsize(dst) != sizes[key]:
+                    bad.append("%s (size mismatch)" % key)
                 if not bad:
                     card.check_to(i + 1, len(files))
                 self._bp(i + 1, len(files), "Verifying")
@@ -1390,7 +1429,7 @@ class UsbStickPreparePipeline(BasePipeline):
                     "must be re-prepared:\n  %s"
                     % "\n  ".join(bad[:10]))
         finally:
-            unmount()
+            close()
 
         # On Windows the boot code is on already.  Elsewhere the files alone
         # start only in UEFI mode (see make_bootable_windows).

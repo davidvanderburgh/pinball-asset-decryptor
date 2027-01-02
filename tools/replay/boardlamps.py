@@ -57,7 +57,7 @@ class Board:
             self.sock = None
             return None
 
-    def tick(self):
+    def tick(self, _speed=1.0):
         now = self.read()
         if now is not None:
             self.was = [SP.light(*now.get(n, (0, 0, 0))) for n in self.names]

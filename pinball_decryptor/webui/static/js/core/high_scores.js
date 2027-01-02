@@ -6,14 +6,14 @@ export function HighScores({ n, mine, off, size = "" }) {
   const got = mine ? n.scores : null;
   const reading = mine && n.care_busy === "Reading the scores";
   const line = (t, l, ti, li) => {
-    const who = l.initials.join(" / ");
+    const who = l.initials.join(" / ").trim() || "No name";
     return html`<tr key=${ti + "." + li} class=${cx(l.own && "own")}>
       <td class="hs-place">${t.lines.length > 1 ? li + 1 : ""}</td>
-      <td class="hs-who">${who}</td>
-      <td class="hs-score">${l.score.toLocaleString("en-US")}</td>
+      <td class="hs-who">${who}${l.full ? html` <span class="hs-full">${l.full}</span>` : null}</td>
+      <td class="hs-score">${l.shown || l.score.toLocaleString("en-US")}</td>
       <td class="hs-acts"><div>
-        <${Button} size="sm" disabled=${off} label=${"Change the initials of " + who + ", " + t.name}
-          title="Puts other initials on this score." onClick=${() => call("network.score_rename", got.stamp, ti, li)}>Initials…<//>
+        ${l.fixed ? null : html`<${Button} size="sm" disabled=${off} label=${"Change the initials of " + who + ", " + t.name}
+          title="Puts other initials on this score." onClick=${() => call("network.score_rename", got.stamp, ti, li)}>Initials…<//>`}
         ${l.own ? null : html`<${Button} size="sm" disabled=${off} label=${"Remove " + who + ", " + t.name}
           title="Takes this score off the machine." onClick=${() => call("network.score_remove", got.stamp, ti, li)}>Remove…<//>`}
       </div></td></tr>`;
@@ -33,6 +33,7 @@ export function HighScores({ n, mine, off, size = "" }) {
         ${t.lines.map((l, li) => line(t, l, ti, li))}
       </tbody>`)}
     </table></div>
-    <span class="small muted">${got.game}. The gray scores are the game's own.</span>` : null}
+    <span class="small muted">${got.game}.${got.tables.some((t) => t.lines.some((l) => l.own)) ? " The gray scores are the game's own." : ""}</span>
+    ${got.note ? html`<span class="small">${got.note}</span>` : null}` : null}
   </div>`;
 }

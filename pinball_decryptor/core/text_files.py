@@ -48,7 +48,8 @@ def rebuild(project, rels, edits, edit_fn, rebuilt=(), log_cb=None,
                                  "copy of the original is kept" % rel)
         name = rel.rsplit("/", 1)[-1]
         if not want:
-            log("  %s: text back to the original" % name)
+            if rel not in rebuilt:
+                log("  %s: back to the original" % name)
             continue
         done, refused = edit_fn(rel, live, want)
         no = set()

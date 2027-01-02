@@ -135,8 +135,18 @@ def raw_format(path):
     return 1, 2, 44100, 16
 
 
-def run(fifo, out, tones, step=0.1, wav=None, live=False, raw=None):
-    """*live*: next to nothing waits in the pipe, so what is kept is what plays now, and <wav>.fmt says "rate channels"."""
+def game_speed(block):
+    """What says the speed the game runs at, from its run's control block (../replay/replayclock.py). Held or without a
+    block yet: 1, so its mixer is never kept waiting."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "replay"))
+    import replayclock
+    b = replayclock.Block(block)
+    return lambda: b.speed() or 1.0
+
+
+def run(fifo, out, tones, step=0.1, wav=None, live=False, raw=None, speed=None):
+    """*live*: next to nothing waits in the pipe, so what is kept is what plays now, and <wav>.fmt says "rate channels".
+    *speed*: says how fast the game runs now; its sound is taken that much faster (PAD-2803)."""
     step = 0.03 if live else step
     nstream = 0
     with open(out, "a", buffering=1) as log:
@@ -158,7 +168,7 @@ def run(fifo, out, tones, step=0.1, wav=None, live=False, raw=None):
                         with open(wav + ".fmt", "w") as f:
                             f.write("%d %d\n" % (rate, ch))
                 try:
-                    stream(fh, log, tones, step, fmt, keep)
+                    stream(fh, log, tones, step, fmt, keep, speed)
                 finally:
                     if keep:
                         wav_close(keep)
@@ -198,8 +208,9 @@ class Whole:
         return out
 
 
-def stream(fh, log, tones, step, fmt, keep):
-    """One stream, at its own byte rate: a line of `log` (and a piece of `keep`) per step."""
+def stream(fh, log, tones, step, fmt, keep, speed=None):
+    """One stream, at its own byte rate, times *speed*(): a piece of `keep` and a line of `log` per step. With *speed*
+    the levels are left out: at 4x there is no time to spare for them."""
     tag, ch, rate, bits = fmt
     chunk = int(rate * step) * ch * bits // 8
     t_next = time.time()
@@ -217,6 +228,14 @@ def stream(fh, log, tones, step, fmt, keep):
                 log.write("# its 32-bit samples are floats\n")
         if keep:
             keep.write(to_s16(buf, tag, bits))
+        if speed:
+            t_next += step / speed()
+            delay = t_next - time.time()
+            if delay > 0:
+                time.sleep(delay)
+            elif delay < -1:
+                t_next = time.time()
+            continue
         mono = decode(buf, tag, ch, bits)
         rms = math.sqrt(sum(x * x for x in mono) / len(mono)) if mono else 0.0
         lv = " ".join("%.4f" % goertzel(mono, rate, f) for f in tones)
@@ -237,6 +256,7 @@ def main(argv=None):
     ap.add_argument("--wav", help="keep each stream as <prefix>.<n>.wav (16-bit)")
     ap.add_argument("--live", action="store_true", help="keep the sound as it plays, for a video (PAD-2469)")
     ap.add_argument("--raw", metavar="FILE", help="the stream has no header; FILE says \"rate channels\" (16-bit) or \"rate channels f32\"")
+    ap.add_argument("--clock", metavar="BLOCK", help="the game's speed (../replay/replayclock.py): its sound is taken as fast as it runs")
     a = ap.parse_args(argv)
     if not os.path.exists(a.fifo):
         os.mkfifo(a.fifo)
@@ -246,7 +266,8 @@ def main(argv=None):
 
     signal.signal(signal.SIGTERM, stop)
     try:
-        run(a.fifo, a.out, a.tone, wav=a.wav, live=a.live, raw=a.raw)
+        run(a.fifo, a.out, a.tone, wav=a.wav, live=a.live, raw=a.raw,
+            speed=game_speed(a.clock) if a.clock else None)
     except KeyboardInterrupt:
         pass
     return 0

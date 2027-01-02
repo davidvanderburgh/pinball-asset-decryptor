@@ -177,14 +177,17 @@ def source_path(project, slug):
 
 def code_slugs(project):
     """``[slug]`` of the project's CODE modes: ``modes/<slug>/<slug>.c`` with no mode file (a
-    folder with both is a form mode that keeps a C file of its own)."""
+    folder with both is a form mode that keeps a C file of its own). The app's own saved progress question (PAD-2829) is
+    no mode of the owner's: the builds add it (:func:`.saved_question.build_entry`)."""
+    from . import saved_question as SQ
     root = MP.modes_dir(project) if project else ""
     try:
         names = sorted(os.listdir(root))
     except OSError:
         return []
     return [s for s in names if os.path.isfile(os.path.join(root, s, s + ".c"))
-            and not os.path.isfile(os.path.join(root, s, MP.MODE_FILE))]
+            and not os.path.isfile(os.path.join(root, s, MP.MODE_FILE))
+            and not (s == SQ.SLUG and SQ.is_ours(project))]
 
 
 def _name_from_source(path):

@@ -256,12 +256,18 @@ def kind(machine):
     return got
 
 
+#: the game /games/game runs; PAD-2798: with custom modes a Spike 3 card's link is PAD's own start script, which
+#: reads the game it starts from game.target
+GAME_LINK = ('readlink /games/game | { read -r g; case "$g" in pad/padmode/*) '
+             '[ ! -f /games/pad/padmode/game.target ] || g=$(head -n 1 /games/pad/padmode/game.target);; esac; echo "$g"; }')
+
+
 def game_on(machine):
     """The game the machine runs."""
     k = kind(machine)
     if k != 'stern':           # parity: dispatch, each maker names its game its own way
         return _sh(machine, maker_machines.GAME_SH[k], 20).strip()
-    return _sh(machine, 'readlink /games/game', 20).strip().split('/')[0]
+    return _sh(machine, GAME_LINK, 20).strip().split('/')[0]
 
 
 def _human(n):
@@ -1069,7 +1075,11 @@ SPK_PATHS = ('L=; for p in game/audits game/settings game/game_settings game/*.c
              'game/code/config/game_user_* game/code/config/servodata.txt game/RickAndMorty/config/game_user_*; '
              'do [ -e "/$p" ] && L="$L $p"; done; '
              # (an if: the restore runs under set -e, and Rick and Morty has no /game/code at all)
-             'if [ ! -d /game/code/assets ] && [ -d /game/code/config ]; then L="$L game/code/config"; fi')
+             'if [ ! -d /game/code/assets ] && [ -d /game/code/config ]; then L="$L game/code/config"; else '
+             # PAD-2798: Beetlejuice's scores and Scooby-Doo's settings and scores, however its folders are laid out
+             'if [ -f /game/code/config/beetlejuice_scores.json ]; then L="$L game/code/config/beetlejuice_scores.json"; fi; '
+             'if grep -qs \'"high_scores"\' /game/code/config/settings.json; then L="$L game/code/config/settings.json"; fi; '
+             'fi')
 SPK_LOG_LIST = ('for f in /game/logs/*log /game/logs/*.txt /game/logs/pad_input_trace* '
                 '$(find /game/logs/pad_game_settings -type f 2>/dev/null) /home/*/.config/unity3d/*/*/Player*.log '
                 '/root/.config/unity3d/*/*/Player*.log /home/*/.local/share/godot/app_userdata/*/logs/*.log '

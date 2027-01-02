@@ -33,6 +33,7 @@ static struct { int on, only; unsigned start; char fifo[64], state[64]; int scre
 static unsigned long now_ms = 1000;
 static unsigned player;
 static int held_start;
+static int menu;                                /* the operator menu is open, over attract */
 static unsigned long pm_ms(void) { return now_ms; }
 /* the game's word for what it is doing: 0x10 attract, 0 in play */
 static int pm_port_value(const char *n, int d) { (void)n; return d; }
@@ -42,7 +43,7 @@ static pm_addr data(const char *n)
     static unsigned short *mask;                /* low in memory: an address of the game's has 32 bits */
     (void)n;
     if (!mask) mask = mmap(0, 4096, 3, 0x02 | 0x20 | 0x40, -1, 0);
-    *mask = player ? 0 : 0x10;
+    *mask = (player ? 0 : 0x10) | (menu ? 0x100 : 0);
     return (pm_addr)(unsigned long)mask;
 }
 static int switch_held(unsigned id) { return id == 7 && held_start; }
@@ -64,6 +65,7 @@ static long c_avail(void *p);
 static long (*hl_next_writei)(void *, const void *, unsigned long) = c_writei;
 static long (*hl_next_avail)(void *) = c_avail;
 static void *nm_lib(const char *n);
+static int followed;                            /* times the music screen was told where the card is */
 
 @SECTION@
 
@@ -196,15 +198,18 @@ static void cards_play(void)
 static jmp_buf over;
 static unsigned long until;
 static void (*script)(unsigned long t);
+static int greedy, kept_out;                    /* the game sits in a write, the lock its own, whenever the thread looks */
 static int w_nap(const struct mset_ts *a, struct mset_ts *b)
 {
     (void)a; (void)b;
+    if (kept_out) { mspk_unlock(); kept_out = 0; }
     now_ms += 10;
     if (script) script(now_ms - 1000);
     phone_sends();
     game_writes();
     cards_play();
     if (now_ms >= until) longjmp(over, 1);
+    if (greedy && mspk_play) { mspk_lock(); kept_out = 1; }
     return 0;
 }
 
@@ -260,7 +265,7 @@ def _run(tmp_path, script, run):
     section = src[a:src.index("static void mspk_arm(void)\n{", a)]
     b = section.index("/* ---- PAD-2802: the music screen")     # its picture: tests/test_pad2802_bluetooth_speaker.py
     section = (section[:b] + "static int gfx_armed;\nstatic int gfx_arm(void) { return 1; }\n"
-               "static void mvz_follow(unsigned long ms) { (void)ms; }\n\n" + section[section.index("static void *mspk_loop(", b):])
+               "static void mvz_follow(unsigned long ms) { (void)ms; followed++; }\n\n" + section[section.index("static void *mspk_loop(", b):])
     out = R._host_run(tmp_path, MAIN.replace("@SECTION@", section).replace("@SCRIPT@", script).replace("@RUN@", run),
                       flags=("-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                              "-Wno-builtin-declaration-mismatch"))
@@ -327,6 +332,26 @@ def test_a_press_that_starts_no_game_gives_the_speaker_back(tmp_path):
     assert "states 0 1" in out
 
 
+def test_the_operator_menu_stops_the_music(tmp_path):
+    """Spike 3's Guided Setup and operator menu sat unseen under the music screen: Start then did nothing (PAD-2799)."""
+    out = _run(tmp_path, "static void s(unsigned long t) { menu = t >= 5000 && t < 9000; phone = t >= 500; }", """
+        script = s; begin(); run_to(18000);
+        printf("playing %d\\n", peak(0, 2000, 4900));
+        printf("menu %d\\n", peak(0, 5200, 13500));
+        printf("back %d\\n", peak(0, 15000, 17900));""")
+    assert _vals(out, "playing")[0] > 15000
+    assert _vals(out, "menu") == [0]
+    assert _vals(out, "back")[0] > 15000
+
+
+def test_spike_3_hooks_the_switch_it_watches():
+    """switch_held reads only records the drain's hook has seen: without the hook a press of Start went unnoticed."""
+    src = RUNTIME.read_text(encoding="utf-8")
+    arm = src[src.index("static void mspk_arm(void)\n{"):]
+    arm = arm[:arm.index("\n}\n")]
+    assert "edge_hook(e)" in arm and "!edge_hooked" in arm
+
+
 def test_a_sound_of_the_games_in_attract_is_heard_over_the_music(tmp_path):
     out = _run(tmp_path, "static void s(unsigned long t) { phone = t >= 500; game = t >= 4000 && t < 6000; }", """
         game_level = 8000; script = s; begin(); run_to(9000);
@@ -336,6 +361,30 @@ def test_a_sound_of_the_games_in_attract_is_heard_over_the_music(tmp_path):
     assert all(15500 < p < 16100 for p in _vals(out, "under")), out     # 8000 of the game's and half of the music's 16000
     assert all(15800 < p <= 16000 for p in _vals(out, "alone")), out
     assert _vals(out, "dry") == [0, 0]
+
+
+def test_the_music_screen_hears_while_the_game_never_stops_writing(tmp_path):
+    """PAD-2799: on Spike 3 the game sat in its writes, the lock its own, and the speaker's thread came to nothing for 8 s:
+    the screen was told of no card, showed no bars and went away"""
+    out = _run(tmp_path, "static void s(unsigned long t) { phone = t >= 500; greedy = 1; }", """
+        script = s; game = 1; begin(); run_to(4000);
+        printf("followed %d\\n", followed);
+        printf("heard %d\\n", peak(0, 2000, 3900));""")
+    assert _vals(out, "followed")[0] > 100, out
+    assert 10500 < _vals(out, "heard")[0] < 11500, out          # half of the music under the 3000 of the game's
+
+
+def test_a_write_waits_for_room_with_the_lock_free(tmp_path):
+    """PAD-2799: a Spike 3 game's write sleeps until the card has room; asleep inside the lock it kept the thread out"""
+    out = _run(tmp_path, """static int naps, locked;
+        static int drain_nap(const struct mset_ts *a, struct mset_ts *b)
+        { (void)a; (void)b; naps++; locked += mspk_lock_word; now_ms += 2; card[0].n -= 88; return 0; }""", """
+        begin(); mset_nap = drain_nap; card[0].n = BUF; card[0].state = 2;
+        mspk_room(&card[0], 1764); printf("waited %d %d %u\\n", naps, locked, BUF - card[0].n);
+        naps = 0; mspk_room(&card[0], 100); printf("fits %d\\n", naps);
+        mspk_card[0].waits = 0; mspk_room(&card[0], 3000); printf("never %d\\n", naps);""")
+    assert _vals(out, "waited") == [21, 0, 1848], out           # 21 naps of 88 frames make room for 1764
+    assert _vals(out, "fits") == [0] and _vals(out, "never") == [0], out
 
 
 def test_a_pause_fades_and_the_music_comes_back_fresh(tmp_path):

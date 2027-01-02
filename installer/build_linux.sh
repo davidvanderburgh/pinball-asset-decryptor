@@ -192,6 +192,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.race_best" \
     --hidden-import "pinball_decryptor.plugins.stern.duel" \
     --hidden-import "pinball_decryptor.plugins.stern.timed_game" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
     --hidden-import "pinball_decryptor.plugins.stern.stock_clips" \
     --hidden-import "pinball_decryptor.plugins.stern.stern_downloads" \
     --hidden-import "pinball_decryptor.plugins.stern.full_frame" \
@@ -282,6 +285,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_spk" \
     --hidden-import "pinball_decryptor.plugins.stern.spike2_spk" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
     --hidden-import "pinball_decryptor.plugins.stern.squashfs" \
     --hidden-import "pinball_decryptor.plugins.stern.spike3_sound" \
     --hidden-import "pinball_decryptor.plugins.stern.spks" \
@@ -318,6 +324,15 @@ pyinstaller \
     `# My machines (PAD-783): imported function-locally by webui/shellx_machines.py` \
     --hidden-import "pinball_decryptor.plugins.stern.machine_info" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
+    --hidden-import "pinball_decryptor.plugins.jjp.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.pb.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.bof.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.spooky.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.ap.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.dp.machine_scores" \
     --hidden-import "pinball_decryptor.plugins.stern.score_store" \
     --hidden-import "pinball_decryptor.core.machines" \
     --hidden-import "pinball_decryptor.core.code_watch" \
@@ -399,6 +414,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.practice_menu" \
     --hidden-import "pinball_decryptor.plugins.stern.mode_records" \
     --hidden-import "pinball_decryptor.plugins.stern.saved_progress" \
+    --hidden-import "pinball_decryptor.plugins.stern.saved_question" \
     --hidden-import "pinball_decryptor.plugins.stern.video_modes_setting" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.auto_update" \
@@ -471,6 +487,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.stock_lines" \
     --hidden-import "pinball_decryptor.plugins.stern.line_groups" \
     --hidden-import "pinball_decryptor.plugins.stern.live_blocks" \
+    --hidden-import "pinball_decryptor.plugins.stern.live_send" \
     --hidden-import "pinball_decryptor.plugins.stern.live_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.topper" \
     --hidden-import "pinball_decryptor.plugins.stern.coop_play" \
@@ -495,6 +512,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.prolonged_comp" \
     --hidden-import "pinball_decryptor.plugins.stern.score_feed" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_speaker" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
     --hidden-import "pinball_decryptor.core.speaker" \
     --hidden-import "pinball_decryptor.plugins.stern.room_lights" \
     --hidden-import "pinball_decryptor.plugins.ap.room_lights" \
@@ -502,6 +522,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.cgc.room_lights" \
     --hidden-import "pinball_decryptor.plugins.dp.room_lights" \
     --hidden-import "pinball_decryptor.plugins.jjp.room_lights" \
+    --hidden-import "pinball_decryptor.plugins.jjp.machine_speaker" \
     --hidden-import "pinball_decryptor.plugins.pb.room_lights" \
     --hidden-import "pinball_decryptor.plugins.spooky.room_lights" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_shows" \
@@ -580,6 +601,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.house_rules" \
     --hidden-import "pinball_decryptor.plugins.stern.saved_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.settings_store" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

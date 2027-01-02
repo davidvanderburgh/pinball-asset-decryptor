@@ -95,6 +95,7 @@ class AttractTab(TabService):
         self._seq = 0
         self._play = None               # PAD-2350: (what it was made for, attract_preview.Preview)
         self._play_lock = threading.Lock()
+        self._mk_making = {}            # PAD-2836: title.cfg line -> the seconds of sound being made for it
         self.set(mk=None)               # PAD-2136: the JJP / Spooky / Pinball Brothers page
 
     # -- PAD-2136: a JJP, Spooky or Pinball Brothers card -----------------------------------------------------------
@@ -126,13 +127,14 @@ class AttractTab(TabService):
         maker = next((v for k, v in MK_MAKERS.items() if k in CM.__name__), "")
         st = {"maker": maker, "label": label, "title": "", "items": [], "every": 60, "champions": True,
               "champions_shown": bool(label) and MA.has_champions(CM, label), "why": "" if label else MK_NONE, "error": error,
-              "limits": MA.limits(CM), "accept": ""}
+              "limits": MA.limits(CM), "accept": "", "sounds": MA.has_sounds(CM)}
         if label:
             try:
                 st["title"] = CM.display_name(label)
                 st["why"] = MA.why_not(CM, label)
                 got = MA.read(CM, label)
-                st.update(items=[dict(it, i=n) for n, it in enumerate(got["items"])], every=got["every"],
+                st.update(items=[dict(it, i=n, sound_busy=self._mk_key(got["items"], n) in self._mk_making)
+                                 for n, it in enumerate(got["items"])], every=got["every"],
                           champions=got["champions"])
                 ex = MA.exts(CM, label)
                 st["accept"] = ", ".join(ex["picture_file"] + ex["video_file"])
@@ -225,8 +227,84 @@ class AttractTab(TabService):
             s = int(float(seconds))
         except (TypeError, ValueError):
             s = it["seconds"]
+        was = MA.own_seconds(CM, got["items"], it["file"])
         it.update(seconds=max(0 if it["kind"] == "clip" else 1, min(lim["seconds_max"], s)), problem="")
-        return self._mk_save(MA, CM, label, got)
+        self._mk_save(MA, CM, label, got)
+        if it["sound"] == "own" and MA.own_seconds(CM, got["items"], it["file"]) > was:
+            self._mk_make(MA, CM, label, int(i), "")    # PAD-2836: its track was cut shorter than that
+        return True
+
+    # -- PAD-2836: the sound of an item, where the maker's runtime plays one
+    @rpc
+    def mk_sound(self, i, choice):
+        """The sound of item *i*: ``off`` (silent), ``own`` (a clip's own) or ``file`` (choose one)."""
+        MA, CM, label, got = self._mk_items()
+        it = got["items"][int(i)]
+        if not MA.has_sounds(CM) or it["problem"] or self._mk_key(got["items"], int(i)) in self._mk_making:
+            return False
+        if choice == "off":
+            old = it["sound_file"]
+            if not old:
+                return False
+            it["sound_file"] = ""
+            self._mk_save(MA, CM, label, got, "%s is silent" % self._mk_name(it))
+            MA.drop_sound(CM, label, old)
+            return True
+        if choice == "own" and it["kind"] == "clip":
+            if it["sound"] == "own" and not it["sound_missing"]:
+                return False
+            return self._mk_make(MA, CM, label, int(i), "")
+        if choice == "file":
+            path = self._ask_sound(self._mk_name(it))
+            return bool(path) and self._mk_make(MA, CM, label, int(i), path)
+        return False
+
+    @staticmethod
+    def _mk_name(it):
+        return it["file"] or "the text card"
+
+    @staticmethod
+    def _mk_key(items, i):
+        """Item *i* by its line, and which one of those that read the same."""
+        return items[i]["line"], sum(x["line"] == items[i]["line"] for x in items[:i])
+
+    def _mk_make(self, MA, CM, label, i, path):
+        """Make item *i*'s sound off the loop (a long clip takes seconds): *path*'s, or "" for the clip's own."""
+        items = MA.read(CM, label)["items"]
+        key, clip = self._mk_key(items, i), items[i]["file"]
+        secs = MA.own_seconds(CM, items, clip)
+        self._mk_making[key] = secs
+        self._mk_publish()
+
+        def work():
+            try:
+                name, why = MA.make_picked(CM, label, path) if path else MA.make_own(CM, label, clip, secs)
+            except Exception as e:                      # noqa: BLE001 - said on the page
+                name, why = None, "Could not make the sound: %s" % e
+            self.ctx.loop.post(lambda: self._mk_made(MA, CM, label, key, name, why, clip if not path else ""))
+        threading.Thread(target=work, daemon=True, name="attract-sound").start()
+        return True
+
+    def _mk_made(self, MA, CM, label, key, name, why, own):
+        made = self._mk_making.pop(key, 0)
+        if name is None:
+            self.log("Attract: " + why, "warn")
+            self._mk_publish(error=why)
+            return
+        got = MA.read(CM, label)
+        items = got["items"]
+        i = next((n for n in range(len(items)) if self._mk_key(items, n) == key), None)
+        if i is None:                                   # taken off or changed meanwhile
+            MA.drop_sound(CM, label, name)
+            self._mk_publish()
+            return
+        it = items[i]
+        old, it["sound_file"] = it["sound_file"], name
+        self._mk_save(MA, CM, label, got, "%s plays %s" % (self._mk_name(it), "its own sound" if own else name))
+        if old != name:
+            MA.drop_sound(CM, label, old)
+        if own and MA.own_seconds(CM, items, own) > made:       # another item shows it longer since
+            self._mk_make(MA, CM, label, i, "")
 
     @rpc
     def mk_move(self, i, delta):
@@ -257,7 +335,9 @@ class AttractTab(TabService):
     def mk_remove(self, i):
         MA, CM, label, got = self._mk_items()
         it = got["items"].pop(int(i))
-        return self._mk_save(MA, CM, label, got, "took off %s" % (it["file"] or "a text card"))
+        self._mk_save(MA, CM, label, got, "took off %s" % (it["file"] or "a text card"))
+        MA.drop_sound(CM, label, it["sound_file"])
+        return True
 
     @rpc
     def mk_set_every(self, seconds):
@@ -824,6 +904,19 @@ class AttractTab(TabService):
             return False
         return self._pick_sound(items[i], choice)
 
+    def _ask_sound(self, what):
+        """The sound (or video) picked to play with *what*, or ""."""
+        start = self.window.last_browse_dir("attract")
+        got = compat.filedialog.askopenfilename(title="Choose a sound to play with %s" % what,
+                                                initialdir=start if start and os.path.isdir(start) else "",
+                                                filetypes=SOUND_TYPES)
+        got = got[0] if isinstance(got, (list, tuple)) and got else got
+        if not got:
+            return ""
+        got = os.path.normpath(got)
+        self.window.remember_browse_dir("attract", os.path.dirname(got))
+        return got
+
     def _pick_sound(self, it, choice):
         from ...plugins.stern import attract_items as AI
         if choice == "off":
@@ -831,19 +924,14 @@ class AttractTab(TabService):
         elif choice == "own":
             new = AI.SOUND_OWN if it.kind == "clip" else ""
         elif choice == "file":
-            start = self.window.last_browse_dir("attract")
-            start = start if start and os.path.isdir(start) else ""
-            got = compat.filedialog.askopenfilename(title="Choose a sound to play with %s" % it.label(),
-                                                    initialdir=start, filetypes=SOUND_TYPES)
-            got = got[0] if isinstance(got, (list, tuple)) and got else got
+            got = self._ask_sound(it.label())
             if not got:
                 return False
-            new = AI.clean_sound(os.path.normpath(got), it.kind)
+            new = AI.clean_sound(got, it.kind)
             if not new:
                 compat.messagebox.showinfo("Attract", "%s is not a sound file the machine can play."
                                            % os.path.basename(got))
                 return False
-            self.window.remember_browse_dir("attract", os.path.dirname(new))
         else:
             return False
         if new == it.sound:

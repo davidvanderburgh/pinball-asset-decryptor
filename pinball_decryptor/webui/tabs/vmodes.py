@@ -28,6 +28,7 @@ import time
 
 from .. import compat
 from .base import TabService, rpc
+from ..vmode_words_ui import VmodeWordsMixin
 from ..vmodes_machine import VmMachineMixin
 from ...core.video_mode import sound as SND
 from ...core.hidden_data import bring_in as _bring_in
@@ -59,7 +60,7 @@ def _deliver():
     return deliver
 
 
-class VideoModesTab(VmMachineMixin, TabService):
+class VideoModesTab(VmodeWordsMixin, VmMachineMixin, TabService):
     ns = "vmodes"
     key = "Video Modes"
     label = "Video modes"
@@ -81,7 +82,8 @@ class VideoModesTab(VmMachineMixin, TabService):
         self.set(project="", available=False, why="", intro=INTRO, modes=[], slug="", title="", problems=[],
                  pictures=[], phases=[], draft=None, machine="spike2", machines=[], place=None, report=None, packing=False,
                  written="", kinds=[], bg_kinds=[], running=False, stage_bg="#000000", play_mem=None, history=None,
-                 sounds=[], cues=[], cue_on=[], sound_plan=None, music_phases=[], peaks={}, beat_busy=[])
+                 sounds=[], cues=[], cue_on=[], sound_plan=None, music_phases=[], peaks={}, beat_busy=[],
+                 words=None, go=None)
         self._play_id = 0
         self._hist = None             # the open mode's undo history (core/video_mode/history.py, PAD-1661)
         self._saved = None            # the document as last written, what the next step is measured from
@@ -327,6 +329,15 @@ class VideoModesTab(VmMachineMixin, TabService):
                      why="Pick the game on the Modes tab first." if self._place else
                      "Set the project folder on the Extract tab first: these games are kept in the project.")
             return False
+        modes = self._list_modes()
+        self.set(project=folder, available=True, why="", modes=modes)
+        slug = self._slug if any(m["slug"] == self._slug for m in modes) else (modes[0]["slug"] if modes else "")
+        self._open(slug)
+        return True
+
+    def _list_modes(self):
+        """The project's video modes, by name."""
+        _, _, D, _ = _mods()
         modes = []
         try:
             names = sorted(os.listdir(self._modes_dir()))
@@ -344,11 +355,7 @@ class VideoModesTab(VmMachineMixin, TabService):
                               "pictures": len((doc.get("assets") or {}).get("pictures") or []), "broken": ""})
             except (OSError, ValueError) as e:
                 modes.append({"slug": slug, "title": slug, "pictures": 0, "broken": str(e)[:300]})
-        modes = NO.by_name(modes, lambda m: m["title"])      # PAD-2265
-        self.set(project=folder, available=True, why="", modes=modes)
-        slug = self._slug if any(m["slug"] == self._slug for m in modes) else (modes[0]["slug"] if modes else "")
-        self._open(slug)
-        return True
+        return NO.by_name(modes, lambda m: m["title"])       # PAD-2265
 
     def _open(self, slug):
         _, _, D, _ = _mods()
@@ -438,6 +445,11 @@ class VideoModesTab(VmMachineMixin, TabService):
         """A new video mode named ``title``: empty, a whole mode of one ready-made ``kind`` phase (PAD-1662), or a copy
         of one of the starter games (``starter``, PAD-1670: its art, sounds and clips come with it; ``look``, PAD-1757:
         which look of its example art). Returns its slug."""
+        return self._make_mode(title, kind, starter, look)
+
+    def _make_mode(self, title, kind=None, starter=None, look=None, fill=None, show=True):
+        """:meth:`new_mode`. *fill(mode folder, document file)* puts something else in it before it is opened (PAD-2783:
+        the mode made from a sentence). Without *show* the mode that is open stays open."""
         _, _, D, _ = _mods()
         # the project as it is now: a mode made before the tab ever loaded it went into the working folder
         if not self._project or self._project != self._folder():
@@ -447,9 +459,7 @@ class VideoModesTab(VmMachineMixin, TabService):
         if self._place:                    # PAD-1674/1675: a JJP or Spooky title's video mode, and the .mode that plays it
             _CM, VM = self._place_mods()
             slug, _fn = VM.new_video_mode(self._place["label"], title, kind, starter=starter, look=look)
-            self._slug = slug
-            self.refresh()
-            return slug
+            return self._made_mode(slug, fill, show)
         import re
         title = (title or "").strip() or "My video mode"
         slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "video-mode"
@@ -470,8 +480,16 @@ class VideoModesTab(VmMachineMixin, TabService):
             D.save(self._doc_path(slug), doc)
         else:
             D.save(self._doc_path(slug), D.new(slug, title))
-        self._slug = slug
-        self.refresh()
+        return self._made_mode(slug, fill, show)
+
+    def _made_mode(self, slug, fill, show):
+        if fill is not None:
+            fill(self._mode_dir(slug), self._doc_path(slug))
+        if show or self._doc is None:
+            self._slug = slug
+            self.refresh()
+        else:
+            self.set(modes=self._list_modes())
         return slug
 
     @rpc

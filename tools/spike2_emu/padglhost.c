@@ -5251,6 +5251,16 @@ static unsigned char jgl_in_frame;
 static struct { unsigned char *px; double at; } gs_ring[GS_RING];
 static int gs_first, gs_count;                  /* under gs_mu: the oldest, and how many */
 static double gs_speed = 1, gs_swap_at;               /* gs_swap_at: this swap's stamp, 0 without one */
+/* when the game drew the picture now shown, in now_s()'s time: *us*, its stamp (SWAP, PRESENTTEX), or 0 */
+static void gs_stamp(const unsigned *us)
+{
+    gs_swap_at = 0;
+    if (us) {
+        double t = now_s();
+        unsigned ago = (unsigned)(long long)(t * 1e6) - *us;
+        if (ago < 1000000u) gs_swap_at = t - ago / 1e6;
+    }
+}
 static long gs_full;                            /* pictures that found no room */
 static pthread_mutex_t gs_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t gs_thread;
@@ -5422,11 +5432,16 @@ static void gs_frame(void)
     t = now_s();
     if (fast) {                                 /* the slot after the newest is this thread's alone */
         int slot = -1;
+        const double at = gs_swap_at > 0 ? gs_swap_at : t;
+        int near = 0;
         pthread_mutex_lock(&gs_mu);
         if (gs_count < GS_RING) slot = (gs_first + gs_count) % GS_RING;
+        if (gs_count >= 3)                      /* PAD-2803: a Spike 3 game draws up to twice what the video shows */
+            near = at - gs_ring[(gs_first + gs_count - 1) % GS_RING].at < 0.6 / (gs_fps * gs_speed);
         pthread_mutex_unlock(&gs_mu);
+        if (near) return;
         if (slot < 0) { gs_full++; return; }    /* the encoder is far behind */
-        gs_ring[slot].at = gs_swap_at > 0 ? gs_swap_at : t;
+        gs_ring[slot].at = at;
         gs_back = gs_ring[slot].px;
     }
     p_glGetIntegerv(0x8CA6, &prev);
@@ -7028,8 +7043,9 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
                 fprintf(stderr, "[padglhost] PRESENTTEX: guest texture %u has no host "
                         "texture (or no glBlitFramebuffer) - frame not shown\n", u[0]);
         }
+        gs_stamp(len >= 20 ? u + 4 : 0);                      /* PAD-2803 */
         if (d) { present2(); swap2_total++; }
-        else   { present();  swap_total++;  }
+        else   { present();  swap_total++; hdr->main_shown++; }
         hdr->frame_ack++;
         swap_vidmask = 0; swap_draws = 0;
         jgl_poll(0, 0);
@@ -7163,13 +7179,9 @@ static void dispatch(unsigned op, const unsigned char *pl, unsigned len)
                                  * display the ops since the last TARGET drew.
                                  * frame_ack counts BOTH - the guest's
                                  * in-flight throttle counts every swap. */
-                                gs_swap_at = 0;     /* PAD-2709: when the game swapped, in now_s()'s time */
-                                if (len >= 8) {
-                                    double t = now_s();
-                                    unsigned ago = (unsigned)(long long)(t * 1e6) - u[1];
-                                    if (ago < 1000000u) gs_swap_at = t - ago / 1e6;
-                                }
-                                if (cur_tgt) present2(); else present();
+                                gs_stamp(len >= 8 ? u + 1 : 0);
+                                if (cur_tgt) present2();
+                                else { present(); hdr->main_shown++; }
                                 hdr->frame_ack++;
                                 /* item 27: what did this frame carry? */
                                 if (cur_tgt) {

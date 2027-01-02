@@ -51,6 +51,28 @@ def test_the_names_of_a_start_film(tmp_path):
     assert listed == "-110010100"
 
 
+def test_the_film_is_due_again_at_each_later_players_first_ball(tmp_path):
+    """PAD-2829: Godzilla plays it for every player; the last game's player reads on a moment into a new one"""
+    fn = R._lift(RUNTIME.read_text(encoding="utf-8"), "static int sf_next_player(int in)")
+    code = """
+#include <stdio.h>
+static struct { unsigned player; } sf;
+static unsigned who;
+static unsigned pm_player(void) { return who; }
+%s
+int main(void)
+{
+    static const unsigned ups[] = { 2, 2, 1, 1, 2, 2, 3, 1, 2, 3, 1 };
+    unsigned k;
+    for (k = 0; k < sizeof ups / sizeof ups[0]; k++) { who = ups[k]; printf("%%d", sf_next_player(1)); }
+    who = 4;
+    printf("|%%d\\n", sf_next_player(0));
+    return 0;
+}
+""" % fn
+    assert R._host_run(tmp_path, code).strip() == "00001010000|0"
+
+
 def _menu_at(tmp_path, *between, seconds=4, hold="lane"):
     return play(tmp_path, _prog(hold=hold, seconds=seconds), "film", 1, "shot", "Building", *between,
                 slug="episode_pick")
@@ -94,7 +116,8 @@ def test_the_sdk_declares_it_and_the_runtime_watches_every_clip_call():
     for call in ("sv_sf = 1, sv_hook()", 'hook(fn("clip_play"), sf_on_clip_play)', 'hook(fn("layer_video"), sf_on_layer)'):
         assert call in src
     kit = (SDK / "examples" / "intricate_kit.h").read_text(encoding="utf-8")
-    assert "m->film = pm_start_film();" in kit
+    assert "m->film = kit_menu_waits(m);" in kit             # PAD-2829: the film, or the saved progress question
+    assert "return m->first ? pm_start_film() : pm_start_busy();" in kit
 
 
 def test_every_port_naming_its_films_names_real_words():

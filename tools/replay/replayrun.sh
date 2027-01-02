@@ -29,6 +29,7 @@
 #   rr_clip      for --clip: sets CLIPARGS, how clipcap.py finds the rig's screen, sound and lamps
 set -u
 H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ASKED=("$@")
 REC=${1:?usage: replayrun.sh <recording> [--slot N] [--after S] [--out DIR]}
 shift
 REC=${REC%/}
@@ -137,6 +138,7 @@ if [ -n "$CLIP" ]; then
     fi
     rr_clip
     python3 -u "$S2/clipcap.py" --out "$SPOOL" --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump \
+        --speed "${PAD_CLIP_SPEED:-4}" --block "$RIG/padspeed" \
         --from "${CLIP%%:*}" --to "${CLIP##*:}" ${CLIPARGS[@]+"${CLIPARGS[@]}"} > "$OUT/clip.log" 2>&1 &
     CLIPPER=$!
 fi
@@ -148,7 +150,8 @@ ts "$(tail -1 "$OUT/replay.txt")"
 if [ -n "$CLIPPER" ]; then
     # clipcap stops the replay itself once it has the stretch; a replay that failed leaves it nothing to wait for
     [ "$RC" = 0 ] || { sleep 2; kill "$CLIPPER" 2>/dev/null; }
-    if wait "$CLIPPER"; then RC=0; elif [ "$RC" = 0 ]; then RC=1; fi
+    wait "$CLIPPER"; CRC=$?
+    if [ "$CRC" = 0 ]; then RC=0; elif [ "$RC" = 0 ]; then RC=1; fi
     CLIPPER=""
     cat "$OUT/clip.log"
     cp "$SPOOL"/clip* "$OUT/" 2>/dev/null || { echo "replayrun: the video's files could not be copied to $OUT" >&2; [ "$RC" = 0 ] && RC=1; }
@@ -161,5 +164,12 @@ cp "$GTRACE" "$OUT/pad_input_trace" 2>/dev/null
 rr_errors 2>/dev/null | tail -20 > "$OUT/player_errors.txt"
 cp "$GLOG" "$OUT/mode.log" 2>/dev/null
 finish
+# PAD-2709: a PC that fell behind inside the stretch (clipcap.py BEHIND) gets the video the slow way, from the start
+if [ "${CRC:-0}" = 7 ] && [ "${PAD_CLIP_SPEED:-4}" != 1 ]; then
+    ts "this PC did not keep up; making the video again at normal speed"
+    rm -f "$OUT"/clip*
+    trap - INT TERM HUP
+    PAD_CLIP_SPEED=1 PAD_LABEL=$WHO exec bash "$H/replayrun.sh" "${ASKED[@]}"
+fi
 ts "done (rig $SLOT given back); everything is in $OUT"
 exit $RC

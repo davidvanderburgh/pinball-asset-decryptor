@@ -152,6 +152,12 @@ encryption. The app opens all three; you get the game's asset tree.
 | Pulp Fiction | 6 sound banks decoded into ~1,000 `.wav` files, repacked on Write ([docs/CGC_BNK_RE.md](../../docs/CGC_BNK_RE.md)) |
 | Cactus Canyon | The Williams DCS sound ROMs, CGC's 756 added sounds and 2,044 colour display pictures, each repacked on Write ([docs/CC_REVISITED_RE.md](../../docs/CC_REVISITED_RE.md)) |
 
+### Changing the dot-matrix pictures (MM, AFM, MB)
+
+- **Pictures:** Extract puts every picture of the original game's display in `dmd_pictures/`, one pixel a dot. Change one on the Images tab with your own file or dot by dot, or turn a video clip into one of the game's animations.
+- **Shades:** 4 shades, and some pictures only 2. A few pictures may show their two middle shades the other way round on the machine.
+- **Room:** Write puts them in the game's ROM. A picture it has no room for is named in the log and stays as it was.
+
 ### Code mods on Write
 
 - **pad_mods folder:** C files in the project's `pad_mods` folder are built for the machine on Write (`pad_mods/lib/hook.c` becomes `lib/hook.so`). They are linked against the libraries on the card being written, and the sources never ship. Building needs `arm-linux-gnueabihf-gcc`.
@@ -191,8 +197,8 @@ encryption. The app opens all three; you get the game's asset tree.
   with the same recording under one row. Right-click > **Apply to all
   copies** replaces them all.
 - **Decode DMD scenes to PNG/MP4** (MM / AFM / MB, experimental) renders
-  the WPC ROM's stills, animations and fonts. They are for viewing only
-  and never written back. Cactus Canyon's art animations render through a
+  the WPC ROM's stills, animations and fonts as big pictures. They are for
+  viewing only, so change the ones in `dmd_pictures/` instead. Cactus Canyon's art animations render through a
   colour dot-matrix shader.
 
 ### Building and flashing a card
@@ -221,7 +227,8 @@ encryption. The app opens all three; you get the game's asset tree.
 
 - **Games:** 16 (Lethal Weapon 3, Jurassic Park, Tales from the Crypt, Star Trek 25th Anniversary, Hook, Teenage Mutant Ninja Turtles, Batman, The Who's Tommy, Guns N' Roses, WWF Royal Rumble, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
+  Emulate
 - **Inside the tabs:** PinMAME capture
 
 Basic extract reads the sound chips (U7, U17, U21, U36, U37):
@@ -445,7 +452,8 @@ from their restore `.iso`. On a Mac it runs in a container: see
 
 - **Games:** 19 (Apollo 13, GoldenEye, Twister, Independence Day, Space Jam, The Lost World, The X-Files, Starship Troopers, Godzilla, South Park, Star Wars Trilogy, plus the Sega-on-Data-East-hardware titles Maverick, Frankenstein, Baywatch, Batman Forever)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
+  Emulate
 - **Inside the tabs:** PinMAME capture
 
 Songs, callouts and effects are read from the sound chips and written back
@@ -769,12 +777,20 @@ made, so you can hear new sounds before you burn the chips.
 
 ## Williams (WPC-era)
 
-- **Games:** 44 WPC titles (Attack From Mars, Medieval Madness, Twilight Zone, Theatre of Magic, Fish Tales, etc.)
+- **Games:** 45 WPC titles (Attack From Mars, Medieval Madness, Twilight Zone, Theatre of Magic, Fish Tales, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Replace Images, Replace Text, Color
+  Profile, Retheme Map, Write, Mod Pack, Compare
 - **Inside the tabs:** PinMAME capture, Auto-transcribe
 
 Two extract paths, each with its own checkbox on the Extract tab.
+
+### Changing pictures and words
+
+- **Pictures:** Extract puts every picture of the display in `pictures/`, one pixel a dot. Change one on the Images tab with your own file or dot by dot, or turn a video clip into one of the game's animations.
+- **Shades:** the display has 4 shades of one color, and some pictures only 2. A few pictures may show their two middle shades the other way round on the machine.
+- **Words:** the Text tab lists the lines the game shows. A new line can't be longer than the old one, and the font has capitals only.
+- **Write:** saves a zip of the game's ROMs with a new game ROM in it, to burn for the CPU board. A picture the ROM has no room for is named in the log and stays as it was.
 
 ### Changing sounds (DCS games)
 

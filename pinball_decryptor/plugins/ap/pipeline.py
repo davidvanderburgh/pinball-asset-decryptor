@@ -220,7 +220,7 @@ class WritePipeline(BasePipeline):
                     self._log(f"  {plan.copied()} unchanged file(s) copied as they are, {plan.packed()} packed.",
                               "info")
                     plan.write(out, self._progress, lambda: self._cancelled,
-                               spool_dir=os.path.dirname(os.path.abspath(self.output_pkg)))
+                               spool_dir=os.path.dirname(os.path.abspath(self.output_pkg)), check=True)
                 finally:
                     if plain is not None:           # before the new one may take its place
                         src.close()

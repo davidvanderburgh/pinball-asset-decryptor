@@ -15,6 +15,8 @@ under way.
 | Stern Spike 1 | Windows (WSL2), macOS (container) | a card image or Stern's update `.iso` | DMD window, switch and LED window | Windows only |
 | Stern SAM | Windows, Linux, macOS | the game's `.bin` and PinMAME | Display and switches on the tab | No |
 | Stern Whitestar | Windows, Linux, macOS | the game's ROM zip and PinMAME | Display and switches on the tab | No |
+| Sega | Windows, Linux, macOS | the game's ROM zip and PinMAME | Display and switches on the tab | No |
+| Data East (dot matrix games) | Windows, Linux, macOS | the game's ROM zip and PinMAME | Display and switches on the tab | No |
 | Jersey Jack | Windows (WSL2) | the game ISO and its purple USB key | Switch matrix on the playfield photo | No |
 | Dutch Pinball | Windows (WSL2), macOS (container) | the disk image | Switch window | Windows only |
 | American Pinball | Windows (WSL2), macOS (container) | the `.pkg` | Clickable playfield | Windows only |
@@ -36,7 +38,7 @@ running in WSL and starts it fresh. Your files and settings are untouched.
 ## Play your project without a Write
 
 *American Pinball, Barrels of Fun, Spooky, Pinball Brothers, Dutch Pinball,
-Pedretti Gaming*
+Pedretti Gaming, Jersey Jack Pinball (Windows)*
 
 With a project open, Start plays the game with your changes in it. You don't
 have to Write an update first.
@@ -355,7 +357,7 @@ one of these games keeps its boot, and the next start skips it.
   - 4K needs a fast graphics card. If the game stutters, pick 1080p.
 - **Sound and video log** (**Open** under **Windows the emulator opens**) lists every sound and clip the game starts, in order, named from the project. Play a sound in place (it plays the recording the game picked, and the button turns to **Stop**), or double-click a row to open it on the Audio or Video tab.
 - **Reading the log.** The newest row is at the top, and scrolling down holds the list still. A playing sound or clip has a bar that runs for its length, and a clip's picture plays too. **Yours** marks a file you replaced.
-- **Every maker's Emulate tab has the log.** Stern Spike 1, Stern SAM, Stern Whitestar, Chicago Gaming, Pedretti and Pinball 2000 list sounds only.
+- **Every maker's Emulate tab has the log.** Stern Spike 1, Stern SAM, Stern Whitestar, Sega, Data East, Chicago Gaming, Pedretti and Pinball 2000 list sounds only.
 - **Silence after the boot chime** usually means it is still at Tech
   Alerts.
 
@@ -426,6 +428,8 @@ The differences:
 - **Sharper picture** draws a Spike 3 game in 4K. Its own screen is 1080p
   already, so there is no 1080p to pick. **Make sharper videos…** works for
   these cards too, once the card is unlocked on the Extract tab.
+  - A small picture shows the video being made, and the finished ones line up
+    beside it.
 
 ## Stern SAM
 
@@ -461,6 +465,29 @@ you built with Write. The zip is only read.
   picks a line. Green (+) steps on and Red (-) steps back. Outside the menu,
   Green and Red set the volume.
 - **Changed sounds play.** Pick the zip Write made and you hear your own.
+
+## Sega and Data East
+
+*Windows, macOS, Linux*
+
+Plays a Sega game, or a Data East game with a dot matrix display (Checkpoint and
+later), from its ROM zip: the original, or one you built with Write. The zip is
+only read.
+
+- **They work like Stern SAM**, in PinMAME, with the display, the switches and
+  the keys on the tab.
+- **The zip needs all of the game's ROM files.** If one is missing, the tab
+  names it.
+- **You can press Start early.** A Data East game ignores coins and Start for
+  its first seconds. The app presses them again until a ball is served.
+- **Sega's coin door has three buttons**, like Stern Whitestar's: Black (Enter),
+  Green (+) and Red (-). Frankenstein, Maverick, Baywatch and Batman Forever
+  have Data East's instead.
+- **Data East's coin door has two.** Black (Enter) opens the service menu and
+  then moves one line. Green (+) turns around which way Black moves. Start
+  changes the setting on the screen.
+- **Changed sounds play.** Pick the zip Write made and you hear your own.
+- **Not the older Data East games** with a letter display, such as Laser War.
 
 ## Stern Spike 1 and Chicago Gaming
 
@@ -498,6 +525,9 @@ emulation. Pick the game ISO, plug in the key and press Start.
   seconds, with no window or sound, and picks the one the key opens, even
   for a key on another PC. Press it again to stop after the image it is
   trying.
+- **Your project plays without a Write.** With a project open, Start plays the
+  original ISO with your changed files over it. The ISO is not changed and no
+  new one is built. Later starts prepare only the files you changed since.
 - **The app remembers each key.** Every key has an ID of its own, so when
   a game gets past its key check, the app notes which game that key opens.
   Next time Find tries that game first, and a wrong-key message names the

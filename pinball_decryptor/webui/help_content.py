@@ -2201,9 +2201,10 @@ HELP_CONTENT = {
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "machines, Pedretti machines and Alice's Adventures in Wonderland can't take votes.",
-            "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
-            "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
-            "backed up first, and **Undo the last change** puts it back.",
+            "- **Machine care** has the machine's health, logs, recorded games and backups. **Read the scores** "
+            "lists the machine's high scores: change the initials on one, or remove it. The machine is backed up first, and "
+            "**Undo the last change** puts it back. Chicago Gaming machines keep their scores in a chip on the game board, so "
+            "theirs can't be changed.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),
@@ -2369,7 +2370,8 @@ HELP_CONTENT = {
             "free version stops that after 15 minutes. Spotify can't be sent this way.",
             "**Also play over Bluetooth** lets a phone connect to the machine directly. It plays any app on the phone, "
             "Spotify too, and needs no home network. Off by default.\n\n"
-            "- Plug a USB Bluetooth adapter into the machine, such as a TP-Link UB500. Tick the box and Write the card.\n"
+            "- A Spike 2 machine needs a USB Bluetooth adapter, such as a TP-Link UB500. A Spike 3 or Jersey Jack machine can "
+            "use its own Bluetooth, or an adapter. Tick the box and Write the card.\n"
             "- Open the phone's Bluetooth settings, pick the machine, then play music in any app.\n"
             "- When a game starts the machine lets go of the phone. After the game it connects to the same phone again.",
             "**Show a light show on the screen while music plays** puts bars and a pinball on the machine's screen that "
@@ -2862,7 +2864,8 @@ HELP_CONTENT = {
     "Attract": [
         ("Play",
          "**Play** shows the attract mode screen by screen and lights the row on show. The arrows step one "
-         "screen back or on. The preview has no sound."),
+         "screen back or on. The preview has no sound, except on Jersey Jack games, where it plays the sounds you "
+         "picked."),
         ("What it's for",
          "Stern Spike 2. Put your own photos, clips and text cards between the screens the game shows in "
          "attract mode, each for as long as you like. The page lists the game's own attract screens in "
@@ -2877,7 +2880,7 @@ HELP_CONTENT = {
          "- **seconds**: how long it stays up. A clip at 0 plays to its end.\n"
          "- **Sound**: what plays while it is up. **Silent**, a clip's **own sound**, or **a sound file** "
          "of yours (music under a photo or a text card). The sound stops when the item ends. The attract "
-         "flipper sounds stay quiet while it plays.\n"
+         "flipper sounds stay quiet while it plays. Works on Jersey Jack games too.\n"
          "- A screen marked **at times** shows only now and then (after a game, or with one of the game's "
          "settings on); your items next to it show every time round.\n"
          "- Photos and clips are made into the game's clip format when the card is built, with your color "
@@ -4104,12 +4107,14 @@ HELP_CONTENT = {
     ],
     "Emulate SAM": [
         ("What it runs",
-         "Plays a Stern game from 1999 to 2014 on this PC. The display is on the tab, the "
+         "Plays a Stern (1999 to 2014), Sega or Data East game on this PC. The display is on the tab, the "
          "sound comes from your speakers.\n\n"
          "| Games | File |\n"
          "|---|---|\n"
-         "| SAM (2006 to 2014) | the code file (`.bin`) |\n"
-         "| Whitestar (1999 to 2006) | the ROM zip |\n\n"
+         "| Stern SAM (2006 to 2014) | the code file (`.bin`) |\n"
+         "| Stern Whitestar (1999 to 2006) | the ROM zip |\n"
+         "| Sega | the ROM zip |\n"
+         "| Data East with a dot matrix display | the ROM zip |\n\n"
          "The games run in PinMAME. If it isn't on this computer, the tab says how to "
          "get it."),
         ("Getting started", [
@@ -4121,7 +4126,7 @@ HELP_CONTENT = {
                  "text": "the display lights up in a few seconds"}]},
             "- A file you built plays with your changes in it.\n"
             "- A ROM zip needs all of the game's ROM files in it, as they came.\n"
-            "- Some games check themselves first, The Avengers for about 40 seconds. You can press Start "
+            "- Some games check themselves first, The Avengers and Jurassic Park for up to 40 seconds. You can press Start "
             "early: the app presses it again until the game takes it.",
         ]),
         ("Playing", [
@@ -4142,14 +4147,15 @@ HELP_CONTENT = {
             "| F / B | launch / drain |\n"
             "| T | tilt |\n"
             "| C | open or shut the coin door (SAM) |\n"
-            "| Enter | service menu, and pick a line |\n"
-            "| - / + | move in the service menu. On Whitestar these are the Red and Green buttons, "
-            "which set the volume outside the menu |\n"
+            "| Enter | service menu, and pick a line (Data East: move one line) |\n"
+            "| - / + | move in the service menu. On Whitestar and Sega these are the Red and Green buttons, "
+            "which set the volume outside the menu. On Data East + is the Green button, which turns "
+            "around which way Enter moves |\n"
             "| Backspace | back out of it (SAM) |",
         ]),
         ("Good to know",
          "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
-         "in its service menu, or on the Red and Green buttons of a Whitestar game.\n"
+         "in its service menu, or on the Red and Green buttons of a Whitestar or Sega game.\n"
          "- The game keeps its settings and high scores between runs, as a machine does."),
     ],
     "Emulate CGC": [
@@ -5416,7 +5422,8 @@ _PLAY_PROJECT = (
     "- The first Start of a game unpacks the original, which can take a few minutes. The original is never "
     "changed.\n"
     "- Another file picked in the field plays as it is. **Play the project** goes back to your project's game.")
-for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti"):
+for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti",
+             "Emulate JJP"):
     HELP_CONTENT[_tab].insert(2, _PLAY_PROJECT)
 
 # The Image Info WINDOW (the "Info" button beside the Extract / Write image
@@ -6242,6 +6249,16 @@ PREVIEW_HELP["modes"]["Video Modes"] = [
         "picture plays, give each phase its background, and see what it all costs on the machine before anything "
         "goes on a card.",
     ]),
+    ("Make one from a sentence", [
+        "**New video mode**, then **Describe it**: type what happens, like \"a speedboat chases smugglers through a "
+        "stormy harbor for 40 seconds, dodging mines\", and click **Plan it**. PAD picks the kind of game (chase, aim "
+        "and fire, boss fight, button mash, tug of war, rhythm or dodge), sets its numbers, and says who and what is "
+        "in it. Words it has no use for are marked before anything is painted.",
+        "Change any line of the plan, then click **Make it**. PAD paints each picture, cuts it out, makes the sounds, "
+        "and opens the game in the editor. Press **Play** to try it with the keyboard.",
+        "**Stop** ends it early and keeps the game with what is done: the other pictures stay drawn shapes. It all "
+        "runs on this PC. The first time, it downloads the models it needs and says how large they are.",
+    ]),
     ("Bring art in", [
         "**Bring art in…** reads a picture, a numbered run of PNGs (pick any file of the run), an animated GIF, a "
         "sprite sheet cut by a grid or at its empty gutters, or a few seconds of a video. A video is cut out by a "
@@ -6495,7 +6512,8 @@ JJP_MODES_HELP = [
         "machine. The first time for an ISO, the mode runtime is built for it in the app's "
         "Linux first (as administrator); after that Try it starts at once. Changed a mode? "
         "Press Try it again: a running game is stopped and started again with the change. The "
-        "Emulate tab's own Start button runs the stock game, without your modes. The purple "
+        "Emulate tab's own Start button plays your open project: every change a Write would "
+        "put in, your modes too. The purple "
         "key is needed, as for any JJP game in the emulator.",
         WATCH_TIP,
         BOT_HELP,

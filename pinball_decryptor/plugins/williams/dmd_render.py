@@ -3,7 +3,8 @@
 A WPC 1-bit plane is 512 bytes (128x32, LSB-first within each byte
 — bit 0 is the leftmost pixel, per FreeWPC dmd-theory).  A 4-shade
 frame is two stacked planes (1024 bytes) interpreted as
-``(low + 2*high) / 3`` brightness.
+``(2*first + second) / 3`` brightness: PinMAME shows the first plane as the
+bright one in about 8 animations of 10 (PAD-2782, :mod:`.wpc_shades`).
 
 The Williams scanner emits *groups* — runs of contiguous 1024-byte
 chunks that each pass the "looks like a DMD frame" heuristic.  In
@@ -62,8 +63,9 @@ def _render_planes(low, high, pixel_size, color):
     """Render a 4-shade frame from two stacked 1-bit planes.
 
     WPC 4-colour frames combine two bit planes into a brightness value:
-    a pixel's intensity is ``(low_bit + 2 * high_bit) / 3``, giving
-    {0%, 33%, 66%, 100%}.  *high* may be ``None`` to render mono.
+    a pixel's intensity is ``(2 * low_bit + high_bit) / 3``, giving
+    {0%, 33%, 66%, 100%}.  *high* may be ``None`` to render mono, which
+    is lit or dark.
     """
     img = Image.new("RGB", (COLS * pixel_size, ROWS * pixel_size),
                     (0, 0, 0))
@@ -86,7 +88,8 @@ def _render_planes(low, high, pixel_size, color):
                 high_bit = (hb >> k) & 1 if high is not None else 0
                 if not (low_bit or high_bit):
                     continue
-                level = low_bit + 2 * high_bit  # 0..3
+                level = (2 * low_bit + high_bit if high is not None
+                         else 3)  # 0..3
                 intensity = level / 3.0
                 fill = (int(r_base * intensity),
                         int(g_base * intensity),

@@ -1926,3 +1926,94 @@ def missing_from(lines, port_text):
             out.append("# DIFFERS in the port: " + l)
     return out
 
+
+#: PAD-2844: a start menu proven with the modes' own challenges only (mode_select.menu_fits, the runtime's msel_arm)
+OWN_ONLY = ("value challenge_menu_own_only         1    # Practice Mode and the Start Menu tab stay off this menu: not proven there")
+
+
+def frame_entry_lines(port):
+    """PAD-2844 (the Split Flipper Battle had no start menu entry on King Kong, Jaws, John Wick, Metallica, X-Men):
+    a challenge of the modes' own on a start menu of game-mode indices, from the lines its port has for Prolonged
+    Competition's entry on that menu (`comp_menu_frame...`, prolonged_comp.frame_lines; *port* = {kind: {name: value}},
+    site words as listed). The entry is Standard's index again, lettered CHALLENGE and the mode's name, as Avengers
+    1.12's and the Spike 3 menus' (PAD-1369, PAD-1555). [] where the port names no such frame, or has an entry."""
+    sites, v = port["site"], port["value"]
+    at = sites.get("comp_menu_frame")
+    if not at or "challenge_menu_frame" in sites or "challenge_menu" in sites:
+        return []
+    need = ("comp_menu_frame_list_at", "comp_menu_frame_count_at", "comp_menu_frame_cap", "comp_menu_frame_cursor_reg",
+            "comp_menu_frame_buttons_reg", "comp_menu_index_msg", "comp_menu_end_index", "comp_menu_end_msg",
+            "comp_menu_end_caption_msg")
+    if any(n not in v for n in need):
+        return []
+    return ["site  challenge_menu_frame   " + " ".join("0x%08x" % x for x in at),
+            "value challenge_menu_frame_buttons_reg %d" % v["comp_menu_frame_buttons_reg"],
+            "value challenge_menu_frame_list_at    %d" % v["comp_menu_frame_list_at"],
+            "value challenge_menu_frame_count_at   %d" % v["comp_menu_frame_count_at"],
+            "value challenge_menu_frame_count_last %d" % v.get("comp_menu_frame_count_last", 0),
+            "value challenge_menu_frame_cap        %d" % v["comp_menu_frame_cap"],
+            "value challenge_menu_frame_cursor_reg %d" % v["comp_menu_frame_cursor_reg"],
+            "value challenge_menu_frame_entry      %d   # STANDARD" % v["comp_menu_end_index"],
+            "value challenge_menu_frame_caption_msg %d   # STANDARD, lettered CHALLENGE while the cursor is on ours"
+            % v["comp_menu_end_caption_msg"],
+            "value challenge_menu_frame_name_msg   %d   # NORMAL PLAY, lettered the mode's name" % v["comp_menu_end_msg"],
+            "value challenge_menu_caption          %d   # CHALLENGE, the message after COMPETITION's two"
+            % (v["comp_menu_index_msg"] + 1),
+            "value challenge_menu_slot             -1   # a plain challenge: nothing of the game's to stop",
+            "value challenge_menu_sets_on          1    # the pick is a challenge game of the mode's", OWN_ONLY]
+
+
+def own_comp_menu_points(e):
+    """PAD-2844: the start menu's frame on the two titles with a Prolonged Competition of their own, whose menus are
+    shaped as no other (prolonged_comp._frame_points finds neither). The hook goes BEFORE the button tests, on two words
+    that can run from anywhere (the tests themselves are `tst ; beq`, whose branch cannot):
+      Venom: `mov r0, rX ; mov r1, #3 ; bl ; cmp rC, #0 ; bne ; tst rB, #4 ; beq ; ldr r3, [sp, #count] ; sub rC, r3, #1`,
+      the list read later as `add r3, sp, #T ; .. ; add r3, r3, #8 ; add r3, r3, rC, lsl #2 ; ldr rI, [r3, #-k]`;
+      Standard is index 0 (the names' switch has no case for it), 15 more.
+      Dungeons & Dragons: `lsl r5, rC, #3 ; add r3, sp, #T ; add r3, r3, r5 ; ldr r3, [r3, #-k]`, 8-byte entries, then
+      `tst rB, #4 ; beq ; .. ; ldreq r3, [sp, #count]`; Standard is record 1 of the game-mode table's 19."""
+    w, out = e.words, []
+    for k in range(3, len(w) - 120):
+        if w[k] & 0xFFF0FFFF != 0xE3100004:                                     # tst rB, #4
+            continue
+        b = w[k] >> 16 & 0xF
+        if w[k - 2] & 0xFFF0FFFF == 0xE3500000 and w[k + 2] & 0xFFFFF000 == 0xE59D3000 \
+                and w[k - 4] == 0xE3A01003 and w[k - 5] & 0xFFFFFFF0 == 0xE1A00000:
+            c = w[k - 2] >> 16 & 0xF
+            if w[k + 3] != 0xE2430001 | c << 12:
+                continue
+            for q in range(k + 20, k + 110):
+                if w[q] == 0xE2833008 and w[q + 1] == 0xE0833100 | c and w[q + 2] & 0xFFFF0000 == 0xE5130000 \
+                        and w[q - 2] & 0xFFFFF000 == 0xE28D3000:
+                    out.append(dict(site=e.text_va + 4 * (k - 5), w0=w[k - 5], w1=w[k - 4], cursor=c, buttons=b,
+                                    list_at=rot_imm(w[q - 2] & 0xFFF) + 8 - (w[q + 2] & 0xFFF),
+                                    count_at=w[k + 2] & 0xFFF, cap=16, entry=0, stride=4))
+        elif w[k - 14] & 0xFFFF0FF0 == 0xE1A00180 and w[k - 13] & 0xFFFFF000 == 0xE28D3000 \
+                and w[k - 11] & 0xFFFFF000 == 0xE5133000 and w[k + 5] & 0xFFFFF000 == 0x059D3000:
+            out.append(dict(site=e.text_va + 4 * (k - 14), w0=w[k - 14], w1=w[k - 13], cursor=w[k - 14] & 0xF, buttons=b,
+                            list_at=rot_imm(w[k - 13] & 0xFFF) - (w[k - 11] & 0xFFF), count_at=w[k + 5] & 0xFFF,
+                            cap=19, entry=1, stride=8))
+    return out
+
+
+def own_comp_menu_lines(e):
+    """PAD-2844: the lines frame_entry_lines gives, read off the program itself, for the two titles whose port has no
+    Prolonged Competition entry to take them from ([] anywhere else)."""
+    pts, cap = own_comp_menu_points(e), challenge_caption(e)
+    if len(pts) != 1 or not cap:
+        return []
+    p = pts[0]
+    return (["site  challenge_menu_frame   0x%08x 0x%08x 0x%08x" % (p["site"], p["w0"], p["w1"]),
+             "value challenge_menu_frame_buttons_reg %d" % p["buttons"],
+             "value challenge_menu_frame_list_at    %d" % p["list_at"]]
+            + (["value challenge_menu_frame_stride     8   # its entries are {index, offered}"] if p["stride"] == 8 else [])
+            + ["value challenge_menu_frame_count_at   %d" % p["count_at"],
+               "value challenge_menu_frame_cap        %d" % p["cap"],
+               "value challenge_menu_frame_cursor_reg %d" % p["cursor"],
+               "value challenge_menu_frame_entry      %d   # STANDARD" % p["entry"],
+               "value challenge_menu_frame_caption_msg %d   # STANDARD, lettered CHALLENGE while the cursor is on ours"
+               % (cap - 7),
+               "value challenge_menu_frame_name_msg   %d   # NORMAL PLAY, lettered the mode's name" % (cap - 6),
+               "value challenge_menu_caption          %d   # CHALLENGE" % cap,
+               "value challenge_menu_slot             -1   # a plain challenge: nothing of the game's to stop",
+               "value challenge_menu_sets_on          1    # the pick is a challenge game of the mode's", OWN_ONLY])

@@ -230,7 +230,7 @@ def test_venom_names_its_knull_challenges_from_the_adapters_own_tables():
 
 
 def test_the_game_modes_with_no_challenge_say_so():
-    for key in ("king_kong_pro-0.97", "uncanny_xmen_le-0.98", "dungeons_and_dragons_pro-1.10"):
+    for key in ("king_kong_pro-0.97", "king_kong_le-1.00", "dungeons_and_dragons_pro-1.10"):
         p = MP.profile_from_port(str(PORTS / ("%s.port" % key)))
         assert not p.can("challenge") and "has no list of challenges" in p.why_not("challenge"), key
 
@@ -331,9 +331,10 @@ def test_foo_fighters_live_menu_takes_ours_as_standard_through_the_entry(key):
     assert int(v["challenge_menu_pick_back"]) == 176 and int(v["challenge_menu_list_at"]) == 576
 
 
-def test_bond_60th_says_its_challenge_is_a_timed_whole_game():
+def test_bond_60th_takes_a_challenge_of_the_modes_own_on_its_start_menu():
+    """PAD-2844: its one challenge is the whole game on a clock (none to take the place of), but its menu takes ours."""
     p = MP.profile_from_port(str(PORTS / "james_bond_60th_le-1.11.port"))
-    assert not p.can("challenge") and "a whole game played against the clock" in p.why_not("challenge")
+    assert p.can("challenge") and not p.challenges and p.challenge_menu == MP.CHALLENGE_FRAME_ROOM
 
 
 @pytest.mark.parametrize("key", ("mando_le-1.45", "mando_pro-1.45", "jurassic_park_le-1.16", "jurassic_park_pro-1.16"))

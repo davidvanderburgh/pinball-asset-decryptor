@@ -179,3 +179,126 @@ def test_the_match_icons_are_armed_by_a_battle_and_by_co_op():
     for head in ("int pm_challenge_seats(unsigned slot, unsigned n)\n{", "static void coop_users_arm(void)\n{"):
         i = src.index(head)
         assert "match_icons_arm();" in src[i:src.index("\n}\n", i)]
+
+
+# ---- the battle on every title's start menu (King Kong, Jaws, John Wick, Metallica, X-Men, Venom, D&D, Bond 60th) -------
+
+PLAIN = ("godzilla_pro-1.15", "jaws_le-1.02", "jaws_pro-1.02", "john_wick_le-1.02", "john_wick_pro-1.02",
+         "king_kong_le-1.01", "king_kong_pro-1.01", "metallica_spike-1.04", "metallica_spike-1.05",
+         "uncanny_xmen_le-0.98", "uncanny_xmen_pro-0.98")
+OWN = {"venom_le-1.07": (4, 16, 0), "venom_pro-1.07": (4, 16, 0),            # stride, cap, Standard's index
+       "dungeons_and_dragons_le-1.11": (8, 19, 1), "dungeons_and_dragons_pro-1.11": (8, 19, 1)}
+BOND = "james_bond_60th_le-1.11"
+#: no card of these is kept here, so the emulator never ran them
+NOT_RUN = ("godzilla_pro-1.15", "metallica_spike-1.04")
+
+
+def _lift(src, name):
+    """The definition of a function of the runtime's (not its forward declaration)."""
+    import re
+    i = re.search(r"^static [^;{}()]*\b%s\([^;{}]*\)\n\{" % name, src, re.M).start()
+    return src[i:src.index("\n}", i) + 2]
+
+
+def _ported(key):
+    from pinball_decryptor.plugins.stern import mode_project as MP
+    return MP.read_port(os.path.join(SDK, "ports", key + ".port"))
+
+
+@pytest.mark.parametrize("key", PLAIN)
+def test_the_menus_of_indices_take_an_entry_from_their_own_competition_lines(key):
+    from pinball_decryptor.plugins.stern import portchallenge as PC
+    port = _ported(key)
+    bare = {"site": {k: v for k, v in port["site"].items() if not k.startswith("challenge_menu")},
+            "value": {k: v for k, v in port["value"].items() if not k.startswith("challenge_menu")}}
+    lines = PC.frame_entry_lines(bare)
+    assert lines and not PC.frame_entry_lines(port)                              # once only
+    for line in lines:
+        kind, name, *rest = line.split("#")[0].split()
+        got = port[kind][name]
+        assert (list(got) if kind == "site" else got) == ([int(x, 0) for x in rest] if kind == "site" else int(rest[0])), name
+    assert port["site"]["challenge_menu_frame"] == port["site"]["comp_menu_frame"]
+
+
+@pytest.mark.parametrize("key", sorted(OWN))
+def test_venom_and_dungeons_and_dragons_name_their_own_menus(key):
+    v, (stride, cap, entry) = _ported(key)["value"], OWN[key]
+    assert (v.get("challenge_menu_frame_stride", 4), v["challenge_menu_frame_cap"], v["challenge_menu_frame_entry"]) \
+        == (stride, cap, entry)
+    assert v["challenge_menu_frame_name_msg"] == v["challenge_menu_frame_caption_msg"] + 1
+
+
+def _menu_words(venom):
+    """The start menu's frame as each of the two programs has it, in a program of filler."""
+    w = [0xE1A00000] * 260
+    if venom:
+        w[40:46] = [0xE1A00004, 0xE3A01003, 0xEB000010, 0xE3560000, 0x1A000002, 0xE3180004]
+        w[46:49] = [0x0A000004, 0xE59D3034, 0xE2436001]
+        w[70:75] = [0xE28D3FB2, 0xE1A00000, 0xE2833008, 0xE0833106, 0xE5134030]
+    else:
+        w[40:44] = [0xE1A05187, 0xE28D3E3D, 0xE0833005, 0xE5133148]
+        w[54] = 0xE3180004
+        w[59] = 0x059D3034
+    return w
+
+
+@pytest.mark.parametrize("venom,want", ((True, dict(cursor=6, count_at=0x34, cap=16, entry=0, stride=4)),
+                                        (False, dict(cursor=7, count_at=0x34, cap=19, entry=1, stride=8))))
+def test_the_finder_reads_the_two_odd_menus_off_the_program(venom, want):
+    import types
+    from pinball_decryptor.plugins.stern import portchallenge as PC
+    e = types.SimpleNamespace(words=_menu_words(venom), text_va=0x10000)
+    got = PC.own_comp_menu_points(e)
+    assert len(got) == 1 and got[0]["site"] == 0x10000 + 4 * 40 and got[0]["buttons"] == 8
+    assert {k: got[0][k] for k in want} == want
+    assert got[0]["list_at"] == (0x2C8 + 8 - 0x30 if venom else 0x3D0 - 0x148)
+    assert not PC.own_comp_menu_points(types.SimpleNamespace(words=[0xE1A00000] * 260, text_va=0))
+
+
+@pytest.mark.parametrize("key", PLAIN + tuple(sorted(OWN)) + (BOND,))
+def test_each_start_menu_takes_the_battle_for_one_ball_and_nothing_else(key):
+    from pinball_decryptor.plugins.stern import mode_project as MP, mode_select as MSel
+    port = _ported(key)
+    assert MP._challenge_ready(port)
+    assert MP._object_menu(port) == (key == BOND) and bool(MP._plain_index_menu(port)) == (key != BOND)
+    assert {"challenge_balls", "challenge_end_ball"} <= set(port["site"]) and port["value"]["challenge_on_flag"] == 18
+    with open(os.path.join(SDK, "ports", key + ".port"), encoding="utf-8") as f:
+        assert not MSel.menu_fits(f.read())                    # Practice Mode and the Start Menu tab: not proven there
+    prof = MP.profile_from_port(os.path.join(SDK, "ports", key + ".port"))
+    if key in NOT_RUN:
+        assert key not in MP.CHALLENGE_MENU_FRAME_PROVEN and not prof.challenge_menu
+    else:
+        assert "PAD-2844" in MP.CHALLENGE_MENU_FRAME_PROVEN[key]
+        assert prof.can("challenge") and prof.challenge_menu == MP.CHALLENGE_FRAME_ROOM
+
+
+def test_the_runtime_keeps_practice_off_those_menus_and_writes_the_wide_list_back():
+    src = _mode_src_runtime()
+    arm = _lift(src, "msel_arm")
+    assert '!site("challenge_menu_frame") || pm_port_value("challenge_menu_own_only", 0)' in arm
+    hook = _lift(src, "challenge_menu_frame_hook")
+    assert hook.index("challenge_menu_frame(r);") < hook.index("frame_wide_store();")
+    assert 'hook_full(fn("challenge_menu_frame"), challenge_menu_frame_hook)' in src
+
+
+def test_the_wide_list_goes_out_and_back_with_each_entrys_own_second_word(tmp_path):
+    """Dungeons & Dragons' entries are {index, offered}: ours, Standard's index again, is offered as Standard is."""
+    src = _mode_src_runtime()
+    body = "\n".join([src[src.index("#define FRAME_WIDE_MAX"):src.index("static unsigned frame_wide_clast(")],
+                      _lift(src, "frame_wide_clast"), _lift(src, "frame_wide_load"),
+                      _lift(src, "frame_wide_store")])
+    main = """
+#include <stdio.h>
+static long pm_port_value(const char *n, long d) { (void)n; return d; }
+%s
+int main(void) {
+    unsigned g[20] = {1, 1, 3, 1, 5, 0, 77, 77}, n = 3, i;
+    frame_wide_load(g, &n);
+    frame_wide[n++] = 1;
+    frame_wide_store();
+    for (i = 0; i < 10; i++) printf("%%u ", g[i]);
+    n = 33; frame_wide_load(g, &n); printf("%%d", frame_wide_at != 0);
+    return 0;
+}
+""" % body
+    assert _host_run(tmp_path, main).split() == ["1", "1", "3", "1", "5", "0", "1", "1", "0", "0", "0"]

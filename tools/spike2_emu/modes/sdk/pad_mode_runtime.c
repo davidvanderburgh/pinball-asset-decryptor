@@ -20342,6 +20342,59 @@ static void challenge_menu_built(pm_reg *r)
     }
 }
 
+/* PAD-2844: the same for Bond 60th, whose start menu is an object (comp_menu_obj_built's notes below): after the game's
+ * last add, its own add function is called once for each of the modes' own challenges - Standard's kind with no flag of
+ * the game's, captioned CHALLENGE and named as the mode is. Which one the menu shows is read every frame, and the ball's
+ * start hands it to the mode (`challenge_menu_slot -1`, `challenge_menu_sets_on 1`). */
+static int custom_menus_off(void);
+static unsigned long chg_obj_menu;              /* the menu object ours went into */
+static unsigned chg_obj_first, chg_obj_n;       /* the place of our first entry, and how many */
+static unsigned char chg_obj_own[N_OWN_CHALLENGE];
+
+static void challenge_obj_built(pm_reg *r)
+{
+    unsigned reg = (unsigned)pm_port_value("comp_menu_obj_reg", 13), vec = (unsigned)pm_port_value("comp_menu_obj_vec", 0);
+    unsigned (*add)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned)
+        = (unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
+          fn("comp_menu_obj_add_fn");
+    unsigned char *menu;
+    unsigned k, n;
+    chg_obj_n = 0;
+    own_pending = -1;                                      /* a new menu: nothing of ours is picked on it yet */
+    if (reg > 12 || !vec || !add || custom_menus_off()) return;
+    menu = (unsigned char *)(unsigned long)r[reg];
+    chg_obj_menu = (unsigned long)menu;
+    chg_obj_first = (*(unsigned *)(menu + vec + 4) - *(unsigned *)(menu + vec)) / 24u;
+    for (k = 0; k < N_OWN_CHALLENGE; k++) {
+        if (!own_challenge[k].fn || own_challenge[k].stock || own_unused[k] || week_hides((int)k)) continue;
+        add(r[reg], 1u, (unsigned)pm_port_value("comp_menu_obj_end_kind", 1), 0u, 0u,
+            (unsigned)pm_port_value("challenge_menu_caption", 0), (unsigned)(unsigned long)week_menu_name((int)k));
+        n = (*(unsigned *)(menu + vec + 4) - *(unsigned *)(menu + vec)) / 24u;
+        if (n != chg_obj_first + chg_obj_n + 1) {
+            say("challenge menu: the start menu's add did not take %s", own_challenge[k].name);
+            break;
+        }
+        chg_obj_own[chg_obj_n++] = (unsigned char)k;
+    }
+    say("challenge menu: %u of the modes' own challenges on the start menu, from entry %u", chg_obj_n, chg_obj_first + 1);
+}
+
+static void challenge_obj_pick(pm_reg *r)
+{
+    unsigned reg = (unsigned)pm_port_value("comp_menu_obj_pick_reg", 13);
+    unsigned at = (unsigned)pm_port_value("comp_menu_obj_index", 0), i;
+    int was = own_pending;                                 /* every frame of the menu: say only a change */
+    if (reg > 12 || !at || (unsigned long)r[reg] != chg_obj_menu) return;
+    i = *(const unsigned *)(unsigned long)(r[reg] + at);
+    own_pending = i >= chg_obj_first && i < chg_obj_first + chg_obj_n ? chg_obj_own[i - chg_obj_first] : -1;
+    if (own_pending == was) return;
+    if (own_pending >= 0)
+        say("challenge menu: %s on the menu - picked, a challenge game whose ball starts its mode",
+            own_challenge[own_pending].name);
+    else if (was < N_OWN_CHALLENGE)
+        say("challenge menu: %s no longer picked", own_challenge[was].name);
+}
+
 static void challenge_menu_picked(pm_reg *r)
 {
     long back = pm_port_value("challenge_menu_pick_back", 0);
@@ -21432,6 +21485,43 @@ static int start_menu_yields(const char *who, int frame)
 
 /* PAD-1369: the menu's list and count at the frame site: in the frame (`.._list_at` / `.._count_at`) or in registers
  * (`.._list_reg` / `.._count_reg`, hook_full's numbers), as Prolonged Competition's comp_menu_frame reads them */
+/* PAD-2844: Dungeons & Dragons' start menu keeps 8-byte entries {u32 game-mode index, u8 offered} (`value
+ * challenge_menu_frame_stride 8`). They are worked on as the plain indices every other menu has, in a list of ours, and
+ * written back after (frame_wide_store): an entry gets its index and the second word the game gave that index, so
+ * Standard's index a second time is offered as Standard is. */
+#define FRAME_WIDE_MAX 32
+static unsigned frame_wide[FRAME_WIDE_MAX], frame_wide_word[FRAME_WIDE_MAX], *frame_wide_at, *frame_wide_count;
+
+static unsigned frame_wide_clast(void)
+{
+    return pm_port_value("challenge_menu_frame_count_last", 0) ? 1u : 0u;
+}
+
+static void frame_wide_load(unsigned *game, unsigned *count)
+{
+    unsigned i, n = *count + frame_wide_clast();
+    frame_wide_at = 0;
+    if (n > FRAME_WIDE_MAX) return;                         /* not a list this hook knows: left alone */
+    for (i = 0; i < n; i++) {
+        frame_wide[i] = game[2 * i];
+        if (game[2 * i] < FRAME_WIDE_MAX) frame_wide_word[game[2 * i]] = game[2 * i + 1];
+    }
+    frame_wide_at = game;
+    frame_wide_count = count;
+}
+
+static void frame_wide_store(void)
+{
+    unsigned i, n;
+    if (!frame_wide_at) return;
+    n = *frame_wide_count + frame_wide_clast();
+    for (i = 0; i < n && i < FRAME_WIDE_MAX; i++) {
+        frame_wide_at[2 * i] = frame_wide[i];
+        if (frame_wide[i] < FRAME_WIDE_MAX) frame_wide_at[2 * i + 1] = frame_wide_word[frame_wide[i]];
+    }
+    frame_wide_at = 0;
+}
+
 static int challenge_frame_list(pm_reg *r, unsigned **list, unsigned **count, int *copy)
 {
     unsigned char *sp = FULL_SP(r);
@@ -21446,6 +21536,12 @@ static int challenge_frame_list(pm_reg *r, unsigned **list, unsigned **count, in
     if (lreg < 0)
         *list = frame_list_read(r, "challenge_menu_frame", *list, (unsigned)pm_port_value("challenge_menu_frame_cap", 9),
                                 copy);
+    if (pm_port_value("challenge_menu_frame_stride", 4) == 8) {   /* PAD-2844 */
+        frame_wide_load(*list, *count);
+        if (!frame_wide_at) return 0;
+        *list = frame_wide;
+        *copy = 0;
+    }
     return 1;
 }
 
@@ -21866,6 +21962,14 @@ static void frame_modes_step(int up)
     fone_ms = 0;
     fact_held = 0;
     flist_snap_ms = 0;
+}
+
+static void challenge_menu_frame(pm_reg *r);
+
+static void challenge_menu_frame_hook(pm_reg *r)
+{
+    challenge_menu_frame(r);
+    frame_wide_store();                                     /* PAD-2844: D&D's wide entries back, if that is its menu */
 }
 
 static void challenge_menu_frame(pm_reg *r)
@@ -23074,6 +23178,19 @@ static void challenges_arm(void)
             say("challenge menu: its sites could not be hooked - the menu stays the game's own");
         }
     }
+    /* PAD-2844: Bond 60th's menu is an object its own add function fills */
+    if (pm_port_value("challenge_menu_obj", 0) && site("comp_menu_obj_built") && site("comp_menu_obj_pick")
+        && challenge_ball_id >= 0 && !start_menu_yields("challenge menu", 0)) {
+        if (fn("comp_menu_obj_add_fn") && fn("comp_menu_obj_built") && fn("comp_menu_obj_pick")
+            && hook_full(fn("comp_menu_obj_built"), challenge_obj_built)
+            && hook_full(fn("comp_menu_obj_pick"), challenge_obj_pick)) {
+            can |= PM_CAN_CHALLENGE_MENU;
+            say("challenge menu: the start menu's object at 0x%08" PMA " takes an entry for each of the modes' own challenges",
+                fn("comp_menu_obj_built"));
+        } else {
+            say("challenge menu: its object could not be hooked - the menu stays the game's own");
+        }
+    }
     /* PAD-686: Godzilla's menu of game-mode indices - one MODE CHALLENGE entry steps through the modes' own */
     /* PAD-1369: or a plain one (the Spike 3 index menus: `challenge_menu_slot -1`, `challenge_menu_sets_on`) - the entry
      * is Standard's index again, lettered CHALLENGE and the mode's name; the list may be in the frame or a register */
@@ -23084,7 +23201,7 @@ static void challenges_arm(void)
             || (pm_port_value("challenge_menu_slot", 0) < 0 && challenge_ball_id >= 0
                 && pm_port_value("challenge_menu_frame_name_msg", 0) > 0))
         && !start_menu_yields("challenge menu", 1)) {                       /* PAD-1572 */
-        if (fn("challenge_menu_frame") && hook_full(fn("challenge_menu_frame"), challenge_menu_frame)) {
+        if (fn("challenge_menu_frame") && hook_full(fn("challenge_menu_frame"), challenge_menu_frame_hook)) {
             can |= PM_CAN_CHALLENGE_MENU;
             say("challenge menu: the start menu's frame at 0x%08" PMA " - one MODE CHALLENGE entry (as %s's game-mode index "
                 "%ld) steps through the modes' own challenges", fn("challenge_menu_frame"),
@@ -50705,7 +50822,8 @@ static void msel_arm(void)
     if (pidle.row)                              /* PAD-2069 */
         say("practice mode: PRACTICE AUTO QUIT row found - no flipper for its seconds ends a practice game to the "
             "start menu (%s)", prc_reset_fn ? "the game's own reset" : "no reset: on the practice menu only");
-    if (!site("challenge_menu_frame") || !pm_challenge_menu()) {
+    /* PAD-2844: challenge_menu_own_only - a menu proven with the modes' own challenges alone keeps this on the BALL line */
+    if (!site("challenge_menu_frame") || pm_port_value("challenge_menu_own_only", 0) || !pm_challenge_menu()) {
         for (j = 0; j < N_OWN_CHALLENGE; j++)
             if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
         if (coop_ball_msg < 0) coop_ball_find();

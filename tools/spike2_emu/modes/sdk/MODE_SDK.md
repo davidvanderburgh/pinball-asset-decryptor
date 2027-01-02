@@ -5286,8 +5286,20 @@ the game's own (flags 29, 37). The start menu on every build of the generation: 
   runtime letters Standard's caption (`value challenge_menu_frame_caption_msg`) with the game's own CHALLENGE (`value
   challenge_menu_caption`) and its name (`value challenge_menu_frame_name_msg`) with the mode's. Proven on all five
   (emulator, 2026-11-17): the game's menu showing CHALLENGE / the mode's name, picked, one ball, GAME OVER.
-* **No challenge at all** - King Kong 0.97, X-Men 0.98 and D&D have none among their game modes; Bond 60th's only
-  one is Challenge Mode, the whole game against the clock: their profiles say so.
+  PAD-2844: King Kong 1.01, Jaws 1.02, John Wick 1.02, Metallica Remastered 1.04 / 1.05, X-Men 0.98 and Godzilla Pro
+  1.15 take it too, as Standard's index again, from the lines their ports already had for Prolonged Competition
+  (`portchallenge.frame_entry_lines`). Venom 1.07 and D&D 1.11 have a Prolonged Competition of their own and a menu
+  shaped as no other, so `portchallenge.own_comp_menu_lines` reads theirs off the program; the hook sits before the
+  button tests, whose `tst ; beq` cannot be moved. D&D's entries are 8 bytes, {index, offered} (`value
+  challenge_menu_frame_stride 8`): the runtime works on the plain indices and writes the pairs back. `value
+  challenge_menu_own_only 1` on all of these: the menu is proven with the modes' own challenges only, so Practice Mode
+  keeps to the BALL line and the Start Menu tab leaves the menu alone.
+* **An object menu (PAD-2844)** - Bond 60th LE 1.11's start menu is an object its own add function fills
+  (`comp_menu_obj_built`, `comp_menu_obj_add_fn`, `comp_menu_obj_pick`, Prolonged Competition's). `value
+  challenge_menu_obj 1` has the runtime call that function once for each challenge of the modes' own, as Standard's kind
+  captioned CHALLENGE, and read which one the menu shows every frame.
+* **No challenge at all** - King Kong 0.97 / 1.00 and D&D 1.00 / 1.10 have none among their game modes and no menu entry
+  ported: their profiles say so.
 
 The older builds (Batman 66 1.13, Iron Maiden LE 1.16, ...) dispatch the ball's start before the game's: a pick taken
 in the last 2 s survives the game's start, and also has `site challenge_balls_2` (a per-player sum of the setting)

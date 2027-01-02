@@ -1222,6 +1222,20 @@ CHALLENGE_MENU_FRAME_PROVEN = {
     "avengers_infinity_pro-1.12": "PAD-1555, 2026-11-24 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): PAD CHALLENGE (`challenge new`) - MODE CHALLENGE appended as entry 5 of 5 (Standard's game-mode index 1), lettered CHALLENGE / PAD CHALLENGE; one left step onto it, START: picked on the start menu, PAD CHALLENGE START (challenge pick) as the ball started",
     "foo_fighters_le-1.05": "PAD-1555, 2026-11-24 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): PAD CHALLENGE (`challenge new`) - MODE CHALLENGE appended as entry 9 of 9 (Standard's game-mode index 1), lettered CHALLENGE / PAD CHALLENGE; one left step onto it, START: picked on the start menu, PAD CHALLENGE START (challenge pick) as the ball started",
     "foo_fighters_pro-1.05": "PAD-1555, 2026-11-24 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): PAD CHALLENGE (`challenge new`) - MODE CHALLENGE appended as entry 9 of 9 (Standard's game-mode index 1), lettered CHALLENGE / PAD CHALLENGE; one left step onto it, START: picked on the start menu, PAD CHALLENGE START (challenge pick) as the ball started",
+    "jaws_le-1.02": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 11 of 11, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "jaws_pro-1.02": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 11 of 11, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "john_wick_le-1.02": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 8 of 8, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "john_wick_pro-1.02": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 8 of 8, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "king_kong_le-1.01": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 7 of 7, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "king_kong_pro-1.01": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 7 of 7, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "metallica_spike-1.05": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 11 of 11, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "uncanny_xmen_le-0.98": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 3 of 3, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "uncanny_xmen_pro-0.98": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 3 of 3, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "venom_le-1.07": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 13 of 13, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "venom_pro-1.07": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 13 of 13, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "dungeons_and_dragons_le-1.11": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 12 of 12, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "dungeons_and_dragons_pro-1.11": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): MODE CHALLENGE appended as entry 12 of 12, lettered CHALLENGE / PAD CHALLENGE, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
+    "james_bond_60th_le-1.11": "PAD-2844, 2027-01-02 (newbuild/chaljob.sh, stock card, hidden, muted, rigbatch --speed 1; credits dropped, both flipper buttons held in attract): PAD CHALLENGE on the game's own menu object as entry 8, picked; START (challenge pick) as the ball started. The Split Flipper Battle played from the same menu to GAME OVER",
     "godzilla_le-1.16": "PAD-686, 2026-10-22: one MODE CHALLENGE entry stepped through 13 modes; JET JAGUAR, KING KONG and OXYGEN DESTROYER picked, each started as the ball did (one ball)",
     "godzilla_pro-1.16": "PAD-2004, 2026-12-09 (scripts/proof_pad2004_rig.py, Try it on the stock card, hidden, muted, slot 3; credits dropped, both flipper buttons held in attract): MODE SELECT's 25 stock modes on the one MODE CHALLENGE entry, stepped 1 to 25 and round; BATTLE VS EBIRAH picked, START: lettered CHALLENGE / BATTLE VS EBIRAH, the game's own start of it (rule 12) as the ball started",
     "godzilla_pro-1.17": "PAD-2185 2026-12-16 rigbatch, the stock 1.17 card, hidden, muted, newbuild/chaljob.sh: MODE CHALLENGE appended (entry 4 of 4, the game-mode index 4); PAD CHALLENGE picked on the start menu, its mode started as the ball did (slot 0, player 1, 30 s)",
@@ -1247,7 +1261,7 @@ CHALLENGE_FRAME_ROOM = 32
 
 def _challenge_menu(key, port):
     """PAD-615 round 2: how many challenges of the modes' own the build's start menu has room for (0 = none)."""
-    if port and key in CHALLENGE_MENU_FRAME_PROVEN and "challenge_menu_frame" in port["site"]:
+    if port and key in CHALLENGE_MENU_FRAME_PROVEN and ("challenge_menu_frame" in port["site"] or _object_menu(port)):
         return CHALLENGE_FRAME_ROOM                                  # PAD-686: one entry, every mode
     if not port or key not in CHALLENGE_MENU_PROVEN or not {"challenge_menu", "challenge_menu_pick"} <= set(port["site"]):
         return 0
@@ -1264,7 +1278,16 @@ def _challenge_ready(port):
     _sites, data, values = CHALLENGE_NEEDS
     if not port or not (all(port["data"].get(n) for n in data) and all(n in port["value"] for n in values)):
         return False
-    return bool(_challenges(port)) or {"challenge_menu", "challenge_menu_pick"} <= set(port["site"])         or _plain_index_menu(port)
+    return bool(_challenges(port)) or {"challenge_menu", "challenge_menu_pick"} <= set(port["site"]) \
+        or _plain_index_menu(port) or _object_menu(port)
+
+
+def _object_menu(port):
+    """PAD-2844: Bond 60th's start menu, an object its own add function fills: an entry for each of the modes' own."""
+    v = port["value"] if port else {}
+    return (bool(port) and bool(v.get("challenge_menu_obj")) and v.get("challenge_menu_slot") == -1
+            and bool(v.get("challenge_menu_sets_on")) and bool(v.get("challenge_menu_caption"))
+            and {"comp_menu_obj_built", "comp_menu_obj_pick", "comp_menu_obj_add_fn"} <= set(port["site"]))
 
 
 def _plain_index_menu(port):
@@ -1278,10 +1301,6 @@ def _challenge_cannot(key, label, port=None):
     """The ``cannot`` entry for a mode in the game's challenges on build ``key`` (taking one's place, or one of its
     own on the start menu), or () when it can do either."""
     if not _challenge_ready(port):
-        if key.startswith("james_bond_60th"):            # PAD-619: its one challenge is the whole game, on a clock
-            return (("challenge", "%s's only challenge is Challenge Mode, a whole game played against the clock: there "
-                                  "is no challenge in it a mode of yours could take the place of, and its start menu "
-                                  "is not one the app can add a challenge to." % label),)
         return (("challenge", "%s's Player Challenge mode has no list of challenges a mode of yours can take a place "
                               "in, and no start menu the app can add one to." % label),)
     if key in CHALLENGE_PROVEN or key in CHALLENGE_MENU_PROVEN or key in CHALLENGE_MENU_FRAME_PROVEN:

@@ -138,12 +138,11 @@ def save_adj_of(game_elf):
 
 
 def menu_fits(port_text):
-    """The card's start menu can step through the game's modes (a frame menu, ``site challenge_menu_frame``)."""
-    for line in (port_text or "").splitlines():
-        w = line.split()
-        if len(w) >= 2 and w[0] == "site" and w[1] == "challenge_menu_frame":
-            return True
-    return False
+    """The card's start menu can step through the game's modes (a frame menu, ``site challenge_menu_frame``). PAD-2844:
+    not one that is there for the modes' own challenges only (``value challenge_menu_own_only 1``)."""
+    words = [line.split() for line in (port_text or "").splitlines()]
+    return (any(w[:2] == ["site", "challenge_menu_frame"] for w in words)
+            and not any(w[:3] == ["value", "challenge_menu_own_only", "1"] for w in words))
 
 
 def ball_line_fits(port_text):

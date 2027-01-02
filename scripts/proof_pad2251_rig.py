@@ -47,6 +47,9 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    lanes)   python3 ' + P.win_to_wsl(HERE) + '/pad2844_lane.py "$ROOT" "$2" "$3" ;;\n'
     '    audio)   cp "$ROOT/dump/audio.raw" "$2/audio.raw"; cat "$ROOT/dump/audio.fmt"; cp "$ROOT/dump/pad_crashes/hangs.log" "$2/" 2>/dev/null ;;\n'
     '    login)   python3 ' + P.win_to_wsl(HERE) + '/pad2844_login.py "$ROOT" 2 INSOMNIA "$2" ;;\n'
+    '    guided)  LIST="$(python3 -c \'import gameinfo; print(gameinfo.table("switch_list.txt"))\')"; '
+    'pad_gsleep() { sleep "$1"; }; eval "$(sed -n "/^job_guided_setup() {/,/^}/p" rigjob.sh)"; '
+    'job_guided_setup 0 && echo "left Guided Setup" ;;\n'       # PAD-2844: a title's first boot on this slot
     '    swlist)  cat "$(python3 -c \'import gameinfo; print(gameinfo.table("switch_list.txt"))\')" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
 
@@ -625,7 +628,8 @@ def main():
         # the first-run card copy can take minutes; a boot whose line is missing (Avengers, twice) still has its entry:
         # the start menu below decides
         result["listed"] = wait(r"SOUND TEST" if SOUNDS else
-                                r"battle: .+ on the Challenge list|battle: off|champion page 0 showed category 2", 900)[0]
+                                r"battle: .+ on the Challenge list|battle: off|champion page 0 showed category 2|"
+                                r"frames: the game built", 900)[0]   # a minute in, and no line: the log lost it
         if not result["listed"] or "battle: off" in result["listed"]:
             return 1
         for _ in range(12):                              # a card's first run: the list is still being written
@@ -648,6 +652,11 @@ def main():
             return rc
         L, R, S = b["left"], b["right"], b["start"]
         time.sleep(60)
+        if not s3:
+            left = rig("guided") or ""
+            if "left" in left:
+                say(left.strip())
+                time.sleep(20)                           # its attract show starts
         shot("attract")
         for _ in range(3):
             rig("coin")

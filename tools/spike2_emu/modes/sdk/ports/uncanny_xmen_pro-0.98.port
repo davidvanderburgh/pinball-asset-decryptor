@@ -717,3 +717,25 @@ text slingshots 0x2=Right slingshot
 data multiball_record     0x0066c354
 site ball_save_serve      0x003095b0 0xebfff5f6 0xe59d3008
 value ball_save_launch_flag 14
+# ---- PAD-2844: a challenge of the modes' own on this start menu of game-mode indices (portchallenge.frame_entry_lines):
+# one MODE CHALLENGE entry, Standard's index again, lettered CHALLENGE and the mode's name (the Split Flipper Battle's)
+site  challenge_menu_frame   0x000473dc 0xe0833105 0xe513317c
+value challenge_menu_frame_buttons_reg 6
+value challenge_menu_frame_list_at    300
+value challenge_menu_frame_count_at   68
+value challenge_menu_frame_count_last 0
+value challenge_menu_frame_cap        5
+value challenge_menu_frame_cursor_reg 5
+value challenge_menu_frame_entry      1   # STANDARD
+value challenge_menu_frame_caption_msg 1914   # STANDARD, lettered CHALLENGE while the cursor is on ours
+value challenge_menu_frame_name_msg   1915   # NORMAL PLAY, lettered the mode's name
+value challenge_menu_caption          1921   # CHALLENGE, the message after COMPETITION's two
+value challenge_menu_slot             -1   # a plain challenge: nothing of the game's to stop
+value challenge_menu_sets_on          1    # the pick is a challenge game of the mode's
+value challenge_menu_own_only         1    # Practice Mode and the Start Menu tab stay off this menu: not proven there
+site  challenge_balls     0x0019d7f4 0xe92d4030 0xe1a05000
+site  challenge_end_ball  0x00308dc0 0xe3012926 0xe3402066
+value challenge_on_flag   18   # FG_PLAYER_CHALLENGE_MODE_ACTIVE
+site  ball_launch         0x00304c30 0xe92d4010 0xe30c4354
+value ball_launch_flag       12
+value ball_launch_wait_flag  13

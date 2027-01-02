@@ -47,12 +47,13 @@ def _run(tmp_path, code):
 
 
 def _frame_sites():
-    """(port, site, w0, w1) for every 32-bit frame site ported"""
+    """(port, site, w0, w1) for every 32-bit frame site ported. PAD-2844: not Venom's and D&D's, hooked before the button
+    tests instead of at the list's read (the runtime then keeps to the frame's own list)."""
     out = []
     for port in sorted(glob.glob(os.path.join(SDK, "ports", "*.port"))):
         with open(port, encoding="utf-8") as f:
             text = f.read()
-        if re.search(r"(?m)^arch\s+a64\b", text):
+        if re.search(r"(?m)^arch\s+a64\b", text) or os.path.basename(port).startswith(("venom_", "dungeons_and_")):
             continue
         for m in re.finditer(r"(?m)^site\s+(challenge_menu_frame|comp_menu_frame)\s+0x[0-9a-f]+\s+(0x[0-9a-f]+)\s+(0x[0-9a-f]+)",
                              text):

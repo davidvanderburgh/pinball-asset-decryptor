@@ -43,7 +43,7 @@ def test_every_challenge_port_names_the_launch_and_its_flags(key):
     ball, wait = int(port["value"]["ball_launch_flag"]), int(port["value"]["ball_launch_wait_flag"])
     assert wait == ball + 1 and 11 <= ball <= 12, key                  # FG_MBDEV_AUTO_PLUNGER_BALL_IN_DEVICE, _PLAYER_CONTROL
     plain = sorted(k for k in port["site"] if k.startswith("challenge_plain_"))
-    assert plain == (["challenge_plain_0"] if key.startswith("james_bond_") else []), key
+    assert plain == (["challenge_plain_0"] if key.startswith(("james_bond_le", "james_bond_pro")) else [])   # PAD-2844: not the 60th's, key
 
 
 def test_bond_le_names_the_handlers_proven_in_the_emulator():

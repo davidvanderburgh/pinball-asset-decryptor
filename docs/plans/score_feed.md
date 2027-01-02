@@ -22,9 +22,10 @@ game scores and user info if logged in, then push them to an external server sep
   written for it; TLS has no library in the runtime.
 - **An IP address, no names.** The runtime may not block or start threads (SDK rules 1-2, enforced by
   `build_mode.sh`), and a name lookup blocks. The send itself is a non-blocking state machine on the game's tick.
-- **Insider user ids, not names.** The machine holds each logged-in player's 16-byte account id (PAD-1108 found the
-  tables); the name shown on screen comes from Stern's servers. The id is the same every game, so the owner's server
-  can map it to a name once.
+- **Insider user ids and initials.** The machine holds each logged-in player's 16-byte account id (PAD-1108 found the
+  tables), the same every game. PAD-2827 (Jim-Beam) added their initials as `names`, as Spike 1 and the other makers
+  send them: the game keeps a record of each logged-in user in memory, initials included, filled in at the login
+  (`coop_play.insider_initials` finds the field). A name typed on the phone page wins. The username is not sent.
 - **One report per game, at its end**, not the high-score table: the owner's server keeps its own board from them.
 
 ## Proof

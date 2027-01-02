@@ -2376,6 +2376,11 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             return view
         return self._scores_job('Changing the scores', work, done)
 
+    @staticmethod
+    def _score_words(row):
+        """A line's players and score as the list shows them."""
+        return '/'.join(row['initials']).strip() or 'No name', row.get('shown') or format(row['score'], ',')
+
     @rpc
     def scores_read(self):
         """List the machine's high score tables."""
@@ -2389,22 +2394,22 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             return False
         name, row = got
         now, team = '/'.join(row['initials']), len(row['initials']) > 1
-        ask = '%s, %s, %s.\n\n%s\n\n%s' % (
-            name, now, format(row['score'], ','),
-            'Type the %d players with / between them, 1 to 3 letters or digits each.' % len(row['initials']) if team
-            else 'Type 1 to 3 letters or digits.', SCORES_RESTART)
+        rule, says = self.get('scores')['names'], self.get('scores')['says']
+        ask = '\n\n'.join(filter(None, (
+            '%s, %s, %s.' % (name, *self._score_words(row)),
+            rule['team'] % len(row['initials']) if team else rule['said'], says.get('rename'), SCORES_RESTART)))
         text = now
         while True:
             text = compat.simpledialog.askstring('Change the initials', ask, initialvalue=text)
             if text is None:
                 return False
-            initials = machine_scores.typed(text, len(row['initials']))
+            initials = machine_scores.typed(text, len(row['initials']), rule)
             if initials:
                 break
         if initials == row['initials']:
             return False
         return self._change_score(stamp, table, line, initials, 'Changed %s to %s. The game has started again.'
-                                  % (now, '/'.join(initials)))
+                                  % (self._score_words(row)[0], '/'.join(initials)))
 
     @rpc
     def score_remove(self, stamp, table, line):
@@ -2413,15 +2418,17 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         if not got:
             return False
         name, row = got
-        who, more = '/'.join(row['initials']), len(self.get('scores')['tables'][table]['lines']) > 1
+        (who, score), says = self._score_words(row), self.get('scores')['says']
+        more = len(self.get('scores')['tables'][table]['lines']) > 1
         if not compat.messagebox.askyesno(
                 'Remove the score', '%s, %s, %s.\n\nRemove it from the machine? %s\n\n%s' % (
-                    name, who, format(row['score'], ','),
-                    "The scores below it move up and the game's own score fills the last place." if more
-                    else "The game's own score takes its place.", SCORES_RESTART), icon='warning'):
+                    name, who, score,
+                    says.get('remove') or "The scores below it move up and the game's own score fills the last place."
+                    if more else says.get('remove_one') or "The game's own score takes its place.", SCORES_RESTART),
+                icon='warning'):
             return False
         return self._change_score(stamp, table, line, None, 'Removed %s, %s. The game has started again.'
-                                  % (who, format(row['score'], ',')))
+                                  % (who, score))
 
     @rpc
     def scores_undo(self):

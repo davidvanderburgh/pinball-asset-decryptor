@@ -42,7 +42,8 @@ class Tables:
 
     def tables(self):
         """``[(name, [([initials of each player], score, the game's own line?)])]``.  A line may have a fourth part, a
-        dict: ``shown`` the score in words (a time, a count), ``fixed`` its initials can't be changed."""
+        dict: ``shown`` the score in words (a time), ``fixed`` its initials can't be changed, ``full`` the player's name
+        beside them."""
         raise NotImplementedError
 
     def rename(self, table, line, initials):

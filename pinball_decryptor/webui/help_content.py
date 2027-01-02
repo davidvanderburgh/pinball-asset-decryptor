@@ -2200,9 +2200,10 @@ HELP_CONTENT = {
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "machines, Pedretti machines and Alice's Adventures in Wonderland can't take votes.",
-            "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
-            "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
-            "backed up first, and **Undo the last change** puts it back.",
+            "- **Machine care** has the machine's health, logs, recorded games and backups. **Read the scores** "
+            "lists the machine's high scores: change the initials on one, or remove it. The machine is backed up first, and "
+            "**Undo the last change** puts it back. Chicago Gaming machines keep their scores in a chip on the game board, so "
+            "theirs can't be changed.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),

@@ -372,6 +372,15 @@ pyinstaller \
     `# My machines (PAD-783): imported function-locally by webui/shellx_machines.py` \
     --hidden-import "pinball_decryptor.plugins.stern.machine_info" \
     --hidden-import "pinball_decryptor.plugins.stern.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
+    --hidden-import "pinball_decryptor.plugins.jjp.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.pb.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.bof.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.spooky.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.ap.machine_scores" \
+    --hidden-import "pinball_decryptor.plugins.dp.machine_scores" \
     --hidden-import "pinball_decryptor.plugins.stern.score_store" \
     --hidden-import "pinball_decryptor.core.machines" \
     --hidden-import "pinball_decryptor.core.code_watch" \

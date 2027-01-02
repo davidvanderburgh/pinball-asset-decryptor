@@ -707,6 +707,7 @@ def _plan_write(data, art, frames, edits, owned, spare, floor):
         end = sl[g[-1]][1]
         ladder = (None,) + SIMPLIFY_LEVELS + ("original",)
         step = {n: floor.get(n, 0) for n in work if n in edits}
+        made = {}
 
         def attempt():
             trial, body, fmts = {}, {}, {}
@@ -715,15 +716,22 @@ def _plan_write(data, art, frames, edits, owned, spare, floor):
                 base = None
                 if b is not None:
                     base = trial[b] if b in trial else shown.get(b, frames[b])
-                want = target[n]
                 level = ladder[step[n]] if n in step else None
-                if level == "original":
-                    want = frames[n]
-                elif level is not None:
-                    want = simplify(want, level, base)
-                enc = encodings(art, recs[n], want, base)
-                if not enc:
-                    raise SamAnimError("frame %d has no encoding" % n)
+                # the same frame on the same base comes out the same: only
+                # what the last step changed is encoded again
+                was = made.get(n)
+                if was and was[0] == level and was[1] is base:
+                    want, enc = was[2:]
+                else:
+                    want = target[n]
+                    if level == "original":
+                        want = frames[n]
+                    elif level is not None:
+                        want = simplify(want, level, base)
+                    enc = encodings(art, recs[n], want, base)
+                    if not enc:
+                        raise SamAnimError("frame %d has no encoding" % n)
+                    made[n] = (level, base, want, enc)
                 trial[n] = want
                 fmts[n], body[n] = enc[0]
             size = 0

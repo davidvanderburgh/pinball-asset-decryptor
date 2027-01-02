@@ -99,6 +99,7 @@ The last row is how much of what could apply each platform has.
 | Lamp colors | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Sharpen with AI | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
 | Repaint a picture | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | · |
+| A clip as a dot-matrix animation | · | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | PAD-2782 |
 | Use part of a clip | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Cutting room | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Record a clip | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
@@ -227,7 +228,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 90% | 76% | 73% | 77% | 91% | 91% | 71% | 91% | 77% | 91% | 98% | 100% | 71% | 98% | 87% | 81% | 80% |
+| **Share of what applies** | 91% | 90% | 76% | 73% | 77% | 91% | 91% | 71% | 91% | 77% | 91% | 98% | 100% | 71% | 98% | 87% | 81% | 77% |
 
 Why a cell is · (can't apply there):
 
@@ -235,6 +236,7 @@ Why a cell is · (can't apply there):
 - **Key Server**: only JJP games have a USB key for it to share.
 - **Apply Delta**: only Dutch Pinball and Pinball Brothers ship update deltas.
 - **PinMAME capture**: only ROM machines run under PinMAME.
+- **A clip as a dot-matrix animation**: only games with a dot matrix display have these.
 - **Test Card**: only Stern Spike 2 and Spike 3 have a factory test card.
 - **Insider Connected notice**: only Stern Spike 2 and Spike 3 games have Insider Connected.
 - **Godot projects**: the other makers' games are not made with Godot.
@@ -245,6 +247,7 @@ Why a cell is · (can't apply there):
 - **Editions**: it is an EDITION row in the service menu of Stern's own Spike 2 and Spike 3 games.
 - **Best size for every clip**: it works out how much video memory a clip takes, and only the video chip in Spike 2 machines has been measured.
 - **Wi-Fi options**: they fix Spike 2's own system and its USB Wi-Fi drivers; no other machine has been measured.
+- **A clip as a dot-matrix animation** (Capcom, DE, Sega, Whitestar): these games have no Replace Images, so there is no animation to pick.
 - **Timed game** (CGC, Pedretti, Spike 1): a mode there is made of rules beside the game's own program, which keeps the start of a game and the end of a ball.
 - **Drop targets in a mode** (DP): its games' programs name no coil that moves a drop target.
 - **Drop targets in a mode, Ball save with its light, grace and limit in a mode** (CGC, Pedretti, Spike 1): it is a block, and a mode there is made of rules, not blocks.

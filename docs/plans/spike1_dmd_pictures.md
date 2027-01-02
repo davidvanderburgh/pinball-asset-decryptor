@@ -70,6 +70,22 @@ changes. New for Spike 1 (`ArtTable.entry/align/bank`, `plan_write(spare=)`):
   (`framework_powerup_verify_flash_image_check` returns 0), so, as for the
   audio, only the card's `.sidx` record for `image.bin` is refreshed.
 
+## Animations (PAD-2781)
+
+- **Flag 2 of a record = the last picture of an animation** (Spike 1 and
+  S.A.M., every title checked). `dot_anims.runs` splits the table there, at a
+  change of size and at a font's letter. A few runs are several animations in
+  a row with no mark between them (KISS has one of 1,485 pictures).
+- **The pace is in the game program**, not in the table: each effect's draw
+  loop sleeps a number of ticks between pictures. `dot_anims.paces` takes the
+  sleep nearest the constant that names the last picture, and only when one
+  value is left. The rest get the title's usual pace, and the app says so.
+- Extract writes both to `<project>/.dmd_animations.json`. A project extracted
+  before that is read from its source card when the card is at hand.
+- `core/dot_clip.py` makes the pictures: 4 x 4 ordered dither, which stands
+  still where the clip does and packs smaller than error diffusion. One look
+  is used for a whole animation, the first that fits.
+
 ## Proof (KISS LE 1.41, Spike 1 emulator)
 
 - **Extract:** attract-mode DMD frames matched against the PNGs: the Stern
@@ -80,6 +96,11 @@ changes. New for Spike 1 (`ArtTable.entry/align/bank`, `plan_write(spare=)`):
   replaced by a test pattern (461 bytes, moved to free space at 0x1000),
   `img07562` mirrored (in place), font10 `E` boxed (in place, on the "LEARN
   MORE ABOUT STERN PINBALL" screen); the stock originals no longer appear.
+- **A clip on an animation (PAD-2781):** 73 pictures made from a film clip on
+  17635 to 17707, which the game plays at the start of a player's first ball
+  (one of several it picks from). All 73 came up in order, 3 display frames
+  each at 60 a second: 219 frames, 3.65 s, the same as the stock pictures.
+  That confirms the 60 Hz tick.
 - The power-up screen (title, version, language) draws with fonts built into
   the program: editing image.bin's font09 `E` leaves it unchanged.
 

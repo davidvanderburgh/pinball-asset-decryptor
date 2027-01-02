@@ -639,10 +639,9 @@ then work much as they do on Spike 2.
   goes to free space in `image.bin` on every title but Ghostbusters, which
   has none (there it may lose shades, and the log says so).
 - **Use a clip** (Replace Images) turns a video or GIF into one of the game's
-  animations. Select any picture of the animation, press **Use a clip…**, pick
-  the file, then drag the ends and the box. You see it in dots before you keep
-  it. A clip longer than the animation is cut off or sped up, as you pick.
-  One Undo takes the whole animation back.
+  animations: select any of its pictures and press **Use a clip…**. Pick the
+  file, drag the ends and the box, and check the dots; a longer clip is cut off
+  or sped up, as you pick. One Undo takes the whole animation back.
 - **Not in `image.bin`:** the power-up screen (title, version, language)
   draws with fonts built into the game program, so it doesn't change.
 - **The words on the DMD** (song names, prompts) are text: edit them on

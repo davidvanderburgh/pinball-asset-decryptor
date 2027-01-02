@@ -1,4 +1,6 @@
 {
+"Use a clip: a video or GIF as a dot-matrix animation": "Utiliser un clip : une vidéo ou un GIF comme animation en points",
+"On a dot-matrix game, select any picture of an animation and press **Utiliser un clip…**. Pick a video or GIF, the stretch and the part of the picture, and check the dots. **Utiliser ces images** replaces the whole animation, and one **Annuler** takes it back.": "Sur un jeu à affichage à points, sélectionnez n'importe quelle image d'une animation et appuyez sur **Utiliser un clip…**. Choisissez une vidéo ou un GIF, l'extrait et la partie de l'image, puis vérifiez les points. **Utiliser ces images** remplace toute l'animation, et un seul **Annuler** l'annule.",
 "A drained ball comes straight back. The clock on the screen waits while no ball is in play. When the time is up, the next drain ends that player's turn.": "Une bille perdue revient aussitôt. Le chrono à l'écran attend tant qu'aucune bille n'est en jeu. Une fois le temps écoulé, la prochaine bille perdue termine le tour du joueur.",
 "A tilt ends the ball, not the turn: the player shoots again with the time they have left.": "Un tilt termine la bille, pas le tour : le joueur rejoue avec le temps qui lui reste.",
 "A timed game is for Spike {} cards.": "La partie chronométrée est pour les cartes Spike {}.",

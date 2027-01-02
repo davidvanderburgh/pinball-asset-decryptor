@@ -1460,6 +1460,9 @@ HELP_CONTENT = {
          "picture, and needs about 6 GB of free memory.\n"
          "- The first time, PAD asks to download what is missing. Nothing is uploaded.\n"
          "- Sexual pictures and undressing people are refused."),
+        # PAD-2781
+        ("Use a clip: a video or GIF as a dot-matrix animation",
+         "On a dot-matrix game, select any picture of an animation and press **Use a clip…**. Pick a video or GIF, the stretch and the part of the picture, and check the dots. **Use these pictures** replaces the whole animation, and one **Undo** takes it back."),
         ("Sharpen with AI (small pictures)",
          "A picture smaller than its slot is made bigger, and can look soft on the machine. "
          "**Sharpen with AI**, under the preview, redraws it with sharper edges first.\n\n"

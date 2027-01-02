@@ -2861,7 +2861,8 @@ HELP_CONTENT = {
     "Attract": [
         ("Play",
          "**Play** shows the attract mode screen by screen and lights the row on show. The arrows step one "
-         "screen back or on. The preview has no sound."),
+         "screen back or on. The preview has no sound, except on Jersey Jack games, where it plays the sounds you "
+         "picked."),
         ("What it's for",
          "Stern Spike 2. Put your own photos, clips and text cards between the screens the game shows in "
          "attract mode, each for as long as you like. The page lists the game's own attract screens in "
@@ -2876,7 +2877,7 @@ HELP_CONTENT = {
          "- **seconds**: how long it stays up. A clip at 0 plays to its end.\n"
          "- **Sound**: what plays while it is up. **Silent**, a clip's **own sound**, or **a sound file** "
          "of yours (music under a photo or a text card). The sound stops when the item ends. The attract "
-         "flipper sounds stay quiet while it plays.\n"
+         "flipper sounds stay quiet while it plays. Works on Jersey Jack games too.\n"
          "- A screen marked **at times** shows only now and then (after a game, or with one of the game's "
          "settings on); your items next to it show every time round.\n"
          "- Photos and clips are made into the game's clip format when the card is built, with your color "

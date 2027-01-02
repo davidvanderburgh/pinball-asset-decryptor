@@ -50,7 +50,7 @@ const T = {
 };
 
 // PAD-1747: the item's sound: silent, a clip's own, or a sound file
-function SoundButton({ it, running, rpc }) {
+function SoundButton({ it, running, rpc, words = T.sound, gone = "not on this PC" }) {
   const pick = (choice) => () => call(rpc, it.i, choice);
   const menu = (e) => openMenu(e.currentTarget, [
     { label: "Silent", checked: !it.sound, onClick: pick("off") },
@@ -58,9 +58,9 @@ function SoundButton({ it, running, rpc }) {
     { label: it.sound && it.sound !== "own" ? `${it.sound_label} (choose another…)` : "A sound file…",
       checked: !!it.sound && it.sound !== "own", onClick: pick("file") },
   ], { align: "right" });
-  return html`<${Button} drop size="sm" kind="ghost" icon="audio" disabled=${running} title=${T.sound}
-    cls=${cx("at-sound", !it.sound && "muted", it.sound_missing && "bad")} onClick=${menu}>${
-      it.sound === "own" ? "Its own sound" : it.sound ? it.sound_label : "Silent"}${it.sound_missing ? " (not on this PC)" : ""}<//>`;
+  return html`<${Button} drop size="sm" kind="ghost" icon="audio" disabled=${running} title=${words}
+    cls=${cx("at-sound", !it.sound && "muted", it.sound_missing && "bad")} onClick=${menu}>${it.sound_busy ? "Making the sound…" :
+      it.sound === "own" ? "Its own sound" : it.sound ? it.sound_label : "Silent"}${it.sound_missing ? ` (${gone})` : ""}<//>`;
 }
 
 
@@ -396,6 +396,17 @@ function Preview({ s, onAt }) {
     was.current = now_;
   });
 
+  // PAD-2836: the item's sound, heard while it plays
+  const heard = useRef(null), sound = (on && step && step.sound) || "";
+  useEffect(() => {
+    const a = heard.current;
+    if (!a || !sound) return undefined;
+    a.currentTime = 0;
+    const p = a.play();
+    if (p) p.catch(() => {});
+    return () => a.pause();
+  }, [sound, sound ? step : null]);
+
   const go = (d) => { setOn(false); setWait(false); setAt(beside(rounds, at, d)); };
   const press = () => {
     if (on || wait) { setOn(false); setWait(false); return; }
@@ -410,6 +421,7 @@ function Preview({ s, onAt }) {
       ${films.map((id) => html`<video key=${id} data-id=${id} class=${id === now_ ? "" : "next"} src=${got.current[id]}
         muted playsinline preload="auto" loop=${!!step && step.kind === "slide"} />`)}
       ${pic ? html`<img src=${pic} alt="" draggable=${false} />` : null}
+      ${sound ? html`<audio key=${sound} ref=${heard} src=${mediaUrl(sound)} preload="auto" />` : null}
       ${!step ? html`<span class="at-stage-word muted">Drawing the game's screens…</span>`
         : bare ? html`<span class="at-stage-word">${step.name}</span>` : null}
     </div>
@@ -471,6 +483,8 @@ const MK = {
   every: "How long the game shows its own attract between rounds of your items, in seconds.",
   seconds: "How long it stays on the screen, in seconds.",
   clipSeconds: "How long it stays on the screen, in seconds. At 0 the clip plays to its end.",
+  sound: "What the machine plays while this is on the screen. The game's own music and speech are quiet until it is over. "
+    + "Silent by default.",
   champions: "Shows the champion of each mode's challenge game in attract. On by default.",
   add: "Pick photos and clips on this PC. Each is copied into the game's mode folder, made into a format the game "
     + "plays if it is not one.",
@@ -478,19 +492,22 @@ const MK = {
   folder: "Open the game's mode folder, where your photos and clips are kept with its modes.",
 };
 
-function MkRow({ it, n, last, L, more, lit }) {
+function MkRow({ it, n, last, L, more, lit, sounds }) {
   return html`<div class=${cx("at-row at-item", (it.missing || it.problem) && "bad", lit && "lit")} ...${more}>
     <${Grip} words=${T.dragSet} />
     <span class="muted small">${n + 1}.</span>
     <span class="at-ic"><${Icon} name=${KIND_ICON[it.kind === "picture" ? "photo" : it.kind] || "image"} /></span>
     ${it.kind === "text"
-      ? html`<textarea class="at-text" rows=${Math.max(1, (it.text || "").split("\n").length)}
+      ? html`<textarea class="at-text" rows=${Math.max(1, (it.text || "").split("\n").length)} disabled=${!!it.sound_busy}
           onChange=${(e) => call("attract.mk_text", it.i, e.target.value)}>${it.text}</textarea>`
       : html`<span class="at-name">${it.file}${it.missing ? html` <span class="bad small">(not in the mode folder)</span>` : null}</span>`}
     ${it.problem ? html`<span class="bad small">${it.problem}</span>` : null}
     <span class="sp"></span>
+    ${sounds ? html`<${SoundButton} it=${it} running=${!!it.sound_busy || !!it.problem} rpc="attract.mk_sound" words=${MK.sound}
+      gone="not in the mode folder" />` : null}
     <span class="small muted">seconds</span>
     <${Field} sm type="number" width="72px" min=${it.kind === "clip" ? 0 : 1} max=${L.seconds_max} value=${String(it.seconds)}
+      disabled=${!!it.sound_busy}
       title=${it.kind === "clip" ? MK.clipSeconds : MK.seconds} onCommit=${(v) => call("attract.mk_seconds", it.i, v)} />
     <${Button} size="sm" kind="ghost" icon="up" title="Earlier" disabled=${n === 0} onClick=${() => call("attract.mk_move", it.i, -1)} />
     <${Button} size="sm" kind="ghost" icon="down" title="Later" disabled=${last} onClick=${() => call("attract.mk_move", it.i, 1)} />
@@ -522,7 +539,7 @@ function MakerPage({ s }) {
       ${items.length
         ? html`<div class="at-both">
           <${Preview} s=${s} onAt=${setUp} />
-          <div class="at-seq" ...${ro.list}>${items.map((it, n) => html`<${MkRow} key=${ids[n]} more=${ro.row(ids[n])} it=${it} n=${n} last=${n === items.length - 1} L=${L}
+          <div class="at-seq" ...${ro.list}>${items.map((it, n) => html`<${MkRow} key=${ids[n]} more=${ro.row(ids[n])} it=${it} n=${n} last=${n === items.length - 1} L=${L} sounds=${!!m.sounds}
             lit=${!!up && up.item === it.i} />`)}</div>
         </div>`
         : html`<span class="muted small">No items yet. Add photos, clips or a text card.</span>`}

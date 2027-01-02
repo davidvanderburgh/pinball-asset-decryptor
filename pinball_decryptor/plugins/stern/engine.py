@@ -10275,9 +10275,7 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
         cabs_prof, cabs_shows, _cabs_on = None, [], False
         # PAD-2529: the score feed and the room lights are spike3_modes.feed_wanted's and lights_wanted's
         feed_prof, feed_url, feed_lights, _feed_on = None, "", None, False
-        # parity: the speaker's part of the runtime is built for Spike 2's two sound cards, and its receiver for that CPU
-        if _spk_on:
-            log("Speaker: left out of this build: it works on Spike 2 machines only so far.", "warning")
+        # PAD-2799: the speaker is spike3_modes.speaker_wanted's (_speaker_for_build above has said whether it goes on)
         spk_prof, spk_name, _spk_on = None, "", False
         stime_lines, stime_prof, _stime_on = [], None, False
         rec_prof, rec_list, _rec_on = None, [], False
@@ -14855,13 +14853,6 @@ def _speaker_for_build(assets_dir, dest_is_device, log, ext4_available=None):
         ok, e4 = ext4_available()
         if not ok:
             why = "this system cannot write new files into the card image (%s)" % e4
-    if not why:
-        try:
-            _SK.payload("armv7")
-            if _SK.options(assets_dir)["bluetooth"]:
-                _SK.bt_payload("armv7")
-        except _SK.SpeakerError as e:
-            why = str(e)
     prof = None
     if not why:
         prof = _SF.project_title(assets_dir, probe=True)
@@ -14870,6 +14861,14 @@ def _speaker_for_build(assets_dir, dest_is_device, log, ext4_available=None):
                 "Speaker: %s is new to the app, so it first works out how the game plays. The first time takes "
                 "a few minutes." % label, "info"))
         why = _SP.title_refusal(prof)
+    if not why:
+        cpu = "aarch64" if prof.arch == "a64" else "armv7"     # parity: dispatch, each CPU has its own receivers
+        try:
+            _SK.payload(cpu)
+            if _SK.options(assets_dir)["bluetooth"]:
+                _SK.bt_payload(cpu)
+        except _SK.SpeakerError as e:
+            why = str(e)
     if why:
         log("Speaker: left out of this build: %s." % why.rstrip("."), "warning")
         return None, ""

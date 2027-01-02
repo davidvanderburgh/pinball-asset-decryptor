@@ -73,6 +73,7 @@
 #include <errno.h>
 #include <fcntl.h>                   /* PAD-1992: a score table kept in /jjpe/perm */
 #include <sys/stat.h>
+#include <sys/wait.h>                  /* PAD-2799 */
 
 #define SDK_VERSION "3"
 #include "blk_rt.h"                  /* PAD-2392: a watched mode says which block runs */
@@ -10635,6 +10636,8 @@ static void ps_attract_install(void)
 static void jct_install(void), jct_frame(void);  /* PAD-2580: jjp_chat.c */
 static int jct_wants_lamps(void), jct_has_dark(void);
 static void cap_frame(void);
+static int spk_frame(void);                 /* PAD-2799 */
+static void spk_draw(void);
 static int cap_on;                               /* PAD-2489: jjp_captions.c */
 void al_flip_display(void)
 {
@@ -10659,6 +10662,7 @@ void al_flip_display(void)
         ps_frame();                               /* PAD-2134: the attract flipper sounds */
         ac_frame();                               /* PAD-2138: colour-blind inserts, spoken scores */
         int at_up = at_frame();                   /* PAD-2136: the owner's attract items */
+        int spk_up = spk_frame();                 /* PAD-2799: the music screen */
         int drew = 0; pm_t *shown = NULL;
         for (int i = 0; i < npm && !drew; i++)
             if (running(&pms[i]) && !pms[i].paused) {
@@ -10682,6 +10686,7 @@ void al_flip_display(void)
         else if (at_up) at_draw();
         else if (ts_show) draw_table(ts_show);
         else if (co_show) co_draw_screen();      /* PAD-2137 */
+        else if (spk_up) spk_draw();             /* PAD-2799: a phone's music plays */
         else if (!drew && gt_cover_until) gt_black();
         else if (!drew && in_game()) {           /* a progress board, while no game mode is on the screen */
             long t = now_ms();
@@ -10699,7 +10704,9 @@ void al_flip_display(void)
         int asks = ini_frame();                  /* PAD-2645 */
         ini_lights();                            /* PAD-2816 */
         phj_frame();                             /* PAD-2466 */
+        int spk_up = spk_frame();                /* PAD-2799: the music screen */
         if (at_frame()) at_draw();               /* PAD-2136: attract items on a folder of no modes */
+        else if (spk_up) spk_draw();
         phj_draw();
         if (asks) ini_draw();                    /* PAD-2645 */
         nmj_frame();                             /* PAD-2467 */
@@ -12045,6 +12052,7 @@ static void ip_install(void)
 
 #include "jjp_quiet.c"                    /* PAD-2488: quiet hours */
 #include "jjp_captions.c"                 /* PAD-2489: captions */
+#include "jjp_speaker.c"                  /* PAD-2799: a phone's music while no game is on */
 
 static void cc_stock(void)
 {
@@ -12319,6 +12327,7 @@ static void *installer(void *arg)
             snprintf(wk_file, sizeof wk_file, "%s/padmodes/weekly.board", perm && *perm ? perm : "/jjpe/perm");
             wk_menu_open = gt_is_open;
             feed_install(moddir);
+            spk_load(moddir);                        /* PAD-2799 */
             nmj_on = feed.armed && feed.post && feed.live;
         }
     }

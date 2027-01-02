@@ -2369,7 +2369,8 @@ HELP_CONTENT = {
             "free version stops that after 15 minutes. Spotify can't be sent this way.",
             "**Also play over Bluetooth** lets a phone connect to the machine directly. It plays any app on the phone, "
             "Spotify too, and needs no home network. Off by default.\n\n"
-            "- Plug a USB Bluetooth adapter into the machine, such as a TP-Link UB500. Tick the box and Write the card.\n"
+            "- A Spike 2 machine needs a USB Bluetooth adapter, such as a TP-Link UB500. A Spike 3 or Jersey Jack machine can "
+            "use its own Bluetooth, or an adapter. Tick the box and Write the card.\n"
             "- Open the phone's Bluetooth settings, pick the machine, then play music in any app.\n"
             "- When a game starts the machine lets go of the phone. After the game it connects to the same phone again.",
             "**Show a light show on the screen while music plays** puts bars and a pinball on the machine's screen that "

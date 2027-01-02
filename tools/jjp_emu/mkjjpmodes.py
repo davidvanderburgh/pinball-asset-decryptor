@@ -258,6 +258,7 @@ def stick(a):
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
         if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, SPEAKER_CFG)) \
                 and not any(f.endswith(".stock") for f in os.listdir(a.modes)) \
                 and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, SOUNDS_CFG)) \
@@ -275,6 +276,7 @@ def stick(a):
         names = ", ".join(m.get("name") or m["file"] for m in modes) or (
             "the score feed" if os.path.isfile(os.path.join(a.modes, FEED_CFG)) else
             "remote buttons" if os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) else
+            "the speaker" if os.path.isfile(os.path.join(a.modes, SPEAKER_CFG)) else
             "random clips" if os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) else
             ", ".join(dict(PLAY_WORDS)[k] for k in folder_play_alone(a.modes, port)) or "no modes, only options")
         versions = content_version(a.modes, getattr(a, "pad_version", None))
@@ -2087,7 +2089,7 @@ def check_modes(mode_dir, port=None):
     problems += attract_file_problems(mode_dir, attract)
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    alone = (SEED_FILE, CLIPS_CFG, THEMES_CFG, SOUNDS_CFG, FEED_CFG, BUTTONS_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
+    alone = (SEED_FILE, CLIPS_CFG, THEMES_CFG, SOUNDS_CFG, FEED_CFG, BUTTONS_CFG, SPEAKER_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
     # ... and so do attract items, the access options and the stock game's own rows (PAD-2438)
     if not files and not stocks and not attract and not stock_rows and not access_on(mode_dir) \
             and not folder_play_alone(mode_dir, port) \
@@ -2428,6 +2430,7 @@ def video_problems(mode_dir, fn, m):
 
 # ============================================================================= build
 BUTTONS_CFG = "buttons.cfg"                  # PAD-2373: remote buttons, read by jjp_buttons.c
+SPEAKER_CFG = "speaker.cfg"                  # PAD-2799: the machine as a speaker, read by jjp_speaker.c
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
 PATTERNS_DIR = "cab_rec"                     # PAD-2688: the light by light patterns those shows play
 LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
@@ -2491,12 +2494,34 @@ def folder_files(mode_dir):
     if os.path.isfile(os.path.join(mode_dir, SOUNDS_CFG)) and os.path.isdir(d):
         out += [(SOUNDS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
                 if os.path.isfile(os.path.join(d, fn))]
+    out += speaker_files(mode_dir)                     # PAD-2799: the speaker's setting and its programs
     out += theme_files(mode_dir)
     p = os.path.join(mode_dir, GAMEFILES_CFG)
     if os.path.isfile(p) and any(fn in (CLIPS_CFG, THEMES_CFG) for fn, _p in out):
         out.append((GAMEFILES_CFG, p))
     out += speak_files(mode_dir)                       # PAD-2138: the spoken scores' words
     out += light_files(mode_dir)                       # PAD-2688: the light shows' patterns
+    return out
+
+
+def speaker_files(mode_dir):
+    """PAD-2799: ``[(path in the mode folder, file)]`` of the machine as a speaker, [] with no speaker.cfg: that file, and
+    unless it says off the receivers and their script, which the app ships (pinball_decryptor/resources/speaker)."""
+    cfg = os.path.join(mode_dir, SPEAKER_CFG)
+    try:
+        with open(cfg, encoding="utf-8", errors="replace") as f:
+            words = [ln.split(" ", 1)[0].strip() for ln in f]
+    except OSError:
+        return []
+    out = [(SPEAKER_CFG, cfg)]
+    if "fifo" not in words:
+        return out
+    at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "pinball_decryptor", "resources", "speaker")
+    for fn in ("speaker.sh", "shairport-sync", "dlna-speaker") + (("bt-speaker",) if "bluetooth" in words else ()):
+        p = os.path.normpath(os.path.join(at, fn) if fn.endswith(".sh") else os.path.join(at, "x86_64", fn))
+        if not os.path.isfile(p):
+            raise Refused("the app's speaker files are missing (%s)" % p)
+        out.append((fn, p))
     return out
 
 

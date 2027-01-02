@@ -49,6 +49,9 @@ class Flow:
     *v* plus ``i << shift`` (*i* None: not known); ``("ld", address)`` what is stored there; ``("ret", f, args, va)`` what
     the call at *va* returned; ``("vret", target, args)`` the same of a call through a register."""
 
+    #: registers a call leaves unknown
+    KILLED = tuple(range(19)) + (30,)
+
     def __init__(self, prog, start, end=None):
         self.prog, self.start = prog, start
         self.end = end or S64.function_extent(prog, start)[0]
@@ -124,15 +127,9 @@ class Flow:
 
     # -- the walk
     def _run(self):
-        prog, entry = self.prog, {0: frozenset([("arg", 0)]), 31: frozenset([("sp", 0)])}
-        for k in range(1, 8):
-            entry[k] = frozenset([("arg", k)])
+        prog, entry = self.prog, self._entry()
         states, todo, seen = {self.start: entry}, [self.start], collections.Counter()
-        joins = set()
-        for va in range(self.start, self.end, 4):
-            d = S64.decode(prog.word(va) or 0, va)
-            if d[0] in ("b", "bcc"):
-                joins.add(d[1])
+        joins = self._joins = self._targets()
         while todo:
             # lowest address first, so a join waits for the branches above it
             va = heapq.heappop(todo)
@@ -173,6 +170,17 @@ class Flow:
                 va += 4
 
     _rec = False
+
+    def _entry(self):
+        """The registers a function starts with."""
+        out = {k: frozenset([("arg", k)]) for k in range(8)}
+        out[31] = frozenset([("sp", 0)])
+        return out
+
+    def _targets(self):
+        """Every address a branch of the function goes to."""
+        ds = (S64.decode(self.prog.word(va) or 0, va) for va in range(self.start, self.end, 4))
+        return {d[1] for d in ds if d[0] in ("b", "bcc")}
 
     def _merge(self, states, t, st, widen):
         """Add *st* to what is known at *t*; True when that changes it. *widen*: a loop is still adding
@@ -219,7 +227,7 @@ class Flow:
                 if v[0] == "sp":
                     for k in [k for k in st if isinstance(k, tuple) and v[1] <= k[1] < v[1] + 64]:
                         del st[k]
-        for k in list(range(19)) + [30, "cmp"]:
+        for k in self.KILLED + ("cmp",):
             st.pop(k, None)
         if res is not None and _depth(res) < 12:
             st[0] = res
@@ -388,15 +396,15 @@ def _addresses(vals):
     return all(v[0] in ("c", "sp") and (v[0] == "sp" or v[1] > 0x10000) for v in vals)
 
 
-def _slot_call(target):
-    """``(slot, object value)`` of a call target that is a virtual: ``[[obj] + 8 * slot]``; None for any other."""
+def _slot_call(target, size=8):
+    """``(slot, object value)`` of a call target that is a virtual: ``[[obj] + size * slot]``; None for any other."""
     if isinstance(target, tuple) and target[0] == "ld":
         at = target[1]
         n = 0
         if at[0] == "add":
             at, n = at[1], at[2]
-        if at[0] == "ld" and n >= 0 and n % 8 == 0:
-            return n // 8, at[1]
+        if at[0] == "ld" and n >= 0 and n % size == 0:
+            return n // size, at[1]
     return None
 
 
@@ -413,13 +421,17 @@ class Finder:
     manager's list of rules (entry *id* = rule *id*'s object; some titles fill it as they start up), read off the
     manager's own getter; None when there is none."""
 
+    #: a pointer's size, and the shift that makes an index one of a list of pointers
+    P, SHIFT = 8, 3
+    FLOW = Flow
+
     def __init__(self, prog, model, objs, start_slot, check=None):
         self.prog, self.model, self.slot = prog, model, start_slot
         self.check = check or (lambda: None)
         self.rule_at = {o["obj"]: o for o in objs if o.get("obj")}
         self.nulls = {a for a, o in self.rule_at.items() if (o.get("class") or "").endswith("_null")}
         self.classes = sorted({o["class"] for o in objs if o.get("class")} | self._rule_classes())
-        self._fdes = sorted({a: b for a, b in prog.unwind_records()}.items())
+        self._fdes = self._functions()
         self._heads = [a for a, _b in self._fdes]
         self._flows, self._sums = {}, {}
         self._owners, self._tails, self._this, self._writes, self._boot, self._statics = None, None, {}, {}, None, None
@@ -436,8 +448,15 @@ class Finder:
             self.check()
             i = bisect.bisect_left(self._heads, f)
             end = self._fdes[i][1] if i < len(self._heads) and self._heads[i] == f else None
-            got = self._flows[f] = Flow(self.prog, f, end)
+            got = self._flows[f] = self.FLOW(self.prog, f, end)
         return got
+
+    def _functions(self):
+        """``[(start, end)]`` of the program's functions, sorted."""
+        return sorted({a: b for a, b in self.prog.unwind_records()}.items())
+
+    def _slots(self, cls):
+        return S.vslots(self.prog, self.model, cls)
 
     def fn(self, va):
         """The start of the function *va* is in, by the program's own unwind table where that covers it."""
@@ -471,7 +490,7 @@ class Finder:
             cells, blocks, fns = collections.defaultdict(set), collections.defaultdict(dict), set()
             for v in p.init_functions():
                 w = p.word(v)
-                fns.add(v + 4 * _sext(w & 0x3FFFFFF, 26) if w is not None and w >> 26 == 5 else v)
+                fns.add(v + 4 * _sext(w & 0x3FFFFFF, 26) if self.P == 8 and w is not None and w >> 26 == 5 else v)
             todo, seen = [(f, None) for f in sorted(fns)], set()
             while todo:
                 f, this = todo.pop()
@@ -516,7 +535,8 @@ class Finder:
         to a class of its own), else a fixed object, the framework's null rule. None for any other function."""
         at = set()
         for v in [x for y in self.flow(f).ret for x in self._uncast(y)[0]]:
-            if v[0] == "ld" and v[1][0] == "ix" and v[1][1][0] == "c" and v[1][2] == 3 and v[1][3] == ("arg", 1):
+            if v[0] == "ld" and v[1][0] == "ix" and v[1][1][0] == "c" and v[1][2] == self.SHIFT \
+                    and v[1][3] == ("arg", 1):
                 at.add(v[1][1][1])
             elif v[0] != "c" and not (v[0] == "ld" and v[1][0] == "c"):
                 return None
@@ -533,9 +553,9 @@ class Finder:
     def _fixed(self, cls):
         """The addresses of the fixed objects of class *cls*: where its table is stored, by its constructor or not."""
         p = self.prog
-        vptr = const(self.model[cls]["vtable"] + 16)
+        vptr = const(self.model[cls]["vtable"] + 2 * self.P)
         ctors, at = set(), set()
-        for _a, site, _k in p.address_sites(vptr[1]):
+        for _a, site, _k in self._named(vptr[1]):
             f = self.fn(site)
             for _va, addr, val, _n in self.flow(f).stores:
                 if val and vptr in val:
@@ -571,7 +591,7 @@ class Finder:
         at = self._fixed(cls)
         # its getters: virtuals of it, or the plain functions it is handed to (Fallout)
         got = {}
-        for k, f in enumerate(S64.vslots(p, self.model, cls)):
+        for k, f in enumerate(self._slots(cls)):
             t = self._getter_table(f) if f else None
             if t is not None:
                 got[k] = t, f
@@ -606,7 +626,8 @@ class Finder:
 
     def _in_table(self, v):
         """The id value of a load from the rule table, ``("?",)`` when the index is not followed; else None."""
-        if self.table is None or v[0] != "ld" or v[1][0] != "ix" or v[1][1] != const(self.table) or v[1][2] != 3:
+        if self.table is None or v[0] != "ld" or v[1][0] != "ix" or v[1][1] != const(self.table) \
+                or v[1][2] != self.SHIFT:
             return None
         return v[1][3] or ("?",)
 
@@ -620,12 +641,12 @@ class Finder:
         if i is not None:
             return [("id", i)]
         if v[0] == "vret":
-            s = _slot_call(v[1])
+            s = _slot_call(v[1], self.P)
             if s and s[0] in self.get_slots and self._is_manager(s[1]):
                 return [("id", i) for i in v[2][1] or (("?",),)]
             return None
-        if v[0] == "ld" and v[1][0] == "c" and self.table is not None and 0 <= v[1][1] - self.table < 8 * 256:
-            return [("id", const((v[1][1] - self.table) // 8))]
+        if v[0] == "ld" and v[1][0] == "c" and self.table is not None and 0 <= v[1][1] - self.table < self.P * 256:
+            return [("id", const((v[1][1] - self.table) // self.P))]
         if v[0] == "ret" and depth < 4:
             out = []
             objs, cast = self._uncast(v)
@@ -679,15 +700,7 @@ class Finder:
         straight to a mode's START). *slot*: another virtual's calls instead; [] where that is too common a one."""
         p, other = self.prog, slot is not None
         slot = self.slot if slot is None else slot
-        p._ensure()
-        tw = p.tw
-        want = np.uint32(0xF9400000 | slot << 10)
-        fns = set()
-        for i in np.nonzero((tw & np.uint32(0xFFFFFC00)) == want)[0].tolist():
-            rt = int(tw[i]) & 31
-            jumps = {0xD63F0000 | rt << 5, 0xD61F0000 | rt << 5, 0xD61F0200}        # blr, br, br x16
-            if any(int(w) in jumps for w in tw[i + 1:i + 24]):
-                fns.add(self.fn(p.tlo + 4 * i))
+        fns = self._slot_callers(slot)
         if other and len(fns) > 300:
             return []
         starts = self._overrides(slot)
@@ -699,15 +712,31 @@ class Finder:
                 if isinstance(target, int):
                     objs = args[0] if target in starts else None
                 else:
-                    objs = {s[1] for s in map(_slot_call, target) if s and s[0] == slot}
+                    objs = {s[1] for s in (_slot_call(t, self.P) for t in target) if s and s[0] == slot}
                 for v in sorted(objs or (), key=str):
                     out.append((va, f, v, self.rules_of(v)))
         return out
 
+    def _slot_callers(self, slot):
+        """The functions that load a pointer at a virtual table's entry *slot* and soon call through a register."""
+        p = self.prog
+        p._ensure()
+        tw, fns = p.tw, set()
+        for i in np.nonzero((tw & np.uint32(0xFFFFFC00)) == np.uint32(0xF9400000 | slot << 10))[0].tolist():
+            rt = int(tw[i]) & 31
+            jumps = {0xD63F0000 | rt << 5, 0xD61F0000 | rt << 5, 0xD61F0200}        # blr, br, br x16
+            if any(int(w) in jumps for w in tw[i + 1:i + 24]):
+                fns.add(self.fn(p.tlo + 4 * i))
+        return fns
+
+    def _named(self, va):
+        """``[(address, the site that makes it, how)]`` of the code that names *va*."""
+        return self.prog.address_sites(va)
+
     def _overrides(self, slot):
         out = set()
         for c in self.classes:
-            vs = S64.vslots(self.prog, self.model, c)
+            vs = self._slots(c)
             if slot < len(vs) and vs[slot]:
                 out.add(vs[slot])
         return out
@@ -717,15 +746,20 @@ class Finder:
         """``[(VA, function)]`` of every ``bl`` to *f* and every ``b`` out of another function into its start."""
         p = self.prog
         if self._tails is None:
-            p._ensure()
-            i = np.nonzero((p.tw & np.uint32(0xFC000000)) == np.uint32(0x14000000))[0]
-            d = (p.tw[i] & np.uint32(0x3FFFFFF)).astype(np.int64)
-            d = np.where(d >> 25, d - (1 << 26), d)
             self._tails = collections.defaultdict(list)
-            for a, t in zip((p.tlo + 4 * i).tolist(), (p.tlo + 4 * (i + d)).tolist()):
+            for a, t in self._branches():
                 self._tails[t].append(a)
         out = [(va, self.fn(va)) for va in p.callers(f)]
         return out + [(va, g) for va in self._tails.get(f, ()) for g in (self.fn(va),) if g != f]
+
+    def _branches(self):
+        """``(address, target)`` of every plain branch."""
+        p = self.prog
+        p._ensure()
+        i = np.nonzero((p.tw & np.uint32(0xFC000000)) == np.uint32(0x14000000))[0]
+        d = (p.tw[i] & np.uint32(0x3FFFFFF)).astype(np.int64)
+        d = np.where(d >> 25, d - (1 << 26), d)
+        return zip((p.tlo + 4 * i).tolist(), (p.tlo + 4 * (i + d)).tolist())
 
     def args_at(self, f, va):
         return next((args for a, _t, args in self.flow(f).calls if a == va), None)
@@ -936,8 +970,8 @@ class Finder:
                     got = [n for g, v in vals if v[0] == "ret" for one in self.flow(g).lists
                            if 2 * sum(n in self.by_id for n in one) > len(one) for n in one if n in self.by_id]
                 if len(got) > 1 and all(n in self.by_id for n in got):
-                    for k in range(0, 48, 8):
-                        for _a, u, _k in self.prog.address_sites(at - k):
+                    for k in range(0, 6 * self.P, self.P):
+                        for _a, u, _k in self._named(at - k):
                             self._lists.setdefault(self.fn(u), set()).update(got)
         return self._lists.get(f, set())
 
@@ -952,12 +986,12 @@ class Finder:
         """The functions worth reading for a store into field *off* of *objs*: the class's own, the ones those hand
         the object on to, the ones that make the field's address, and the ones a fixed object is handed to."""
         p = self.prog
-        todo = [(g, 0) for k, c in objs if k == "cls" for g in S64.vslots(p, self.model, c) if g]
+        todo = [(g, 0) for k, c in objs if k == "cls" for g in self._slots(c) if g]
         todo += [(o["ctor"], 0) for o in self.rule_at.values() if ("cls", o.get("class")) in objs and o.get("ctor")]
         seen = {}
         for k, at in objs:
             if k == "at":
-                for _a, u, _k in p.address_sites(at):
+                for _a, u, _k in self._named(at):
                     g = self.fn(u)
                     seen[g] = 9
                     todo += [(t, 1) for _va, t, args in self.flow(g).calls
@@ -970,10 +1004,15 @@ class Finder:
             if d < 3:
                 todo += [(t, d + 1) for _va, t, args in self.flow(g).calls
                          if isinstance(t, int) and args[0] == frozenset([("arg", 0)])]
+        fns = self._adds(off)
+        return sorted(set(seen) | (fns if len(fns) <= 400 else set()))
+
+    def _adds(self, off):
+        """The functions that make a field's address, *off* past a register."""
+        p = self.prog
         p._ensure()
         hit = np.nonzero((p.tw & np.uint32(0xFFFFFC00)) == np.uint32(0x91000000 | (off & 0xFFF) << 10))[0]
-        fns = {self.fn(va) for va in (p.tlo + 4 * hit).tolist()}
-        return sorted(set(seen) | (fns if len(fns) <= 400 else set()))
+        return {self.fn(va) for va in (p.tlo + 4 * hit).tolist()}
 
     # -- all of it
     def starts(self):
@@ -1081,8 +1120,12 @@ def start_facts(prog, model, objs, check=None):
     slot = spike3_rules.start_slots(prog, model, objs)[0]
     if slot is None:
         return {}, None
-    finder = Finder(prog, model, objs, slot, check)
-    out = {}
+    return start_lines(Finder(prog, model, objs, slot, check)), slot
+
+
+def start_lines(finder):
+    """``{mode id: [the table's start lines]}`` of what *finder* finds."""
+    out, slot = {}, finder.slot
     for mid, rows in sorted(finder.starts().items()):
         by = collections.OrderedDict()
         for va, cls, k in rows:
@@ -1096,7 +1139,7 @@ def start_facts(prog, model, objs, check=None):
             slot, ",".join("0x%x" % v for v in sorted(set(vas))[:4]), who) for (_n, who), vas in sorted(by.items())]
         if lines:
             out[mid] = lines
-    return out, slot
+    return out
 
 
 def setting_slots(facts, adj):

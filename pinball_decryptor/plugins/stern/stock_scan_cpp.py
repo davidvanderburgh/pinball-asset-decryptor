@@ -779,11 +779,16 @@ def read(prog, model=None, step=None, cancel=None):
                 if k == s_ for call in t.calls):
             start_slot = s_
             break
-    started, save_slots = {}, set()
+    started, found, save_slots = {}, {}, set()
     if a64:                                     # parity: dispatch, spike3_starts reads the 64-bit programs' starts
         say(0.47, "Finding what starts each mode")
         started, a64_start = spike3_starts.start_facts(prog, model, objs, check)
         save_slots = spike3_starts.setting_slots(facts, adj)
+        check()
+    else:                                       # parity: dispatch, spike2_starts reads the 32-bit programs' starts
+        from . import spike2_starts
+        say(0.47, "Finding what starts each mode")
+        found = spike2_starts.start_facts(prog, model, objs, (getter, getter_reg), check)
         check()
 
     # reset (crule): the slot whose overrides store the most award-like constants (strd)
@@ -852,6 +857,8 @@ def read(prog, model=None, step=None, cancel=None):
                     rid, ",".join("0x%x" % v for v in vas[:4]), slot, ", in %s" % by if by else ""))
         if mid == o["id"]:
             m.facts.extend(started.get(mid, ()))
+        if not any(f.startswith("start start:") and ", in " in f for f in m.facts):
+            m.facts.extend(found.get(o["obj"], ()))               # PAD-2826
         _mode_rows(prog, model, m, o, c, fs, roles, get_adj, adj, award_add, award_off,
                    timer_slots, tmodel, held, set(mode_classes), award_layout_)
         if a64:                                 # parity: dispatch, spike3_starts reads the 64-bit programs' starts

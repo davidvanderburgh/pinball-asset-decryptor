@@ -1,6 +1,5 @@
 """File-format detection + archive helpers for Spooky game files."""
 
-import functools
 import io
 import os
 import time
@@ -14,6 +13,7 @@ from ...core.extract_feed import NO_FEED
 from ...core.fat_fs import FatError, is_system_file
 from ...core.longpath import ext as _lp
 from ...core.project_carrier import is_ours, stash_path
+from ...core.zip_patch import PartialFile, ZipPlan, case_twins, with_twins
 from .games import (CARD_PROGRAMS, GAME_DB, KNOWN_GAMES, PKG_FILENAME_PATTERNS,
                     ZIP_GAME_PATTERNS)
 
@@ -382,45 +382,80 @@ def extract_tar_gz(tar_path, output_dir, progress_cb=None, only=None,
     return extracted
 
 
-def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None,
-               replace=None, extras=None):
-    """Create a ZIP archive from *source_dir*.  *pad_modes* as :func:`create_tar_gz` (PAD-1420:
-    Rick and Morty's game code is a ZIP; its ``pad/`` goes in the game's folder, and the rewrite
-    adds the runtime's line to its config.yaml).  A pinHeck card (PAD-1422, PAD-1423) has no
-    ``pad/`` folder: its ``rewrite(rel, data)`` turns the card's PRG into the modes PRG
-    (``rewrite.names``: the file names it takes, matched whatever their case).
-    *replace*: ``{relative path: bytes}`` written in place of those files
-    (PAD-2140: the Default Settings tab's templates).  A pinHeck card's *pad_modes* files (PAD-2134: the
-    person's sounds, ``(path on the card, file)``) go beside its PRG, in place of any there already."""
+def plan_tree(source_dir, src=None, same=(), pad_modes=None, replace=None, extras=None):
+    """The ZIP *source_dir* makes, as a :class:`core.zip_patch.ZipPlan` ready to be written (PAD-2811).
+
+    *src* is the original update's open zip and *same* the names in it whose file in the folder is still that one
+    (``core.zip_patch.unchanged``): those are copied over compressed as they are, and the maker's folder entries
+    stay.  A file gone from the folder is left out.
+
+    *pad_modes* as :func:`create_tar_gz` (PAD-1420: Rick and Morty's game code is a ZIP; its ``pad/`` goes in the
+    game's folder, and the rewrite adds the runtime's line to its config.yaml).  A pinHeck card (PAD-1422, PAD-1423)
+    has no ``pad/`` folder: its ``rewrite(rel, data)`` turns the card's PRG into the modes PRG (``rewrite.names``:
+    the file names it takes, matched whatever their case), and its *pad_modes* files (PAD-2134: the person's sounds)
+    go beside the PRG, in place of any there already.
+    *replace*: ``{relative path: bytes}`` written in place of those files (PAD-2140: the Default Settings tab's
+    templates).  *extras*: ``[(name, bytes or path, mode)]``, each in place of the tree's file of that name."""
+    plan = ZipPlan(src)
     all_files, _all_dirs = _scan_for_modes(source_dir, pad_modes)
-    if pad_modes and not pad_modes[2] and pad_modes[0]:
-        extras = list(extras or ()) + _pinheck_card_files(all_files, pad_modes)
-    all_files = _without_extras(all_files, extras)
+    folder = pad_modes[2] if pad_modes else None
+    extras = list(extras or ())
+    if pad_modes and not folder:
+        extras += _pinheck_card_files(all_files, pad_modes)
     replace = _less_extras(replace, extras)
-
-    total = len(all_files)
+    files, same, replace = with_twins(plan.namelist(), {rel.replace("\\", "/"): full for full, rel in all_files},
+                                      same, replace)
+    for arc, _src, _mode in extras:
+        files.pop(arc, None)
+    for name in plan.namelist():
+        if is_ours(name) or (name not in files and not name.endswith("/")) or (folder and name.startswith(folder + "/")):
+            plan.drop(name)
+    now = time.localtime()[:6]
+    if folder:
+        plan.put_folder(folder)
+        plan.put_folder(folder + "/modes")
+        extras = ([(folder + "/" + rel, data, mode) for rel, data, mode in pad_modes[0]]
+                  + list(pad_modes[3] if len(pad_modes) > 3 else ()) + extras)
+    for arc, data, mode in extras:
+        if isinstance(data, (bytes, bytearray)):
+            plan.put(arc, data, mode, now)
+        else:
+            plan.put_file(arc, data, mode, now)
     names = {n.upper() for n in getattr(pad_modes[1], "names", ())} if pad_modes else set()
-    with fast_deflate.ZipWriter(out_path) as zf:           # on every core (PAD-2767)
-        if pad_modes and pad_modes[2]:                     # a pinHeck card has no pad/ folder
-            _add_pad_modes_zip(zf, pad_modes)
-        for arc, src, fmode in extras or ():
-            zi = zipfile.ZipInfo(arc, time.localtime()[:6])
-            zi.external_attr = (0o100000 | fmode) << 16
-            zf.add(zi, src)
-        for i, (full, rel) in enumerate(all_files):
-            arc = rel.replace("\\", "/")
-            src = replace.get(arc)
-            if src is None and names and os.path.basename(rel).upper() in names:
-                with open(full, "rb") as fh:
-                    src = bytes(pad_modes[1](arc, fh.read()))
-            zf.add(zipfile.ZipInfo.from_file(full, arc), full if src is None else src,
-                   functools.partial(progress_cb, i + 1, total, rel) if progress_cb else None)
+    for arc, full in files.items():
+        data = replace.get(arc)
+        if data is None and arc.rsplit("/", 1)[-1].upper() in names:
+            with open(full, "rb") as fh:
+                old = fh.read()
+            data = bytes(pad_modes[1](arc, old))
+            if data == old:
+                data = None
+        st = os.stat(full)
+        mode = None if arc in plan else st.st_mode & 0o777      # the maker's, or this computer's for a new one
+        if data is not None:
+            plan.put(arc, data, mode, time.localtime(st.st_mtime)[:6])
+        elif arc not in same or arc not in plan:
+            plan.put_file(arc, full, mode)
+    return plan
 
 
-def lay_changes(lay, source_dir, changed, removed, pad_modes=None, replace=None, swaps=None, zipped=False):
+def create_zip(source_dir, out_path, progress_cb=None, pad_modes=None, replace=None, extras=None):
+    """The ZIP of *source_dir* alone, every file compressed (:func:`plan_tree` with no original)."""
+    with PartialFile(out_path) as out:
+        plan_tree(source_dir, pad_modes=pad_modes, replace=replace, extras=extras).write(out, progress_cb)
+
+
+def lay_changes(lay, source_dir, changed, removed, pad_modes=None, replace=None, swaps=None, zipped=False, original=()):
     """PAD-2770: what :func:`create_zip` (*zipped*) or :func:`create_tar` would pack that the original game has not,
-    into *lay* (core/lay_over.py).  *changed*, *removed*: the project's files against its baseline."""
+    into *lay* (core/lay_over.py).  *changed*, *removed*: the project's files against its baseline.  *original*: the
+    names in the original update, for a file it has under two names that differ only in case (PAD-2811)."""
     all_files, _dirs = _scan_for_modes(source_dir, pad_modes)
+    at = {rel.replace("\\", "/"): full for full, rel in all_files}
+    twins = case_twins(original, at)
+    all_files = all_files + [(at[old], new) for new, old in twins.items()]
+    changed = set(changed) | {new for new, old in twins.items() if old in changed}
+    gone = {r.casefold() for r in removed}
+    removed = list(removed) + [n for n in original if n not in removed and n.casefold() in gone]
     all_files, replace = _swap(all_files, swaps), _less_extras(replace, None)
     changed = set(changed) | set(swaps or ())
     names = set(getattr(pad_modes[1], "names", ())) if pad_modes else set()
@@ -470,26 +505,15 @@ def _pinheck_card_files(all_files, pad_modes):
     return [(base + f[0], f[1], f[2] if len(f) > 2 else 0o644) for f in pad_modes[0]]
 
 
-def _add_pad_modes_zip(zf, pad_modes):
-    """The custom modes' folder in a ZIP (PAD-1420), and their top files."""
-    import time
-    files, _rewrite, folder = pad_modes[:3]
-    now = time.localtime()[:6]
-    for d in (folder, folder + "/modes"):
-        zi = zipfile.ZipInfo(d + "/", now)
-        zi.external_attr = (0o40755 << 16) | 0x10
-        zf.add_folder(zi)
-    entries = [(folder + "/" + rel, src, fmode) for rel, src, fmode in files]
-    entries += list(pad_modes[3] if len(pad_modes) > 3 else ())
-    for arc, src, fmode in entries:
-        zi = zipfile.ZipInfo(arc, now)
-        zi.external_attr = (0o100000 | fmode) << 16
-        zf.add(zi, src)
-
-
 def create_tar_gz(source_dir, out_path, progress_cb=None, pad_modes=None,
                   replace=None, swaps=None, extras=None):
-    """Create a tar.gz archive from *source_dir*.  *pad_modes* (PAD-1417): ``(files, rewrite,
+    """Create a tar.gz archive from *source_dir*, all of it packed again.
+
+    parity: a tar.gz is one compressed stream over the whole game, so there are no separately packed files a Write
+    could copy from the original the way it does for the zips (:func:`plan_tree`); it is packed on every core instead
+    (PAD-2767).
+
+    *pad_modes* (PAD-1417): ``(files, rewrite,
     folder[, top])`` - the custom modes' ``pad/`` files (``[(rel, bytes or path, mode)]``) added
     under *folder* (beside main.x86_64: ``pad`` or ``uptest/pad``), any ``pad/`` the source has
     left out, and ``rewrite(rel, data) -> data`` run on every file (the launch lines, a Mono

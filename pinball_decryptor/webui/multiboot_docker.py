@@ -247,6 +247,7 @@ _PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
                   "pinball_decryptor/core/project_carrier.py",  # Spooky's formats.py imports it, and it the one above
                   "pinball_decryptor/core/rawdevice.py",
                   "pinball_decryptor/core/source_alias.py",    # PAD-2022: engine.py imports it
+                  "pinball_decryptor/core/zip_patch.py",       # PAD-2811: Spooky's formats.py writes its zips with it
                   "pinball_decryptor/plugins/stern/adjustments.py",
                   "pinball_decryptor/plugins/stern/editions.py",
                   "pinball_decryptor/plugins/stern/engine.py",

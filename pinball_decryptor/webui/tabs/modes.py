@@ -2257,7 +2257,9 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  feed_sounds=self._feed_sounds(project) if initials and pages else [],
                  feed_lights=self._feed_lights(project) if initials and pages else None,
                  feed_placeholder=_SF.PLACEHOLDER,                          # the Network tab shows the contract
-                 feed_contract=_SF.contract(url, initials) if asks else _SF.contract(url),
+                 feed_contract=(_SF.contract(url, initials) if asks else
+                                _SF.contract(url, getattr(self, "mfr", None)) if getattr(_SF, "BY_PLATFORM", False) else
+                                _SF.contract(url)),                 # PAD-2806: Stern's, what this platform sends
                  feed_live=live, feed_live_label=_SF.LIVE_LABEL, feed_live_tip=_SF.LIVE_TIP,
                  feed_live_note=_SF.LIVE_NOTE if on and live and kind != "err" else "",
                  feed_overlay_tip=_SF.OVERLAY_TIP)

@@ -829,7 +829,15 @@ html.bp-1100 .mach-remote { grid-template-columns: minmax(0, 1fr); }
 .hs-list .own .hs-who, .hs-list .own .hs-score { color: var(--ink-3, var(--ink-2)); font-weight: 400; }
 .hs-acts { width: 1%; padding-right: 10px !important; }
 .hs-acts div { display: grid; grid-template-columns: auto 78px; gap: 6px; }
-@container (max-width: 400px) { .hs-acts div { grid-template-columns: 78px; gap: 3px; } }
+@container (max-width: 400px) { .hs-acts div { grid-template-columns: 78px; gap: 3px; } .hs-full { display: block; white-space: normal; } }
+@container (max-width: 270px) {
+  .hs-list .hs-place { display: none; }
+  .hs-who { white-space: pre-wrap; }
+  .hs-list td { padding-left: 6px; }
+  .hs-acts { padding-right: 6px !important; }
+  .hs-acts div { grid-template-columns: 66px; }
+  .hs-acts .btn { padding-left: 4px; padding-right: 4px; }
+}
 .hs-full { font-weight: 400; color: var(--ink-2); }
 .mach-hist { display: flex; flex-direction: column; gap: 6px; min-width: 0; }   /* PAD-1790 */
 .mach-hist-t { border-collapse: collapse; width: 100%; font-size: 12px; }

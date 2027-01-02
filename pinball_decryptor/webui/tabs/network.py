@@ -133,6 +133,12 @@ def _game_name(game):
     """``deadpool_le`` -> ``Deadpool LE`` (PAD-1427: the card's game folder, said as a title)."""
     if not game:
         return ''
+    from ...core import net_look, trace_record
+    # PAD-2798: the other makers' machines name their game in one word ("GunsNRoses", "lab", "tbl")
+    known = (trace_record.TITLE_NAMES.get({'tbl': 'big_lebowski', 'lab': 'labyrinth'}.get(game, game))
+             or net_look.JJP_TITLES.get(game.lower()))
+    if known:
+        return known
     words = game.replace('-', '_').split('_')
     return ' '.join(w.upper() if w.lower() in ('le', 'pro', 'prem', 'se', 'ce') else w.capitalize()
                     for w in words if w)

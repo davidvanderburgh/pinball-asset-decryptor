@@ -520,3 +520,11 @@ def test_every_maker_offered_has_its_part():
         part = importlib.import_module("pinball_decryptor.plugins.%s.machine_scores" % kind)
         assert part.Scores and part.WHERE
     assert not H.offered("cgc") and not H.offered("pedretti")
+
+
+@pytest.mark.parametrize("game, said", [("GunsNRoses", "Guns N' Roses"), ("lab", "Jim Henson's Labyrinth"),
+                                        ("tbl", "The Big Lebowski"), ("halloween_78", "Halloween"),
+                                        ("alien", "Alien"), ("fallout_le", "Fallout LE")])
+def test_the_page_says_the_games_title(game, said):
+    from pinball_decryptor.webui.tabs.network import _game_name
+    assert _game_name(game) == said

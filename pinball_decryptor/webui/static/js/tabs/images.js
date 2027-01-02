@@ -28,6 +28,7 @@ import { PixelEditor } from "./pixel_edit.js";
 import { MakePicture } from "./make_picture.js";
 import { Repaint } from "./repaint.js";
 import { CutoutModal, CUTOUT_TIP } from "./cutout.js";
+import { DotClipModal, DOT_CLIP_TIP } from "./dot_clip.js";
 import { useWipe, useWipeOn, WipeCover, WipeSwitch } from "../core/wipe.js";
 import { FlipbookCanvas, useFlipbook } from "../core/flipbook.js";
 import { ThemeFade } from "../core/themefade.js";
@@ -841,6 +842,8 @@ export default function ImagesTab() {
             title=${CUTOUT_TIP}>Cut out…<//>` : null}
           ${prevRel && p.anim ? html`<${Button} drop size="sm" kind="ghost" icon="folder" onClick=${() => call("images.from_animation", prevRel)} disabled=${running}
             title=${ANIM_TIP}>Replace animation…<//>` : null}
+          ${prevRel && p.anim && p.anim.clip ? html`<${Button} size="sm" kind="ghost" icon="video" onClick=${() => call("images.dotclip_open", prevRel)} disabled=${running}
+            title=${DOT_CLIP_TIP}>Use a clip…<//>` : null}
           ${prevRel && p.make ? html`<${Button} size="sm" kind="ghost" icon="image" onClick=${() => call("images.mp_open", prevRel)}
             title=${MAKE_TIP}>Make a picture…<//>
             <${Button} size="sm" kind="ghost" icon="brush" onClick=${() => call("images.rp_open", prevRel)}
@@ -883,6 +886,7 @@ export default function ImagesTab() {
     ${pixel ? html`<${PixelEditor} rel=${pixel} onClose=${() => setPixel(null)} />` : null}
     ${s.mkpic && s.mkpic.open && !s.mkpic.target ? html`<${s.mkpic.repaint ? Repaint : MakePicture} d=${s.mkpic} />` : null}
     ${s.cutout && s.cutout.open ? html`<${CutoutModal} c=${s.cutout} ns="images" />` : null}
+    ${s.dot_clip ? html`<${DotClipModal} key=${s.dot_clip.rel} v=${s.dot_clip} />` : null}
     ${rename ? html`<${RenameModal} spec=${rename} onClose=${() => setRename(null)} />` : null}
     ${s.originals && s.originals.open ? html`<${OriginalsWindow} ns="images" o=${s.originals} />` : null}
   </div>${bar}</div>`;

@@ -278,9 +278,10 @@ class _Originals(dict):
         return dict.__getitem__(self, n)
 
 
-def room_for(assets_dir, era, rels, pics):
+def room_for(assets_dir, era, rels, pics, others=None):
     """How many of the pictures *pics* the game has room for as they are, in the places of *rels*: ``{"exact",
-    "away"}`` (away: those that go to the card's free page), or None when the source card is not at hand."""
+    "away", "left"}`` (away: those that go to the card's free page, left: the bytes still free there), or None when the
+    source card is not at hand.  *others*: ``{rel: file}`` of the other pictures replaced, which take room as well."""
     src = _source(assets_dir)
     if not src:
         return None
@@ -298,21 +299,42 @@ def room_for(assets_dir, era, rels, pics):
             art, _elf, data, size = read_picture_art(src)
             owned = {r.number for r in art.records}
         _CARD.clear()
-        _CARD.update(key=key, art=art, data=data, owned=owned, size=size, originals=_Originals(data, art))
+        _CARD.update(key=key, art=art, data=data, owned=owned, size=size, originals=_Originals(data, art), others={})
     from .sam_anim_assets import parse_png_stem
     from .spike1_images import FrontPage
     art = _CARD["art"]
     edits = {}
-    for rel, pic in zip(rels, pics):
+    for rel, pic in [(r, _picked(r, p)) for r, p in (others or {}).items() if r not in rels] + list(zip(rels, pics)):
         n = parse_png_stem(os.path.splitext(os.path.basename(rel))[0])
+        if pic is None or n not in _CARD["owned"] or n >= len(art.records):
+            continue
         rec = art.records[n]
-        if n in _CARD["owned"] and (rec.height, rec.width) == pic.shape:
+        if (rec.height, rec.width) == pic.shape:
             edits[n] = pic
+    mine = {n for n in (parse_png_stem(os.path.splitext(os.path.basename(r))[0]) for r in rels) if n in edits}
     front = FrontPage(art, _CARD["size"]) if _CARD["size"] else None
     plan = sam_anim.plan_write(_CARD["data"], art, _CARD["originals"], edits, _CARD["owned"],
                                spare=front if front is not None and front.free else None)
     # a plain picture (S.A.M. writes those the other way) always fits
-    return {"exact": len(pics) - sum(plan.how.get(n, "exact") != "exact" for n in edits), "away": len(plan.away & set(edits))}
+    return {"exact": len(pics) - sum(plan.how.get(n, "exact") != "exact" for n in mine), "away": len(plan.away & mine),
+            "left": front.room if front is not None else 0}
+
+
+def _picked(rel, path):
+    """The replacement *path* in shades, kept while the window is open; None when it can't be read."""
+    from PIL import Image
+
+    from .sam_anim_assets import from_image
+    try:
+        st = os.stat(path)
+        key = (path, st.st_mtime_ns, st.st_size)
+        if _CARD["others"].get(rel, (None,))[0] != key:
+            with Image.open(path) as im:
+                im.load()
+                _CARD["others"][rel] = (key, from_image(im))
+        return _CARD["others"][rel][1]
+    except Exception:                                   # noqa: BLE001 - Write says it of a picture it can't read
+        return None
 
 
 def forget_card():

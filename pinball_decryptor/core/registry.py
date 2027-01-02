@@ -1568,10 +1568,12 @@ class Manufacturer(ABC):
         """
         return 20.0, False
 
-    def dot_room(self, assets_dir, rels, pics):
+    def dot_room(self, assets_dir, rels, pics, others=None):
         """How many of the new pictures *pics* the game can hold as they are
-        in the places of *rels*: ``{"exact", "away"}`` (away: put in free
-        space elsewhere), or None when that can't be told (the default).
+        in the places of *rels*: ``{"exact", "away", "left"}`` (away: put in
+        free space elsewhere, left: the bytes still free there), or None
+        when that can't be told (the default).  *others*: ``{rel: file}`` of
+        the replacements other pictures have, which need room too.
         """
         return None
 

@@ -1296,9 +1296,9 @@ class SternManufacturer(Manufacturer):
         from . import dot_anims
         return dot_anims.pace_of(assets_dir, self._era, name)
 
-    def dot_room(self, assets_dir, rels, pics):
+    def dot_room(self, assets_dir, rels, pics, others=None):
         from . import dot_anims
-        return dot_anims.room_for(assets_dir, self._era, rels, pics)
+        return dot_anims.room_for(assets_dir, self._era, rels, pics, others)
 
     def dot_done(self):
         from . import dot_anims

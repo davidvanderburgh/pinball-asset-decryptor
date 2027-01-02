@@ -638,6 +638,11 @@ then work much as they do on Spike 2.
   of another size is scaled to fit. A frame busier than the bytes it had
   goes to free space in `image.bin` on every title but Ghostbusters, which
   has none (there it may lose shades, and the log says so).
+- **Use a clip** (Replace Images) turns a video or GIF into one of the game's
+  animations. Select any picture of the animation, press **Use a clip…**, pick
+  the file, then drag the ends and the box. You see it in dots before you keep
+  it. A clip longer than the animation is cut off or sped up, as you pick.
+  One Undo takes the whole animation back.
 - **Not in `image.bin`:** the power-up screen (title, version, language)
   draws with fonts built into the game program, so it doesn't change.
 - **The words on the DMD** (song names, prompts) are text: edit them on
@@ -729,6 +734,10 @@ needed, so a PC with WSL but no distro can emulate.
   wiring. The feed can also send the scores during a game. With initials ticked
   the display asks "Send scores?" after each game, then every player types
   initials on the game's own high score page.
+- **Use a clip** (Replace Images) turns a video or GIF into one of the game's
+  animations: select any picture of the animation, press **Use a clip…** and
+  pick the file. An animation can't grow on these games, so a film clip is
+  often drawn in 2 to 4 shades. A plain or still clip keeps more of them.
 - **All four sound-engine generations** work (24 titles, World Poker Tour
   to The Walking Dead); each was proven playing in PinMAME.
 - **No animation frames** on the 2006-2008 titles (World Poker Tour,

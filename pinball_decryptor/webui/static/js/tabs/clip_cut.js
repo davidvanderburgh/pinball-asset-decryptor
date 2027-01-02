@@ -95,9 +95,10 @@ export function lengthNote(fit, kept) {
 }
 
 // *high*: the picture's height at the most, in hundredths of the window's; the cutting room (PAD-2667) has its own
-// *onScene* (another place of a film) and *onProxy* (a copy to look at)
+// *onScene* (another place of a film) and *onProxy* (a copy to look at). *slotView*: drawn in place of the slot's picture
+// (PAD-2781, an animation in dots)
 export function Cutter({ clip, v, cut, setCut, plays, proxyFormat, high = 46, onScene = (t, box, all) => call("video.draft_scene", t, box, all),
-  onProxy = (id, fmt) => call("video.clipcut_proxy", id, fmt) }) {
+  onProxy = (id, fmt) => call("video.clipcut_proxy", id, fmt), slotView = null }) {
   const { part, box, whole } = cut;
   const video = useRef(null), canvas = useRef(null), head = useRef(null);
   const now = useRef({}); now.current = { part, box, whole, fit: v.fit };
@@ -141,7 +142,7 @@ export function Cutter({ clip, v, cut, setCut, plays, proxyFormat, high = 46, on
     const tick = () => {
       job = requestAnimationFrame(tick);
       const el = video.current, c = canvas.current, { part: p, box: b, whole: all, fit } = now.current;
-      if (!el || !c || el.readyState < 2) return;
+      if (!el || el.readyState < 2) return;
       if (on.current) {
         const kept = p.end - p.start, to = fit.how === "full" ? 0 : fit.seconds;
         el.playbackRate = fit.how === "stretch" && to ? Math.max(0.1, Math.min(8, kept / to)) : 1;
@@ -154,6 +155,7 @@ export function Cutter({ clip, v, cut, setCut, plays, proxyFormat, high = 46, on
         }
       }
       if (head.current) head.current.style.left = `${Math.min(1, el.currentTime / clip.seconds) * 100}%`;
+      if (!c) return;
       const g = c.getContext("2d"), vw = el.videoWidth, vh = el.videoHeight;
       if (!vw) return;
       if (all) {
@@ -189,9 +191,9 @@ export function Cutter({ clip, v, cut, setCut, plays, proxyFormat, high = 46, on
         </div>
       </div>
       <div class="cc-right">
-        <div class="cc-label">In the slot${v.sw ? html` <span class="mono muted">${`${v.sw} × ${v.sh}`}</span>` : null}</div>
+        ${slotView || html`<div class="cc-label">In the slot${v.sw ? html` <span class="mono muted">${`${v.sw} × ${v.sh}`}</span>` : null}</div>
         <canvas ref=${canvas} class="cc-slot" width=${Math.round(cw * dpr)} height=${Math.round(ch * dpr)} style=${`width:${cw}px;height:${ch}px`}></canvas>
-        <${Button} icon=${playing ? "stop" : "play"} disabled=${!src} onClick=${() => (playing ? stop() : play())}>${playing ? "Stop" : "Play the part"}<//>
+        <${Button} icon=${playing ? "stop" : "play"} disabled=${!src} onClick=${() => (playing ? stop() : play())}>${playing ? "Stop" : "Play the part"}<//>`}
         <${Seg} value=${whole ? "whole" : "box"} options=${SHAPES} onChange=${(x) => setCut({ whole: x === "whole" })} />
         ${whole ? html`<div class="small muted">Nothing is cut off. A picture of another shape gets black bars.</div>` : html`<div class="small muted">Drag the box to move it, or a corner to change its size.</div>`}
         <${Button} size="sm" title=${T.big} disabled=${whole} onClick=${() => setCut({ box: largest(k) })}>Biggest box<//>

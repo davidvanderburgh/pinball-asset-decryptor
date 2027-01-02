@@ -224,6 +224,10 @@ def patch(image, data, assets_dir, log=None, progress=None, cancel=None):
         else:
             log("  %s: %dx%d (%s, %d bytes)"
                 % (name, rec.width, rec.height, _FORMAT_WORDS[fmt], size))
+    kept = sum(plan.how.get(n) == "original" for n in edits)
+    simpler = sum(plan.how.get(n, "exact") not in ("exact", "original") for n in edits)
+    log("  %d frame(s): %d fit their animation's bytes as they are, %d fit with fewer shades, %d did not fit and keep "
+        "the game's own" % (len(edits), len(edits) - simpler - kept, simpler, kept))
     followers = len(plan.written) - len(edits)
     if followers > 0:
         log("  %d following delta frame(s) re-encoded on the new pictures"

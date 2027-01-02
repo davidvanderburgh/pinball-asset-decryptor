@@ -21,7 +21,7 @@ KEEP, FIT = "keep", "fit"       # the clip's own speed, or the whole stretch in 
 #: the looks tried in turn until the whole animation fits the room the game has for it: (shades used, dithered,
 #: smoothed).  A picture with less grain packs smaller.
 LOOKS = ((16, True, False), (16, False, False), (8, False, False), (6, False, False), (4, False, False),
-         (4, False, True), (3, False, True), (2, False, True))
+         (4, False, True), (3, False, True), (2, False, True))      # smoothed: 4 shades and fewer only
 _BAYER = (np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) + 0.5) / 16
 
 
@@ -54,6 +54,14 @@ def stretched(grey):
     if hi - lo < 8:                                 # one flat colour
         return grey
     return np.clip((grey.astype(np.float32) - lo) * (255.0 / (hi - lo)), 0, 255).astype(np.uint8)
+
+
+def balanced(grey):
+    """The pictures *grey* stretched, with as much of them above the middle shade as below: in two to four shades a dark
+    film would be black otherwise."""
+    v = stretched(grey).astype(np.float32) / 255
+    middle = min(max(float(np.median(v)), 0.02), 0.98)
+    return np.rint(255 * v ** min(max(np.log(0.5) / np.log(middle), 0.4), 2.5)).astype(np.uint8)
 
 
 def greys(source, start, end, box, size, count, fps, how=KEEP, cancelled=lambda: False):
@@ -129,16 +137,18 @@ def fitted(grey, fits, shades=16, dither=True, cancelled=lambda: False):
     """``(pictures, look, room)``: the *grey* pictures in the first of :data:`LOOKS` the game has room for.
     *fits(pictures)* says how many of them fit as they are, ``{"exact", "away"}``, or None when that cannot be told:
     the first look is taken then.  *room* is its answer for the look taken.  None when *cancelled* said to stop."""
-    soft, got = None, None
+    few, soft, got = None, None, None
     for look in LOOKS:
         levels, dithered, smooth = look
         if levels > shades or dithered and not dither:
             continue
         if cancelled():
             return None
+        if levels <= 4 and few is None:
+            few = balanced(grey)
         if smooth and soft is None:
-            soft = smoothed(grey)
-        pics = dots(soft if smooth else grey, shades, dithered, levels)
+            soft = smoothed(few)
+        pics = dots(soft if smooth else few if levels <= 4 else grey, shades, dithered, levels)
         got = (pics, look, fits(pics))
         if got[2] is None or got[2]["exact"] >= len(pics):
             break

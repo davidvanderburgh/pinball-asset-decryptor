@@ -583,6 +583,7 @@ VSTUB(glFlush, void)
 /* ---- GL_OES_EGL_image + the Spike 3 frame boundary --------------------- */
 #define MAXS3BO 65
 static unsigned tex_of_bo[MAXS3BO];
+extern long long pad_real_us(void) __attribute__((weak));   /* s3speed.so: the wall clock (PAD-2151) */
 extern unsigned pad_s3_bo_size(unsigned handle, unsigned *w, unsigned *h) __attribute__((weak));
 
 /* An EGL image made by s3egl.c is (void *)(0x5300000 + bo handle). */
@@ -667,7 +668,7 @@ static double s3_now(void)
 
 void pad_s3_present_bo(unsigned handle, unsigned w, unsigned h, unsigned disp)
 {
-    unsigned v[4];
+    unsigned v[5];
     /* PAD-1201: where a flip's time goes. Every ~10 s: flips per second per
      * screen and the share of the wall the game spent parked here waiting
      * for the renderer - near 0 means the game itself is the limit (qemu),
@@ -688,8 +689,9 @@ void pad_s3_present_bo(unsigned handle, unsigned w, unsigned h, unsigned disp)
         return;
     }
     v[0] = tex_of_bo[handle]; v[1] = w; v[2] = h; v[3] = disp;
+    v[4] = pad_real_us ? (unsigned)pad_real_us() : 0;        /* PAD-2803: when, for a video */
     frame_no++;
-    emit_u(PADGL_PRESENTTEX, v, 4);
+    emit_u(PADGL_PRESENTTEX, v, pad_real_us ? 5 : 4);
     hdr->frame_seq++;
     t0 = s3_now();
     if (!t_win) t_win = t0;

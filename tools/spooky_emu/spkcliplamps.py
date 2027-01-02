@@ -27,7 +27,7 @@ class Warden:
         self.path, self.last, self.was = os.path.join(rig, "vpxhw.state"), b"", None
         self.names = ["LED %d" % i for i in range(SLOTS)]
 
-    def tick(self):
+    def tick(self, _speed=1.0):
         try:
             with open(self.path, "rb") as f:
                 raw = f.read()
@@ -47,7 +47,7 @@ class Proc:
         self.rig = sppctl.Adapter(sppctl.Board(slot), rig)
         self.names, self.was = sorted(self.rig.lights()), None
 
-    def tick(self):
+    def tick(self, _speed=1.0):
         try:
             now = self.rig.lights()
         except (OSError, ValueError):
@@ -65,7 +65,7 @@ class Lamps:
             return None
         return {"base": [0, 0], "art": None, "names": self.board.names, "lamps": [], "radius": RADIUS, "glow": GLOW}
 
-    def tick(self):
+    def tick(self, _speed=1.0):
         return self.board.tick()
 
 

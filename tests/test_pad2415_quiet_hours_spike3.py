@@ -247,7 +247,7 @@ def test_the_tab_offers_it_on_spike_3():
     from pinball_decryptor.webui.tabs import svcmenu
     src = inspect.getsource(svcmenu)
     said = src.split('note="Spike 2 cards only."')                   # PAD-2531: RACE YOUR BEST was the last old row to
-    assert len(said) == 2 and "SM.DUEL_KEY and spike3" in said[0][-120:]     # PAD-2600: Duel alone says so now
+    assert len(said) == 2 and "(SM.DUEL_KEY, SM.TIMED_KEY) and spike3" in said[0][-120:]     # PAD-2600, PAD-2778: Duel and timed games say so now
     js = open(os.path.join(ROOT, "pinball_decryptor", "webui", "static", "js", "tabs", "svcmenu.js"),
               encoding="utf-8").read()
     assert js.count("<${QuietTimes}") == 2                           # the map's tile, and the list a Spike 3 game shows

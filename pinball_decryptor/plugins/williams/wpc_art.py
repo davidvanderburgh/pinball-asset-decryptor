@@ -5,8 +5,9 @@ Plain bytes in and out, no files and no GUI, so the Chicago Gaming remakes (the 
 Where the pictures are
 ----------------------
 * **Full screens.**  The graphics table (:mod:`.wpc_decode` finds it) has a 3-byte pointer for each *plane*: one bit a
-  dot, 128 x 32.  Two planes one after the other are the dark and the bright half of a picture in four shades
-  (shade = first + 2 x second); a few stand alone, in two shades.
+  dot, 128 x 32.  Two planes one after the other are the two halves of a picture in four shades, the bright
+  one (two thirds) and the dark one (one third): mostly in that order, see :mod:`.wpc_shades`.  A few stand alone, in
+  two shades.
 * **Animation frames.**  The animation table leads to sub-tables of plain bitmaps of any size up to the screen's, with
   one plane, both, or the two halves as two entries one after the other.
 
@@ -32,10 +33,12 @@ fit.
 import collections
 import functools
 import itertools
+import zlib
 
 import numpy as np
 
 from . import wpc_decode as _wd
+from .wpc_shades import DARK_FIRST
 
 WIDTH, HEIGHT = 128, 32
 PLANE = 512
@@ -50,8 +53,9 @@ _PAGE = _wd.PAGE_LENGTH
 
 _COLS = np.array([r * 16 + c for c in range(16) for r in range(32)])
 _ROWS = np.arange(PLANE)
-#: how a game keeps its animations going is not known, so this is the pace of PAD's own videos of them
-PACE = 8.0
+#: pictures a second: each animation has its own pace in the game's code; 20 timed in PinMAME went from 3 to 17, half
+#: of them faster than 11
+PACE = 10.0
 
 
 class ArtError(Exception):
@@ -65,7 +69,7 @@ Plane = collections.namedtuple("Plane", "index at size packing bits kind shown s
 #: one animation frame's bitmap.  *at*: its bytes; *stride*: bytes a row
 Bitmap = collections.namedtuple("Bitmap", "at width height stride")
 #: one picture the user sees.  *name*: ``pic0012-0013`` or ``anim003/frame000-001``; *planes*: entries of the graphics
-#: table or Bitmaps, the dark half first; *also*: other entries that show the same picture; *shades*: 2 or 4
+#: table or Bitmaps, in ROM order; *also*: other entries that show the same picture; *shades*: 2 or 4
 Picture = collections.namedtuple("Picture", "name width height planes also")
 
 
@@ -231,10 +235,19 @@ class Art:
         self.planes, self.pictures, self.runs, self.used = planes, pictures, runs, used
         self.packings = {p.packing for p in planes.values()}
 
+        #: names of the pictures whose first plane is the dark half
+        self.dark_first = {
+            name for name, p in pictures.items() if len(p.planes) == 2 and not isinstance(p.planes[0], Bitmap)
+            and zlib.crc32(planes[p.planes[0]].shown + planes[p.planes[1]].shown) in DARK_FIRST}
+
+    def order(self, pic):
+        """The bit of the shade that each of the picture's planes holds."""
+        return (0,) if len(pic.planes) == 1 else (0, 1) if pic.name in self.dark_first else (1, 0)
+
     def pixels(self, pic):
         """The picture as ``uint8 [height, width]``, shades 0 to ``shades(pic) - 1``."""
         out = np.zeros((pic.height, pic.width), np.uint8)
-        for n, plane in enumerate(pic.planes):
+        for n, plane in zip(self.order(pic), pic.planes):
             if isinstance(plane, Bitmap):
                 bits = np.frombuffer(self.raw, np.uint8, plane.stride * plane.height, plane.at)
                 bits = bits.reshape(plane.height, plane.stride)
@@ -310,7 +323,9 @@ def reread(art, raw):
         under = planes[n - 2].shown if n - 2 in planes else bytes(PLANE)
         planes[n] = Plane(n, at, size, packing, bits, kind, _over(bits, kind, under), True)
     rom.data = raw
-    return Art(raw, rom, art.table, planes, art.pictures, art.runs, art.used)
+    new = Art(raw, rom, art.table, planes, art.pictures, art.runs, art.used)
+    new.dark_first = art.dark_first
+    return new
 
 
 def _apart(spans):
@@ -647,9 +662,9 @@ def _smallest(bits, kind, packings):
 Written = collections.namedtuple("Written", "raw written moved over carried left")
 
 
-def halves(px, count):
-    """The *count* planes (128 x 32, packed) of a picture in shades 0 to 3 (0 to 1 for one plane)."""
-    return [np.packbits((px >> n) & 1, axis=1, bitorder="little") for n in range(count)]
+def halves(px, order):
+    """The planes (packed rows) of a picture in shades 0 to 3 (0 to 1 for one plane).  *order*: :meth:`Art.order`."""
+    return [np.packbits((px >> n) & 1, axis=1, bitorder="little") for n in order]
 
 
 def write(art, edits):
@@ -662,7 +677,7 @@ def write(art, edits):
         if np.array_equal(px, art.pixels(pic)):
             continue
         written.append(name)
-        bits = halves(px, len(pic.planes))
+        bits = halves(px, art.order(pic))
         if isinstance(pic.planes[0], Bitmap):
             for plane, new in zip(pic.planes, bits):
                 _into(raw, plane, new)

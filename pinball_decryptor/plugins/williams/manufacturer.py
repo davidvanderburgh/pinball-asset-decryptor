@@ -154,8 +154,9 @@ class WilliamsManufacturer(Manufacturer):
     def image_note(self):
         return ("The display shows 4 shades of one color, and some pictures "
                 "only 2. A replacement is scaled to the original's size and "
-                "its grays go to the nearest shade. Write names any picture "
-                "the game ROM has no room for.")
+                "its grays go to the nearest shade. A few pictures may show "
+                "their two middle shades swapped on the machine. Write names "
+                "any picture the game ROM has no room for.")
 
     def animation_frames(self, assets_dir):
         return wpc_images.frames_of(wpc_project.homes(assets_dir))

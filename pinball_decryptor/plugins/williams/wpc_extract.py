@@ -425,7 +425,7 @@ def _render_animation_mp4(frames, sub, anim_dir,
 
     WPC animations frequently store two planes per displayable frame
     as consecutive table entries (low plane then high plane), giving
-    4-shade brightness via the same ``(low + 2*high) / 3`` formula
+    4-shade brightness via the same ``(2*low + high) / 3`` formula
     as the full-frame scenes.  We detect pairs by matching consecutive
     frames on (width, height, h_off, v_off) -- when they match, we
     render the pair through :func:`dmd_render._render_planes` as a

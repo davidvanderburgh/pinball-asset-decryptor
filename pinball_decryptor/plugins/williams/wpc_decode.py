@@ -838,7 +838,7 @@ class VsiFrame:
     ``data_high`` is the HIGH plane *if* this frame came from a
     BicolorDirect (0xFF) header — in that case both planes are
     stored inline immediately after the 5-byte header, and the
-    pair forms one 4-shade displayable frame (``low + 2*high`` per
+    pair forms one 4-shade displayable frame (``2*low + high`` per
     pixel gives brightness levels 0..3).  For Monochrome (0x00)
     frames ``data_high`` is ``None``.
 

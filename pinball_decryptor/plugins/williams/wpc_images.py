@@ -152,7 +152,7 @@ def _check(art, done, edits):
                 raise wpc_art.ArtError("%s.png did not read back right from the new game ROM." % name)
             continue
         for planes in [pic.planes] + pic.also:
-            want.update(zip(planes, (h.tobytes() for h in wpc_art.halves(edits[name], len(planes)))))
+            want.update(zip(planes, (h.tobytes() for h in wpc_art.halves(edits[name], art.order(pic)))))
     for n, shown in want.items():
         if n not in loose and again.planes[n].shown != shown:
             raise wpc_art.ArtError("Picture %d did not read back right from the new game ROM." % n)

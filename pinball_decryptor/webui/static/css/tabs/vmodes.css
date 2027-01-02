@@ -571,6 +571,7 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 
 /* PAD-2783: a game from a sentence */
 .vmw-box { gap: 8px; }
+.vmw-box .nmw-words-row { display: flex; gap: 10px; align-items: center; }
 .vmw-plan { gap: 12px; }
 .vmw-head { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
 .vmw-head > label { min-width: 220px; }

@@ -1,23 +1,27 @@
 // Video modes: a game from a sentence (PAD-2783). The sentence, then what PAD made of it with the words it has no use
 // for, then the pictures and sounds as they come. Python half: webui/vmode_words_ui.py (the "words" key).
 
-import { html, useEffect, useState, Button, Check, Field, Icon, Modal, Note, Progress, Spinner, tip, call, cx, thumbUrl } from "../core/ui.js";
+import { html, useEffect, useRef, useState, Button, Check, Field, Icon, Modal, Note, Progress, Spinner, tip, call, cx, thumbUrl } from "../core/ui.js";
 
 const WRITER = "The first time, this downloads a 4 GB language model (Qwen3-4B, Apache 2.0). It runs on this PC.";
 
-/** The sentence's box and its button: at the top of New video mode, and in the window of its own. */
-export function SentenceBox({ w, onGo }) {
+export const PLAN_IT = "Turns the sentence into a game and shows you the plan. Nothing is painted until you say so.";
+
+/** The sentence's box: at the top of New video mode, whose main button plans it (*onText* hears what is typed), and in the
+ *  window of its own, with a button here. */
+export function SentenceBox({ w, onText, onEnter }) {
   const [text, setText] = useState((w && w.text) || "");
+  const box = useRef(null);
+  useEffect(() => { if (box.current) box.current.focus(); }, []);
   if (!w) return null;
   if (w.blocked) return html`<${Note} kind="warn">${w.blocked}<//>`;
-  const go = () => { if (text.trim()) { call("vmodes.vw_write", text); if (onGo) onGo(); } };
+  const go = () => { if (text.trim()) call("vmodes.vw_write", text); };
   return html`<div class="stack vmw-box">
-    <textarea class="nmw-brief" rows="2" value=${text} maxlength="400" placeholder=${w.example} aria-label="What happens in the game"
-      onInput=${(e) => setText(e.currentTarget.value)}
-      onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); go(); } }}></textarea>
+    <textarea ref=${box} class="nmw-brief" rows="2" value=${text} maxlength="400" placeholder=${w.example} aria-label="What happens in the game"
+      onInput=${(e) => { setText(e.currentTarget.value); if (onText) onText(e.currentTarget.value); }}
+      onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); go(); if (onEnter) onEnter(); } }}></textarea>
     <div class="nmw-words-row">
-      <${Button} icon="edit" disabled=${!text.trim()} onClick=${go}
-        title="Turns the sentence into a game and shows you the plan. Nothing is painted until you say so.">Plan it<//>
+      ${onText ? null : html`<${Button} icon="edit" disabled=${!text.trim()} onClick=${go} title=${PLAN_IT}>Plan it<//>`}
       <span class="small muted">${w.size ? WRITER : "Say who, where, and what to avoid, shoot or collect. Seconds, lives and points count too."}</span>
     </div>
   </div>`;

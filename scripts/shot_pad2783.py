@@ -2,7 +2,8 @@
 
     python scripts/shot_pad2783.py <repo> <out dir> <before|after> [light]
 
-Before: the New video mode window and the tab after it made one. After: see the steps in ``after``."""
+Before: the New video mode window and the tab after it made one. After: the sentence's box in that window, and the plan
+of a sentence it cannot use all of (this writes a real plan, about half a minute)."""
 import os
 import sys
 import tempfile
@@ -41,6 +42,14 @@ def main():
                 pg.click(".vm-new button:has-text('Make it')")
                 time.sleep(3)
                 pg.screenshot(path=os.path.join(out, "before_made.png"))
+            else:                           # a plan with words that no line of it uses, marked
+                pg.fill(".vmw-box textarea", "a cowboy rides his horse from a stampede of angry bulls while his "
+                                             "grandmother knits a scarf")
+                pg.screenshot(path=os.path.join(out, prefix + "_new-video-mode.png"))
+                pg.click(".vm-new button:has-text('Plan it')")
+                app.wait(lambda: (app.state("vmodes").get("words") or {}).get("plan"), 240)
+                time.sleep(1)
+                pg.screenshot(path=os.path.join(out, prefix + "_plan-left-out.png"))
             print("shot", prefix, "errors:", app.errors)
         finally:
             app.close()

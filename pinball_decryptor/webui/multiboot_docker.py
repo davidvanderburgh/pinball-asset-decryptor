@@ -210,92 +210,19 @@ _RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu", "ap_emu",
          # (mkjjpmodes.py and mkspkmodes.py, mkdpmulti.py, codemodes.py)
          "mode_ties", "proc_modes", "pb_modes")
 
-#: ...and the package's leaf modules a rig imports from a bare python3 (see
-#: plugins/__init__.py): mkbofmulti.py reads both programs' Godot pack
-#: directories with plugins.bof.pck_directory to make the delta that keeps a
-#: BOF multi-boot update under FAT32's 4 GiB (PAD-342).  The app's own copy
-#: is inside the bundle's archive, so the build ships these as files
-#: (installer/build_macos.sh) and they are staged from there.  'auto' sound
-#: decodes the game's own samples with plugins.bof.source_converter (and its
-#: QOA decoder): without them a Mac build's media step failed with an
-#: ImportError (COOLTOY, 2026-10-05).  Stern Spike 2's mkmulticard.py and
-#: selectmedia.py likewise import plugins.stern's validator bypass, sidx,
-#: ext4, adjustments, editions, factory_volume, shader_profile, explorer and
-#: engine modules (plus their core leaf dependencies) under the container's
-#: bare python3.
-_PACKAGE_FILES = ("pinball_decryptor/plugins/bof/pck_directory.py",
-                  "pinball_decryptor/plugins/bof/aes_py.py",
-                  "pinball_decryptor/plugins/bof/source_converter.py",
-                  "pinball_decryptor/plugins/bof/qoa_codec.py",
-                  "pinball_decryptor/core/atomic_file.py",     # source_alias writes through it
-                  "pinball_decryptor/core/audio.py",
-                  "pinball_decryptor/core/build_record.py",    # PAD-2332: engine.py imports it
-                  "pinball_decryptor/core/card_map.py",       # PAD-2341: rawdevice.py imports it (PAD-2347)
-                  "pinball_decryptor/core/card_mark.py",      # v2.76.0: rawdevice.py imports it
-                  "pinball_decryptor/core/checksums.py",
-                  "pinball_decryptor/core/extract_feed.py",
-                  "pinball_decryptor/core/colour_profile.py",
-                  "pinball_decryptor/core/ext4_reader.py",     # PAD-2426: explorer.py and ext4.py are built on
-                  "pinball_decryptor/core/partition_image.py",  # these two
-                  "pinball_decryptor/core/fat_fs.py",  # partition_image imports it
-                  "pinball_decryptor/core/ext4_used.py",
-                  "pinball_decryptor/core/fast_deflate.py",    # PAD-2767: Spooky's formats.py packs with it
-                  "pinball_decryptor/core/longpath.py",
-                  "pinball_decryptor/core/pad_temp.py",
-                  "pinball_decryptor/core/kept_bundle.py",     # PAD-2705: the one below keeps its pieces through it
-                  "pinball_decryptor/core/project_bundle.py",
-                  "pinball_decryptor/core/project_carrier.py",  # Spooky's formats.py imports it, and it the one above
-                  "pinball_decryptor/core/rawdevice.py",
-                  "pinball_decryptor/core/source_alias.py",    # PAD-2022: engine.py imports it
-                  "pinball_decryptor/plugins/stern/adjustments.py",
-                  "pinball_decryptor/plugins/stern/editions.py",
-                  "pinball_decryptor/plugins/stern/engine.py",
-                  "pinball_decryptor/plugins/stern/explorer.py",
-                  "pinball_decryptor/plugins/stern/ext4.py",
-                  "pinball_decryptor/plugins/stern/factory_volume.py",
-                  "pinball_decryptor/plugins/stern/formats.py",
-                  "pinball_decryptor/plugins/stern/games.py",
-                  "pinball_decryptor/plugins/stern/menu_settings.py",
-                  "pinball_decryptor/plugins/stern/progreloc.py",
-                  "pinball_decryptor/plugins/stern/shader_profile.py",
-                  "pinball_decryptor/plugins/stern/sidx.py",
-                  "pinball_decryptor/plugins/stern/sidx_append.py",
-                  # explorer.CardImage asks every card whether it is a Spike 3
-                  # one as it opens it (a function-level import): without
-                  # these two every Stern size check, preview and build on a
-                  # Mac died on "cannot import name 'spike3'" (PAD-1630)
-                  "pinball_decryptor/plugins/stern/spike3.py",
-                  "pinball_decryptor/plugins/stern/spike3_keys.py",
-                  "pinball_decryptor/plugins/stern/valpatch.py",
-                  # mkapmulti.py opens American Pinball's updates with the
-                  # plugin's key (PAD-2374)
-                  "pinball_decryptor/plugins/ap/games.py",
-                  # mks1multi.py opens Spike 1 cards and puts the menu in their
-                  # stock program (PAD-2514)
-                  "pinball_decryptor/core/staged_changes.py",
-                  "pinball_decryptor/core/one_look.py",        # PAD-2581: staged_changes imports it
-                  "pinball_decryptor/plugins/stern/spike1.py",
-                  "pinball_decryptor/plugins/stern/spike1_boot.py",
-                  "pinball_decryptor/plugins/stern/spike1_video_modes.py",
-                  # ...and mkcgcmulti.py opens Chicago Gaming's cards
-                  "pinball_decryptor/core/sparse_card.py",
-                  "pinball_decryptor/plugins/cgc/formats.py",
-                  "pinball_decryptor/plugins/cgc/games.py",
-                  "pinball_decryptor/plugins/cgc/mapped_edit.py",
-                  "pinball_decryptor/plugins/cgc/mods.py",
-                  "pinball_decryptor/plugins/cgc/video_modes.py",
-                  # Spooky's mkspkmulti.py reads and packs the updates with the
-                  # plugin's own detection and GPG layers (PAD-980)
-                  "pinball_decryptor/plugins/spooky/formats.py",
-                  "pinball_decryptor/plugins/spooky/games.py",
-                  "pinball_decryptor/plugins/spooky/gpg.py",
-                  # gpg.py looks gpg up with this stdlib-only finder (PAD-2033)
-                  "pinball_decryptor/core/host_gpg.py",
-                  # mkjjpmodes.py stamps the app's version on what it builds
-                  # (PAD-2321)
-                  "pinball_decryptor/__init__.py",
-                  # jjpmodes.c's room lights are the Spike 2 runtime's (PAD-2529)
-                  "tools/spike2_emu/modes/sdk/room_lights.h")
+#: The app's own package, every Python module of it: the tools import its
+#: readers and builders under the container's bare python3, as they do under
+#: WSL's on Windows, and a good many of those imports sit inside functions.
+#: This was a list of the modules the tools were known to need, and each one
+#: somebody forgot broke a Mac alone: spike3.py (PAD-1630), then used_copy.py,
+#: which stopped every Spike 2 build, and auto_update.py, whose change a card
+#: made on a Mac silently went without (PAD-2842).  The modules stay stdlib
+#: only where a tool reaches them (tests/test_rig_leaf_imports.py).
+_PACKAGE = "pinball_decryptor"
+
+#: ...and single files of rigs that are not staged whole: jjpmodes.c's room
+#: lights are the Spike 2 runtime's (PAD-2529).
+_EXTRA_FILES = ("tools/spike2_emu/modes/sdk/room_lights.h",)
 
 #: ...and folders of C source a rig compiles in the container: buildmods.sh
 #: links the video mode engine into the JJP mode runtime (PAD-2321).  Every
@@ -484,6 +411,32 @@ def mount_points(paths):
     return out
 
 
+def _package_modules(repo_src):
+    """Every Python module of the app's package under *repo_src*, as paths
+    from there with forward slashes."""
+    out = []
+    for folder, dirs, names in os.walk(os.path.join(repo_src, _PACKAGE)):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        rel = os.path.relpath(folder, repo_src).replace(os.sep, "/")
+        out += [rel + "/" + n for n in sorted(names) if n.endswith(".py")]
+    return out
+
+
+def _copy_changed(src, dst):
+    """Copy *src* to *dst* with its time, unless *dst* is that very file
+    already (size and time): the package is over a thousand modules, and a
+    copy is made before every run."""
+    have = os.stat(src)
+    try:
+        there = os.stat(dst)
+        if (there.st_size, int(there.st_mtime)) == (have.st_size, int(have.st_mtime)):
+            return
+    except OSError:
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(src, dst)
+    os.utime(dst, ns=(have.st_atime_ns, have.st_mtime_ns))
+
+
 def stage_rig(repo_src):
     """Copy the rigs out of *repo_src* into :func:`staged_repo`.
 
@@ -498,12 +451,10 @@ def stage_rig(repo_src):
             continue
         dst = os.path.join(dst_root, "tools", rig)
         shutil.copytree(src, dst, ignore=_SKIP, dirs_exist_ok=True)
-    for rel in _PACKAGE_FILES:
+    for rel in _package_modules(repo_src) + list(_EXTRA_FILES):
         src = os.path.join(repo_src, *rel.split("/"))
         if os.path.isfile(src):
-            dst = os.path.join(dst_root, *rel.split("/"))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(src, dst)
+            _copy_changed(src, os.path.join(dst_root, *rel.split("/")))
     for rel in _SOURCE_DIRS:
         src = os.path.join(repo_src, *rel.split("/"))
         dst = os.path.join(dst_root, *rel.split("/"))

@@ -3,7 +3,7 @@
 Spooky's gpg.py and the prerequisite check both look gpg up here.  It is its
 own leaf module because the macOS Multi-boot container imports Spooky's
 GPG layer from a bare stdlib python3 with only a few staged files
-(multiboot_docker._PACKAGE_FILES); prereqs.py, which pulls in the WSL
+(multiboot_docker.stage_rig); prereqs.py, which pulls in the WSL
 runtime, cannot go there (PAD-2033).
 """
 

@@ -485,6 +485,11 @@ def _audits(mfr):
     return machine_audits.offered(mfr.key)
 
 
+def _attract_sounds(mfr):
+    """PAD-2836: Stern's items carry a sound (PAD-1747); of the shared page's makers, JJP's do."""
+    return _on(mfr, "spike2", "spike3") or mfr.key == "jjp"     # parity: PAD-2836 the other runtimes play silent items
+
+
 CORE_ROWS = [
     ("Test a card before flashing it", lambda m: bool(m.capabilities.flash_image)),      # PAD-2605 every maker with Flash
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
@@ -497,6 +502,7 @@ CORE_ROWS = [
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Attract items with sound", _attract_sounds),        # PAD-1747 Stern, PAD-2836 JJP
     ("Mode boards", _mode_boards),
     ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
@@ -579,6 +585,7 @@ CORE_ROWS = [
     ("Translite", _core("translite")),           # PAD-2713 the same
     ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Timed game", _timed_game),                 # PAD-2778 Stern Spike 2 first
+    ("Ask about saved progress", lambda m: _on(m, "spike2", "spike3")),     # PAD-2829
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -742,6 +749,8 @@ CANT = [
      "these games have no Replace Images, so there is no animation to pick"),
     ("Timed game", {"CGC", "Pedretti", "Spike 1"},
      "a mode there is made of rules beside the game's own program, which keeps the start of a game and the end of a ball"),
+    ("Ask about saved progress", {"CGC", "Pedretti", "Spike 1"},
+     "our modes can't tell which player is signed in there, so there is no saved progress to ask about"),
     ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
     ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
     ("Ball save with its light, grace and limit in a mode", {"CGC", "Pedretti", "Spike 1"},
@@ -932,7 +941,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Record a clip", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie", "Music from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

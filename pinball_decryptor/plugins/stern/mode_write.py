@@ -4299,7 +4299,9 @@ def code_mode_list(project):
     try:
         VMB.refresh(project)                # PAD-1660: each video mode built into its code mode where it changed
         _battle_refresh(project)            # PAD-2078: the split flipper battle's code mode
-        return CM.list_code(project)
+        _question_refresh(project)          # PAD-2829: after the modes it asks for
+        from . import saved_question as SQ
+        return CM.list_code(project) + SQ.build_entry(project)
     except CM.CodeModeError as e:
         raise ModeWriteError(str(e)) from None
 
@@ -4705,3 +4707,13 @@ def _battle_refresh(project):
         BB.refresh(project)
     except SB.BattleError as e:
         raise ModeWriteError("Split Flipper Battle: %s" % e) from None
+
+
+def _question_refresh(project):
+    """PAD-2829: the saved progress question's code mode (:func:`.saved_question.refresh`), or the sentence why not as
+    this module's error."""
+    from . import saved_question as SQ
+    try:
+        SQ.refresh(project)
+    except SQ.SavedQuestionError as e:
+        raise ModeWriteError(str(e)) from None

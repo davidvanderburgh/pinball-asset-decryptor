@@ -1139,6 +1139,17 @@ Every player gets the same minutes of play, however often they drain.
 - **Change the minutes at the machine** with TIMED GAME in the service menu.
 - **Scores** of a timed game stay off the game's high scores and off Insider Connected. The score feed calls it a timed game, so League night and the mode leaderboards leave it out.
 
+### Ask about saved progress (Stern Spike 2 and 3)
+
+Custom modes can keep a player's progress between games, such as a story's
+chapter. This asks each player whether to use theirs.
+
+- **Make a mode that saves.** On the Modes tab, give a variable the reset **never: saved, each player's**. A player logged in to Insider Connected keeps their own progress. Everyone else's belongs to their player number.
+- **Switch the question on.** Tick **Ask about saved progress** on the Play options tab, then Write. It is off by default, and the option shows only when one of your modes saves progress.
+- **At the machine,** the question comes up at each player's first ball if they have something saved. Step with a flipper button, then press the Action button. Launching the ball also picks the answer shown, and Start still adds players.
+- **YES** carries on from what is saved. It is the answer shown first, and the one taken after 15 seconds.
+- **NO** starts that player from the beginning for this game. What was saved stays, and the next game asks again.
+
 ### Captions (Stern Spike 2 and 3)
 
 **Captions**, on the Play options tab, puts each callout's words on the game's
@@ -1175,6 +1186,11 @@ Pro 1.17; other games may differ a little from the machine.
 On Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and
 Dutch Pinball games, **Play** shows your own
 attract items.
+
+On Stern and Jersey Jack games each item can have a sound. Press the button
+that says **Silent** on its row and pick the clip's own sound or a sound file
+of yours. The sound stops when the item leaves the screen. On Jersey Jack
+games **Play** lets you hear it too.
 
 For a whole new game of your own, **Replace the game's attract** takes off
 every screen of the game's except its high score and champion screens, and
@@ -1471,7 +1487,7 @@ card image with every change since the extract, from every session.
 - **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
   Tick it, Write the card, then pick the machine in the AirPlay list, or on Android in an app that plays to
   DLNA speakers, such as BubbleUPnP. It works on Stern Spike 2 and Spike 3
-  games and on most Jersey Jack games. The music stops at Start.
+  games and on most Jersey Jack games, and the music stops at Start.
 - **Also play over Bluetooth** (Speaker page) plays any app on the phone, Spotify too, with no home network.
   A Spike 2 machine needs a USB Bluetooth adapter, such as a TP-Link UB500. A Spike 3 or Jersey Jack machine can use
   its own Bluetooth, or an adapter.

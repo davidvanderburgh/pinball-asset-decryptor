@@ -15,7 +15,9 @@ sys.path.insert(0, RIG)
 import clipcap  # noqa: E402
 import padsw  # noqa: E402
 from pinball_decryptor.core import game_clip as GC  # noqa: E402
+from pinball_decryptor.webui.emulate_jjp_replay import JJPReplayMixin  # noqa: E402
 from pinball_decryptor.webui.emulate_replay import MachineReplayMixin  # noqa: E402
+from pinball_decryptor.webui.emulate_replay_makers import BoFMachineReplayMixin  # noqa: E402
 
 
 def _spool(states):
@@ -121,10 +123,6 @@ def test_the_replay_films_at_4x_and_starts_over_slowly_when_the_pc_fell_behind()
 
 
 # ---- the time the app says ---------------------------------------------------------------------
-def test_only_a_spike_2_video_is_said_to_be_quick():
-    tab = MachineReplayMixin.__new__(MachineReplayMixin)
-    spike2 = types.SimpleNamespace(lines=["[sw] 10 ms +1a"])
-    spike3 = types.SimpleNamespace(lines=["[swmap] 0 1 2"])
-    boot, pace = tab._clip_pace(spike2)
-    assert boot + 600 * pace < 400
-    assert tab._clip_pace(spike3) == (120, 1.3)
+@pytest.mark.parametrize("card, most", [(MachineReplayMixin, 360), (BoFMachineReplayMixin, 360), (JJPReplayMixin, 900)])
+def test_a_ten_minute_video_is_said_to_be_quick_where_the_game_keeps_up(card, most):
+    assert most / 2 < card._CLIP_BOOT + 600 * card._CLIP_PACE < most

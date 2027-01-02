@@ -2,7 +2,9 @@
 (tools/spike2_emu/clipcap.py DrawnPace, tools/replay/xdamage.py, tools/jjp_emu/jjpaudiocap.py, the four replay runners)."""
 import io
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import types
 import wave
@@ -255,3 +257,56 @@ def test_the_jjp_page_shows_the_start_over():
     lines = [b"jjpreplayrun: this PC did not keep up; making the video again at normal speed\n", b"rig up\n"]
     tab._mr_drain(types.SimpleNamespace(stdout=io.BytesIO(b"".join(lines))))
     assert said.count("again") == 1
+
+
+@pytest.mark.parametrize("speed, fell, kept, film", [
+    (4.0, False, True, 4.0), (2.0, True, True, 2.0), (1.0, True, False, 1.0),
+    (4.0, False, False, 2.0),                   # the part is right at the start: not seen yet
+    (2.0, True, False, 1.0)])                   # it fell behind at 4x and has not been seen to recover
+def test_the_part_is_filmed_at_a_speed_the_game_was_seen_to_hold(speed, fell, kept, film):
+    assert clipcap.sure_speed(speed, fell, kept) == film
+
+
+# ---- a Godot game goes on while its sound waits (soundturn.c) ------------------------------------
+REPLAY = os.path.join(TOOLS, "replay")
+linux = pytest.mark.skipif(sys.platform != "linux", reason="a rig's own shell and libraries")
+
+
+@linux
+@pytest.mark.parametrize("env, loaded", [({"PAD_CLIP": "1:2"}, True), ({"SPK_CLIP": "1:2"}, True), ({}, False),
+                                         ({"PAD_CLIP": "1:2", "CLOCK_IN": "/in"}, False)])
+def test_the_sound_s_helper_is_loaded_only_while_filming(tmp_path, env, loaded):
+    r = subprocess.run(["bash", "-c", '. "$1/clock.sh"; replay_clock "$2" game >/dev/null; echo "$CLOCK_SO"', "-", REPLAY,
+                        str(tmp_path)], env={"PATH": os.environ["PATH"], "PAD_REPLAY_CLOCK": "1", **env},
+                       capture_output=True, text=True, check=True)
+    assert "padspeed.so" in r.stdout
+    assert ("soundturn.so" in r.stdout) == (tmp_path / "soundturn.so").exists() == loaded
+
+
+@linux
+@pytest.mark.skipif(not shutil.which("gcc"), reason="needs gcc")
+def test_another_thread_gets_the_lock_a_waiting_sound_thread_keeps_taking(tmp_path):
+    (tmp_path / "t.c").write_text("""
+#include <pthread.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+static int p[2];
+static void *sound(void *a) { static char b[4096]; for (;;) { pthread_mutex_lock(&m); write(p[1], b, 4096);
+    pthread_mutex_unlock(&m); } return a; }
+static void *ear(void *a) { static char b[4096]; for (;;) { usleep(5000); read(p[0], b, 4096); } return a; }
+int main(void) {
+    pthread_t t; struct timespec a, b; int i;
+    pipe(p); pthread_create(&t, 0, ear, 0); pthread_create(&t, 0, sound, 0); usleep(300000);
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    for (i = 0; i < 20; i++) { pthread_mutex_lock(&m); pthread_mutex_unlock(&m); usleep(1000); }
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    printf("%ld\\n", (b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000);
+    return 0;
+}""")
+    exe = tmp_path / "t"
+    subprocess.run(["gcc", "-O1", "-w", "-o", str(exe), str(tmp_path / "t.c"), "-lpthread"], check=True)
+    r = subprocess.run([str(exe)], env={"LD_PRELOAD": os.path.join(REPLAY, "soundturn_x86_64.so")}, capture_output=True,
+                       text=True, timeout=30, check=True)
+    assert int(r.stdout) < 1500 and not r.stderr     # 20 turns; at most a few writes of 5 ms before each

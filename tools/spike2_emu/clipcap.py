@@ -621,6 +621,13 @@ def open_pace(argv, opt):
     return DrawnPace(xdamage.Damage(opt("--x11"), opt("--netns")).count, replayclock.Block(block).gap)
 
 
+def sure_speed(speed, fell, kept):
+    """The speed to film at now that the part starts. *kept*: the game was seen to keep up at *speed*; *fell*: it fell
+    behind at a higher one. A part right at the start leaves no time to see either: 2x then. One that fell behind and was
+    not seen to recover goes at normal speed, because starting over would cost far more."""
+    return speed if kept else 1.0 if fell else min(speed, 2.0)
+
+
 def ask(ctl, line):
     if ctl:
         with open(ctl, "a") as f:
@@ -683,7 +690,7 @@ def main(argv):
         lamps = None
 
     # -- up to the stretch
-    asked, fast, looking = False, False, False
+    asked, fast, looking, fell = False, False, False, False
     jumps = landed = watched = ready = False        # DrawnPace's look at normal speed
     jump_ms = JUMP_MS if speed == 1 else JUMP_LOOK_MS if pace.wants_base else JUMP_FAST_MS
     while True:
@@ -725,9 +732,10 @@ def main(argv):
                     ask(ctl, "speed %g" % speed)            # during the jump: taken up when it lands
             if (fast or speed == 1) and s.get("jump") is None and s.get("speed", 1.0) == speed and not s.get("paused"):
                 if clock.at(time.monotonic()) >= lo - LEAD_MS:
-                    if not (pace and pace.wants_base and speed > 2 and not pace.kept):
+                    k = sure_speed(speed, fell, pace.kept) if pace and pace.wants_base else speed
+                    if k == speed:
                         break
-                    speed /= 2                              # a part right at the start: no time to see it keep up
+                    speed = k
                     say("not seen to keep up before this part: going on at %gx" % speed)
                     ask(ctl, "speed %g" % speed)
                     continue
@@ -736,6 +744,7 @@ def main(argv):
                     pace.film(True)
                     pace.rest = True                        # it has only just changed its speed
                 if pace and speed > 1 and pace.behind(speed):
+                    fell = True
                     speed = max(1.0, speed / 2)
                     say("this PC does not keep up: going on at %gx" % speed)
                     ask(ctl, "speed %g" % speed)

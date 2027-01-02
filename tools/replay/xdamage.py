@@ -124,5 +124,5 @@ class Damage:
 if __name__ == "__main__":
     d = Damage(sys.argv[1], int(sys.argv[3]) if len(sys.argv) > 3 else None)
     time.sleep(float(sys.argv[2]))
-    print("%.1f pictures a second" % (d.count() / float(sys.argv[2])))
+    print("%.1f pictures a second" % (d.count() / float(sys.argv[2])), flush=True)
     os._exit(0)

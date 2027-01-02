@@ -2059,6 +2059,8 @@ struct kit_menu {
     /* while it is open */
     int open, at, top, taken, fresh;         /* taken: 1 + the item last picked (0 none); fresh: not yet answered */
     int film;                                /* PAD-1464: open, waiting for the game's start film to end */
+    int first;                               /* PAD-2829: set by the app's saved progress question: every other menu
+                                              * waits for it as for the film (pm_start_busy) */
     unsigned long t0;
     uint64_t left, right, pick, action, buttons;   /* the button shots (pm_shot), resolved at the open */
     /* on the glass */
@@ -2066,6 +2068,12 @@ struct kit_menu {
     long shown_secs;
     const char *shown_head;
 };
+
+/* something else has the glass at the game's start */
+static KIT_UNUSED int kit_menu_waits(const struct kit_menu *m)
+{
+    return m->first ? pm_start_film() : pm_start_busy();
+}
 
 static KIT_UNUSED void kit_menu_init(struct kit_menu *m, const char *scene, const char *node)
 {
@@ -2156,7 +2164,7 @@ static KIT_UNUSED int kit_menu_open(struct kit_menu *m, const char *head, const 
     m->fresh = 0;
     m->t0 = pm_ms();
     m->open = 1;
-    m->film = pm_start_film();               /* PAD-1464: under the game's start film it waits (kit_menu_tick) */
+    m->film = kit_menu_waits(m);             /* PAD-1464: under the game's start film it waits (kit_menu_tick) */
     k = m->buttons && !m->film ? pm_button_hide(m->buttons) : 0;
     pm_log("menu %s: open \"%s\", %d items, on %d, %lu ms, hold %s, buttons %s%s, %d held back from the game", m->node,
            m->head, n, m->at + 1, ms, hold == KIT_MENU_HOLD_SCOOP ? "scoop" : hold == KIT_MENU_HOLD_LANE ? "lane" : "none",
@@ -2266,7 +2274,7 @@ static KIT_UNUSED int kit_menu_tick(struct kit_menu *m)
     char foot[64];
     kit_menu_find(m);
     if (m->open && m->film && pm_in_game()) {
-        if (pm_start_film()) m->t0 = pm_ms();                    /* PAD-1464: its time waits for the film */
+        if (kit_menu_waits(m)) m->t0 = pm_ms();                  /* PAD-1464: its time waits for the film */
         else {
             m->film = 0;
             m->t0 = pm_ms();

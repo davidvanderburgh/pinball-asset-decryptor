@@ -1552,6 +1552,10 @@ int pm_display_priority(unsigned p)
 }
 int pm_display_covered(void) { return covered; }      /* PAD-658: held or not (a note looks too) */
 int pm_start_film(void) { return in_game && start_film; }   /* PAD-1464 */
+int pm_start_busy(void) { return pm_start_film(); }          /* PAD-2829: nobody is asked on the desk */
+int pm_saved_ask(int on) { (void)on; return 0; }
+int pm_saved_use(unsigned player, int on) { (void)player; return on != 0; }
+int pm_saved_using(unsigned player) { (void)player; return 1; }
 int pm_game_words(void) { return in_game && game_words; }   /* PAD-662 */
 int pm_end_holding(unsigned ms)
 {

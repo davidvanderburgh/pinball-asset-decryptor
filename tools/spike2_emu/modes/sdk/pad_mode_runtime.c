@@ -14104,6 +14104,9 @@ static void acc_tick(void);                 /* PAD-1589, below */
 static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
+static void sv_ask_tick(void);                 /* PAD-2829: use it or not */
+static int sv_asking(void);
+static void sv_shot(uint64_t mask);
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
 static void race_tick(void), race_arm(void);   /* PAD-2461: RACE YOUR BEST, below */
@@ -14154,6 +14157,7 @@ static void on_tick(pm_reg *r)
     sound_ducks_tick();                       /* PAD-678: a duck after the fades, which end it */
     mgain_tick();                             /* PAD-1909: the music modes' loudness rows, after both */
     sound_swaps_tick();                       /* item 163: swapped carrier keys come back */
+    sv_ask_tick();                            /* PAD-2829: before the events, which wait for a player's answer */
     events_deliver();
     rec_watch();                              /* PAD-1787: tilts, ball starts, the player up, to the recorder */
     trace_tick();                             /* PAD-1786: after the events, so a game_start is seen this tick */
@@ -14227,6 +14231,7 @@ static void deliver_shot(uint64_t mask)
     int n = 0, i, j;
     shot_claim = -1;
     shot_delivering = 1;
+    sv_shot(mask);                           /* PAD-2829: the ball is in play */
     ftq_shot(mask);                          /* Simon (2026-12-12): FLIPPER TECHNIQUES flashes a shot's inserts */
     if (!n_layers) {
         EACH_MODE(m) if (m->shot) HL_CB(m, m->shot(mask));
@@ -22984,7 +22989,7 @@ static const hook_fn site_event_hooks[N_SITE_EVENTS] = {
 static void events_deliver(void)
 {
     const struct pm_mode *m;
-    int i, j;
+    int i, j, asking = sv_asking();
     if (!(can & PM_CAN_EVENTS)) return;
     for (i = 0; i < n_event_names; i++) {
         unsigned id = event_names[i].id, now, n;
@@ -22992,6 +22997,8 @@ static void events_deliver(void)
         now = event_fired[id];
         n = now - event_delivered[id];
         if (!n) continue;
+        /* PAD-2829: a player asked about their saved progress: the modes' game and ball begin with the answer */
+        if (asking && (str_eq(event_names[i].name, "game_start") || str_eq(event_names[i].name, "ball_start"))) continue;
         /* two names for one id deliver once */
         for (j = 0; j < i && !(event_names[j].armed && event_names[j].id == id); j++) ;
         if (j < i) continue;
@@ -45598,7 +45605,18 @@ static void mset_arm(void)
  *   on                          the card's modes keep saved progress
  *   clear <the row's value>     the SAVED PROGRESS row (an address, or MSET_BASE + 4k on the shared rows)
  *   users <manager> <A> <B>     where the game keeps its players' Insider logins (coop_play.insider_users)
- *   nvm <dir>                   the game's settings generations (/data/nv/<title>/NVM): see "the row put back to Keep" */
+ *   nvm <dir>                   the game's settings generations (/data/nv/<title>/NVM): see "the row put back to Keep"
+ *
+ * USE IT OR NOT (PAD-2829, PokeyCat: "select whether or not to use save progress when starting a game", as Dungeons and
+ * Dragons and Venom ask). A mode that asks (pm_saved_ask, every tick: the app's own saved_question.c, on the card when
+ * Play options has it ticked) gives each player with something saved a question at their first ball. Until the answer
+ * (SV_ASK) the values read are the saved ones and a change is kept aside in memory (sv_tmp). YES puts the changes in the
+ * store and the game goes on as it always did. NO (SV_FRESH): that player's values start over, their changes go to
+ * sv_tmp alone for the rest of the game, and the store - so the next game's YES - is untouched. Player 0's values are
+ * everyone's: no answer changes them. The game's start and the ball's start reach the modes after the answer
+ * (events_deliver), so a mode that begins on its saved chapter begins on the right one. Asked only while a ball is new
+ * (sv_ball: from its start to its first shot), never with a ball in play, whose flippers the question would take: a
+ * player who logs in during a ball is asked at their next one. */
 #define SAVED_MAX      16384
 #define SAVED_KEY_MAX  48
 #define SAVED_OWNER_MAX 40
@@ -45627,6 +45645,23 @@ static int sv_clear_boot;                         /* a value has settled since b
 static int sv_clear_own;                          /* the row reads the runtime's own Keep */
 static pm_addr sv_mgr;                            /* saved.cfg `users` */
 static unsigned sv_off;
+/* PAD-2829: each player's answer this game, and the values of a game that leaves the store alone */
+enum { SV_USE, SV_ASK, SV_FRESH };
+#define SAVED_TMP_MAX 4096
+#define SV_SERVE_MS 3000ul                        /* co-op's own steps come before its serve: waited for this long */
+#define SV_ASK_MOST_MS 90000ul                    /* in play this long with no answer: the saved progress is used */
+static char sv_tmp[SAVED_TMP_MAX + 1];            /* `x<player> key value` lines */
+static long sv_tmp_len;
+static unsigned char sv_st[5];
+static char sv_for[5][SAVED_OWNER_MAX];           /* whose progress the answer was about */
+static unsigned sv_fresh_n, sv_fresh_no[5];       /* a NO's number: part of that player's stamp */
+static int sv_asks;                               /* a mode asks the question */
+static unsigned sv_games, sv_overs;               /* the game's start and end events, as last counted */
+static int sv_over = 1;                           /* no game since the last one ended */
+static unsigned long sv_start_ms, sv_ask_ms;      /* the game's start; the time in play with a question open */
+static unsigned long sv_ask_at;
+static unsigned sv_balls, sv_up;                  /* the ball start events counted, the player up */
+static volatile int sv_ball;                      /* the ball up has made no shot yet */
 
 /* key: 1..SAVED_KEY_MAX-1 of letters, digits and _ . : - (tests lift it verbatim) */
 static int sv_key_ok(const char *k)
@@ -45707,6 +45742,43 @@ static long sv_put_in(char *b, long n, long cap, const char *owner, const char *
     return o;
 }
 
+/* 1 when owner has any value in the text b (tests lift it verbatim) */
+static int sv_has(const char *b, long n, const char *owner)
+{
+    long i = 0;
+    while (i < n) {
+        long e = i, j = i;
+        unsigned k;
+        while (e < n && b[e] != '\n') e++;
+        for (k = 0; owner[k] && j < e && b[j] == owner[k]; k++, j++) ;
+        if (!owner[k] && j < e && b[j] == ' ') return 1;
+        i = e + 1;
+    }
+    return 0;
+}
+
+/* owner's first line taken out of the text b: its key and value, 1; 0 when there is none (tests lift it verbatim) */
+static int sv_take_line(char *b, long *n, const char *owner, char *key, long long *v)
+{
+    long i = 0, j, e, k;
+    while (i < *n) {
+        unsigned o;
+        for (e = i; e < *n && b[e] != '\n'; e++) ;
+        for (o = 0, j = i; owner[o] && j < e && b[j] == owner[o]; o++, j++) ;
+        if (!owner[o] && j < e && b[j] == ' ') {
+            for (j++, k = 0; j < e && b[j] != ' ' && k < SAVED_KEY_MAX - 1; j++) key[k++] = b[j];
+            key[k] = 0;
+            if (!sv_get_in(b + i, e - i, owner, key, v)) *v = 0;
+            if (e < *n) e++;
+            for (k = e; k < *n; k++) b[i + k - e] = b[k];
+            *n -= e - i;
+            return 1;
+        }
+        i = e + 1;
+    }
+    return 0;
+}
+
 /* player p's owner: m (p 0), u<their Insider login> while they are logged in, else p<n> (tests lift it) */
 static void sv_owner_of(unsigned p, const unsigned char *login, char *out, unsigned cap)
 {
@@ -45763,24 +45835,10 @@ static void sv_flush(const char *why)
     say("saved progress: %s written (%ld bytes, %s)", SAVED_FILE, sv_len, why);
 }
 
-long long pm_saved_get(const char *key, unsigned player, long long dflt)
+/* a value into the store, written to the card soon: 1 kept */
+static int sv_store(const char *owner, const char *key, long long value)
 {
-    char owner[SAVED_OWNER_MAX];
-    long long v;
-    if (!sv_on || player > 4 || !sv_key_ok(key)) return dflt;
-    sv_owner(player, owner, sizeof owner);
-    return sv_get_in(sv_buf, sv_len, owner, key, &v) ? v : dflt;
-}
-
-int pm_saved_put(const char *key, unsigned player, long long value)
-{
-    char owner[SAVED_OWNER_MAX];
-    long long had;
-    long n;
-    if (!sv_on || player > 4 || !sv_key_ok(key)) return 0;
-    sv_owner(player, owner, sizeof owner);
-    if (sv_get_in(sv_buf, sv_len, owner, key, &had) && had == value) return 1;
-    n = sv_put_in(sv_buf, sv_len, SAVED_MAX, owner, key, value);
+    long n = sv_put_in(sv_buf, sv_len, SAVED_MAX, owner, key, value);
     if (n < 0) {
         say("saved progress: %s's %s cannot be kept", owner, key);
         return 0;
@@ -45793,6 +45851,196 @@ int pm_saved_put(const char *key, unsigned player, long long value)
     return 1;
 }
 
+/* PAD-2829: player p's answer: 1 the saved progress is used (what changed while they were asked is kept), 0 this game
+ * starts over and leaves the store alone */
+static void sv_use(unsigned p, int on, const char *why)
+{
+    char tmp[4], owner[SAVED_OWNER_MAX], key[SAVED_KEY_MAX];
+    long long v;
+    int was = sv_st[p];
+    if (was == (on ? SV_USE : SV_FRESH)) return;
+    pm_snprintf(tmp, sizeof tmp, "x%u", p);
+    sv_owner(p, owner, sizeof owner);
+    while (sv_take_line(sv_tmp, &sv_tmp_len, tmp, key, &v))
+        if (on && was == SV_ASK) sv_store(owner, key, v);
+    sv_st[p] = on ? SV_USE : SV_FRESH;
+    if (!on) sv_fresh_no[p] = ++sv_fresh_n;
+    str_copy(sv_for[p], sizeof sv_for[p], owner, sizeof owner);
+    say("saved progress: player %u (%s) %s (%s)", p, owner,
+        on ? "plays on from what is saved" : "starts over this game - what is saved stays as it is", why);
+}
+
+/* a game begins: every player with something saved is to be asked, when a mode asks */
+static void sv_game_begins(void)
+{
+    char owner[SAVED_OWNER_MAX];
+    unsigned p;
+    sv_tmp_len = 0;
+    sv_start_ms = pm_ms();
+    sv_ask_ms = 0;
+    for (p = 1; p <= 4; p++) {
+        sv_owner(p, owner, sizeof owner);
+        str_copy(sv_for[p], sizeof sv_for[p], owner, sizeof owner);
+        sv_st[p] = sv_asks && sv_has(sv_buf, sv_len, owner) ? SV_ASK : SV_USE;
+        if (sv_st[p] == SV_ASK) say("saved progress: player %u (%s) has some - asked at their first ball", p, owner);
+    }
+}
+
+/* what a player's answer is once the owner of their progress is another one (tests lift it verbatim): a login with
+ * something saved is asked; anyone else keeps the answer given, and a question with nothing saved is no question */
+static int sv_next(int st, int login, int changed, int has)
+{
+    if (changed && login && has) return SV_ASK;
+    if (st == SV_ASK && !has) return SV_USE;
+    return st;
+}
+
+/* a shot, before the modes hear it: a cabinet button's is not the ball (the button shots' names all say so) */
+static void sv_shot(uint64_t mask)
+{
+    uint64_t rest;
+    if (!sv_asks || !sv_ball) return;
+    for (rest = mask & ~(uint64_t)1; rest; rest &= rest - 1) {
+        const char *n = pm_shot_name(rest & (~rest + 1));
+        int i, button = 0;
+        for (i = 0; n && n[i] && !button; i++) button = str_starts(n + i, "button");
+        if (!button) { sv_ball = 0; return; }
+    }
+}
+
+/* each tick, before the events reach the modes: a game's start, a login, a question nobody answers */
+static void sv_ask_tick(void)
+{
+    static int gs = -2, go, bs;
+    static unsigned gen;
+    unsigned p, n, up = pm_player(), cleared = gen != sv_gen;
+    unsigned long now = pm_ms();
+    if (!sv_on || !sv_asks) return;
+    if (gs == -2) { gs = pm_event("game_start"); go = pm_event("game_over"); bs = pm_event("ball_start"); }
+    n = go >= 0 ? event_count(go) : 0;
+    if (n != sv_overs || (go < 0 && !up)) sv_over = 1;
+    sv_overs = n;
+    n = gs >= 0 ? event_count(gs) : 0;
+    if (n != sv_games || (sv_over && up)) sv_game_begins();     /* (either may come first: nobody has answered yet) */
+    sv_games = n;
+    if (!up) return;
+    sv_over = 0;
+    gen = sv_gen;
+    n = bs >= 0 ? event_count(bs) : 0;
+    if (n != sv_balls || up != sv_up) sv_ball = 1;
+    sv_balls = n;
+    sv_up = up;
+    for (p = 1; p <= 4; p++) {
+        char owner[SAVED_OWNER_MAX];
+        int st, changed;
+        sv_owner(p, owner, sizeof owner);
+        changed = !str_eq(owner, sv_for[p]);
+        if (!changed && !(cleared && sv_st[p] == SV_ASK)) continue;      /* (the store is read only when it matters) */
+        st = sv_next(sv_st[p], owner[0] == 'u', changed, sv_has(sv_buf, sv_len, owner));
+        if (st == SV_ASK && sv_st[p] != SV_ASK && p == up && !sv_ball) continue;      /* at their next ball */
+        if (st == SV_ASK && sv_st[p] != SV_ASK) {               /* logged in during the game */
+            char tmp[4], key[SAVED_KEY_MAX];
+            long long v;
+            pm_snprintf(tmp, sizeof tmp, "x%u", p);
+            while (sv_take_line(sv_tmp, &sv_tmp_len, tmp, key, &v)) ;
+            say("saved progress: player %u is %s now, with something saved - asked", p, owner);
+            sv_ask_ms = 0;
+        }
+        if (st == SV_USE && sv_st[p] == SV_ASK) { sv_use(p, 1, "nothing is saved for them"); continue; }
+        str_copy(sv_for[p], sizeof sv_for[p], owner, sizeof owner);
+        sv_st[p] = (unsigned char)st;
+    }
+    if (sv_st[up] == SV_ASK && !sv_ball) sv_use(up, 1, "the ball is in play");
+    if (sv_st[up] == SV_ASK && pm_in_game() && !ci.holding && !pm_start_film()) {
+        if (sv_ask_at && now - sv_ask_at < 1000ul) sv_ask_ms += now - sv_ask_at;
+        sv_ask_at = now | 1ul;
+        if (sv_ask_ms > SV_ASK_MOST_MS) { sv_ask_ms = 0; sv_use(up, 1, "no answer"); }
+    } else {
+        sv_ask_at = 0;
+        if (sv_st[up] != SV_ASK) sv_ask_ms = 0;
+    }
+}
+
+/* the player up is asked, or is about to be: the game's start and the ball's start wait for the answer */
+static int sv_asking(void)
+{
+    unsigned p = pm_player();
+    return sv_on && sv_asks && p && sv_st[p] == SV_ASK;
+}
+
+/* co-op's own steps at a ball's start (the style, the intro, the character) come first */
+static int sv_coop_busy(void)
+{
+    unsigned t = coop.turn;
+    if (ci.holding || sty.open || pk.open || ci.phase != CI_OFF) return 1;
+    if (coop_pick_due(coop_pick_on && !coop.plain, coop_ch_n, t, t >= 1 && t <= 4 ? coop_pick_of[t] : 0,
+                      coop_teammates(), 0)) return 1;
+    return ci_serve_coop && ci.clip[0] && pm_ms() - sv_start_ms < SV_SERVE_MS;
+}
+
+int pm_saved_ask(int on)
+{
+    if (!sv_on) return 0;
+    if (!!on != sv_asks) {
+        unsigned p;
+        sv_asks = !!on;
+        say("saved progress: a player with something saved is %s", on ? "asked whether to use it" : "not asked");
+        if (!on) for (p = 1; p <= 4; p++) if (sv_st[p] == SV_ASK) sv_use(p, 1, "not asked after all");
+    }
+    return sv_asking() && pm_in_game() && !sv_coop_busy();
+}
+
+int pm_saved_use(unsigned player, int on)
+{
+    if (!sv_on || player < 1 || player > 4) return 0;
+    sv_use(player, !!on, "picked");
+    return 1;
+}
+
+int pm_saved_using(unsigned player)
+{
+    if (!sv_on) return 0;
+    if (player < 1 || player > 4) return 1;
+    return sv_st[player] == SV_ASK ? 2 : sv_st[player] == SV_USE;
+}
+
+int pm_start_busy(void)
+{
+    return pm_start_film() || sv_asking();
+}
+
+long long pm_saved_get(const char *key, unsigned player, long long dflt)
+{
+    char owner[SAVED_OWNER_MAX];
+    long long v;
+    if (!sv_on || player > 4 || !sv_key_ok(key)) return dflt;
+    if (player && sv_st[player] != SV_USE) {                  /* PAD-2829: this game's own first */
+        pm_snprintf(owner, sizeof owner, "x%u", player);
+        if (sv_get_in(sv_tmp, sv_tmp_len, owner, key, &v)) return v;
+        if (sv_st[player] == SV_FRESH) return dflt;
+    }
+    sv_owner(player, owner, sizeof owner);
+    return sv_get_in(sv_buf, sv_len, owner, key, &v) ? v : dflt;
+}
+
+int pm_saved_put(const char *key, unsigned player, long long value)
+{
+    char owner[SAVED_OWNER_MAX];
+    long long had;
+    long n;
+    if (!sv_on || player > 4 || !sv_key_ok(key)) return 0;
+    if (player && sv_st[player] != SV_USE) {                  /* PAD-2829: not in the store (yet, or at all) */
+        pm_snprintf(owner, sizeof owner, "x%u", player);
+        n = sv_put_in(sv_tmp, sv_tmp_len, SAVED_TMP_MAX, owner, key, value);
+        if (n < 0) return 0;
+        sv_tmp_len = n;
+        return 1;
+    }
+    sv_owner(player, owner, sizeof owner);
+    if (sv_get_in(sv_buf, sv_len, owner, key, &had) && had == value) return 1;
+    return sv_store(owner, key, value);
+}
+
 unsigned pm_saved_stamp(unsigned player)
 {
     char owner[SAVED_OWNER_MAX];
@@ -45801,6 +46049,7 @@ unsigned pm_saved_stamp(unsigned player)
     sv_owner(player, owner, sizeof owner);
     for (k = 0; owner[k]; k++) h = (h ^ (unsigned char)owner[k]) * 16777619u;
     h ^= sv_gen * 0x9e3779b9u;
+    if (player && sv_st[player] == SV_FRESH) h ^= sv_fresh_no[player] * 0x85ebca6bu;   /* PAD-2829: starts over */
     return h ? h : 1;
 }
 

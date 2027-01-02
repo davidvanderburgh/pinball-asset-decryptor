@@ -106,6 +106,7 @@ SPIKE2 = (
     ("music_mode", "Audio", lambda p: "Music and sound options" if _stern("sound_modes").load(p).any else ""),
     ("audio_profile", "Audio", _on("Audio profiles", "audio_profiles")),
     ("", "Play options", _on("Inactivity pauses the timers", "idle_pause")),
+    ("", "Play options", _on("Ask about saved progress", "saved_question", "wanted")),       # PAD-2829
     ("", "Attract", lambda p: "" if _stern("attract_items").load(p).empty() else "Attract mode items"),
     ("handicap", "Play options", _on("Handicap for each player", "handicap")),
     ("difficulty", "Play options", _on("Game difficulty", "handicap", "load_difficulty")),

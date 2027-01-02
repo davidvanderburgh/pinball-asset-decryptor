@@ -489,7 +489,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
                  recs={"why": "", "how": "", "rows": [], "modes": [], "counts": [], "max": 12, "max_words": 27,
                        "error": "", "saved": ""})
         self.set(idle_on=False, idle_note="", idle_note_kind="", idle_shown=False,   # PAD-1022
-                 idle_tip=self.IDLE_TIP)
+                 idle_tip=self.IDLE_TIP,
+                 ask_on=False, ask_note="", ask_note_kind="", ask_shown=False, ask_tip=self.ASK_TIP)     # PAD-2829
         self.set(wqr_on=False, wqr_note="", wqr_note_kind="", wqr_shown=False,       # PAD-1894
                  wqr_tip=self.WQR_TIP)
         self.set(hand_on=False, hand_note="", hand_note_kind="", hand_shown=False,   # PAD-1033
@@ -898,6 +899,7 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._show_cap(project, len(found))
         self._publish_coop(project)                          # PAD-1017
         self._publish_idle(project)                          # PAD-1022
+        self._publish_ask(project)                           # PAD-2829
         self._publish_wifi_qr(project)                       # PAD-1894
         self._publish_handicap(project)                      # PAD-1033
         self._publish_access(project)                        # PAD-1589
@@ -2115,6 +2117,37 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         self._say("inactivity pauses timers: %s" % ("the card gets it at the next Write" if on
                                                     else "not on the card"))
         self._publish_idle(project)
+        return True
+
+    ASK_TIP = (
+        "Asks each player with saved progress at their first ball whether to use it. Answering No starts that game from "
+        "the beginning and keeps what was saved. Off by default. Write puts it on the card.")
+
+    def _publish_ask(self, project):
+        """PAD-2829: the Ask about saved progress tick (plugins/stern/saved_question.py), shown for a project with a mode
+        that keeps progress between games, and under it what the card does, or in red why it asks nobody."""
+        from ...plugins.stern import clip_variants as _CV
+        from ...plugins.stern import saved_progress as _SP
+        from ...plugins.stern import saved_question as _SQ
+        on = bool(project) and _SQ.load(project)
+        prof = _CV.project_title(project) if project else None
+        shown = bool(project) and _SP.project_wants(project) and not _SQ.problem(project, prof)
+        why = _SQ.problem(project, prof) if on else ""
+        self.set(ask_shown=shown or on, ask_on=on, ask_note=why or (_SQ.NOTE if on else ""), ask_note_kind="err" if why else "")
+
+    @rpc
+    def set_saved_ask(self, on):
+        """Tick or untick asking each player whether to use their saved progress (PAD-2829)."""
+        from ...core import history_log
+        from ...plugins.stern import saved_question as _SQ
+        project = self.project()
+        if not project:
+            return False
+        was = _SQ.save(project, bool(on))
+        hist = history_log.diff_scalar("modes  ask about saved progress", "on" if was else "off", "on" if on else "off")
+        history_log.record(project, [hist] if hist else [])
+        self._say("ask about saved progress: %s" % ("the card gets it at the next Write" if on else "not on the card"))
+        self._publish_ask(project)
         return True
 
     #: PAD-1894: phone Wi-Fi QR codes (plugins/stern/wifi_qr.py), offered on the games whose port names the game's

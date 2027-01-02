@@ -665,6 +665,9 @@ int pm_display_covered(void);
  * of yours is under that film, so a menu, a screen or a clock at the game's start waits it out (the kit's menu does:
  * kit_menu). Found by the clip the game asks for as its game starts, on every Spike 2 build with clips. */
 int pm_start_film(void);
+/* PAD-2829: 1 while the game's start film plays or the player up is being asked about saved progress: something
+ * else has the glass and the buttons at the game's start, so a menu of yours waits (the kit's does by itself). */
+int pm_start_busy(void);
 /* PAD-662: 1 while a screen of the game's own is on the glass under the HUD - a background of its layered display
  * other than the main play (Godzilla's city): a mode of the game's, a multiball, a qualifying screen like
  * Mechagodzilla's DEFENSE NEO BARRIER, any of them, listed or not. Its scene letters the game's words where a mode's
@@ -1419,6 +1422,20 @@ int pm_spare_output(unsigned node, unsigned output);
 long long pm_saved_get(const char *key, unsigned player, long long dflt);
 int pm_saved_put(const char *key, unsigned player, long long value);
 unsigned pm_saved_stamp(unsigned player);
+
+/* PAD-2829: use the saved progress this game, or start over? The app's Play options has a tick that asks each player who
+ * has something saved at their first ball (its own small mode, saved_question.c). Your mode needs nothing for it: until
+ * the answer pm_saved_get answers the saved values and your game_start and ball_start events wait; after a NO it answers
+ * dflt (and what this game put), pm_saved_stamp changes so you read again, and nothing that player puts is written. The
+ * next game asks again. Player 0's values are everyone's and never start over. A mode can ask in its own way:
+ * pm_saved_ask(1) every tick from the first: 1 while the player up is to be asked now (something is saved for them, they
+ *   have not answered, and the game's start film and co-op's picks are over); pm_saved_ask(0) asks no more.
+ * pm_saved_use: the answer. 1 uses what is saved, 0 starts that player over for this game. Works without asking too.
+ * pm_saved_using: 1 that player's saved progress is used, 0 this game starts over (or the store is off), 2 not
+ *   answered yet. */
+int pm_saved_ask(int on);
+int pm_saved_use(unsigned player, int on);
+int pm_saved_using(unsigned player);
 
 /* ---- PAD-1668: the operator's VIDEO MODES -------------------------------------------------------------------------
  * A card that carries a video mode has VIDEO MODES in the game's own service menu (Adjustments, beside CO-OP PLAY):

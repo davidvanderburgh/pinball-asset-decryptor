@@ -134,6 +134,8 @@ extern int clock_gettime(int, void *);
 extern int mprotect(void *, __SIZE_TYPE__, int);
 extern void *dlopen(const char *, int);
 extern void *dlsym(void *, const char *);
+/* PAD-2843: the lookup itself is run in test_pad2843_bluetooth_page_with_themes.py */
+static void *scope_first(const char *sym, const char *lib, const char **how) { *how = lib; return dlsym(dlopen(lib, 6), sym); }
 static const struct pm_mode *current;
 static int running_ok = 1;
 static unsigned long fake_ms;

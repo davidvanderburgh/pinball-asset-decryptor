@@ -42,6 +42,7 @@ stored digests on all four cards).
 """
 
 import bisect
+import contextlib
 import os
 import re
 import struct
@@ -648,19 +649,48 @@ def _picture_layout(reader, game_dir):
     return spike1_images.locate(reader.read_file_bytes(node))
 
 
+def read_picture_art(image_path):
+    """``(picture table, game program bytes, the picture part of image.bin,
+    image.bin's size)`` of the card image *image_path* (PAD-2781)."""
+    from . import spike1_images
+    from .formats import open_card, spike1_linux_partitions
+    with contextlib.closing(open_card(image_path)) as f:
+        parts = [tuple(p[:2]) for p in spike1_linux_partitions(image_path)]
+        reader, game_dir, node, _sp, _sn = locate_assets(f, parts)
+        elf = reader.read_file_bytes(_find_game_elf_node(reader, game_dir))
+        lay, imap = spike1_images.locate(elf), _FileMap(reader, node)
+        end = spike1_images.art_extent(
+            lambda o, n: imap.read(f, o, n), imap.size, lay)
+        data = imap.read(f, 0, end)
+        return spike1_images.read_table(data, lay), elf, data, imap.size
+
+
 def extract_pictures(reader, game_dir, m, output_dir, log=None,
                      progress=None, check=None):
     """Write the DMD pictures of ``image.bin`` (*m*, its bytes) to PNGs
     (PAD-870, :mod:`.spike1_images`).  Returns its counts, or None when
     they can't be read (the sounds and text still are)."""
-    from . import spike1_images
+    from . import dot_anims, spike1_images
     log = log or (lambda *a, **k: None)
     try:
         lay = _picture_layout(reader, game_dir)
         end = spike1_images.art_extent(lambda o, n: m[o:o + n], len(m), lay)
-        return spike1_images.extract_all(
-            m[:end], lay, output_dir, log=log, progress=progress,
+        data = m[:end]
+        counts = spike1_images.extract_all(
+            data, lay, output_dir, log=log, progress=progress,
             cancel=check)
+        try:
+            # PAD-2781: which frames make one animation, and how fast it plays
+            n, _paced = dot_anims.write_spike1(
+                spike1_images.read_table(data, lay),
+                reader.read_file_bytes(_find_game_elf_node(reader, game_dir)),
+                output_dir)
+            log("DMD animations: %d, each one's frames are listed together "
+                "on Replace Images" % n)
+        except Exception as e:                      # noqa: BLE001
+            log("  ! The animations couldn't be told apart (%s); their "
+                "frames are all there" % e, "warning")
+        return counts
     except spike1_images.Spike1ImagesError as e:
         if check and check():
             return None

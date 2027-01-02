@@ -1281,8 +1281,28 @@ class SternManufacturer(Manufacturer):
         return ""
 
     def animation_frames(self, assets_dir):
+        # parity: dispatch, the dot-matrix eras' animations are runs of their picture table, not scenes
+        if self._era in ("sam", "spike1"):
+            from . import dot_anims
+            return dot_anims.frames_of(assets_dir, self._era)
         from . import flipbooks
         return flipbooks.frames_of(assets_dir)
+
+    def dot_shades(self):
+        # parity: the two eras with a 16-shade dot-matrix display and the same frame format
+        return 16 if self._era in ("sam", "spike1") else 0
+
+    def dot_pace(self, assets_dir, name):
+        from . import dot_anims
+        return dot_anims.pace_of(assets_dir, self._era, name)
+
+    def dot_room(self, assets_dir, rels, pics):
+        from . import dot_anims
+        return dot_anims.room_for(assets_dir, self._era, rels, pics)
+
+    def dot_done(self):
+        from . import dot_anims
+        dot_anims.forget_card()
 
     def image_slot_dirs(self, assets_dir):
         # SAM: the pictures Write puts back (images/), and the decoded

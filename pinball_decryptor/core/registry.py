@@ -1555,6 +1555,29 @@ class Manufacturer(ABC):
         """
         return {}
 
+    def dot_shades(self):
+        """How many shades the game's dot-matrix display has when a clip can
+        become one of its animations (:mod:`core.dot_clip`, PAD-2781), or 0
+        (the default): no such display, or its frames can't be written.
+        """
+        return 0
+
+    def dot_pace(self, assets_dir, name):
+        """``(pictures a second, known)`` of the animation called *name*
+        (:meth:`animation_frames`): *known* is False for a likely guess.
+        """
+        return 20.0, False
+
+    def dot_room(self, assets_dir, rels, pics):
+        """How many of the new pictures *pics* the game can hold as they are
+        in the places of *rels*: ``{"exact", "away"}`` (away: put in free
+        space elsewhere), or None when that can't be told (the default).
+        """
+        return None
+
+    def dot_done(self):
+        """The window that asked :meth:`dot_room` is closed."""
+
     def decoded_image_dirs(self, assets_dir):
         """Top-level folders of *assets_dir* whose pictures Extract decodes
         out of a packed file, so the checksum baseline has no entry for them.

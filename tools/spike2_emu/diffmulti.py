@@ -471,12 +471,12 @@ class DiffMulti:
         part = out + ".part"
         try:
             self.write(part, pkgs, slugs, diffs, menu)
+            size = os.path.getsize(part)        # before the rename: a Windows drive can miss the new name for a moment
             os.replace(part, out)
         finally:
             if os.path.exists(part):
                 os.unlink(part)
         PROGRESS.finish()
-        size = os.path.getsize(out)
         say("wrote %s (%s)" % (out, gb(size)))
         if self.one_file and size > FAT32_MAX:
             say("warning: %s is bigger than a FAT32 stick holds in one file (%s): format the stick as exFAT"

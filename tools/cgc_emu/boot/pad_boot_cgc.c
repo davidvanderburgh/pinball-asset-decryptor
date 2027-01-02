@@ -184,7 +184,8 @@ static void loudness(void)                                  /* on the main threa
     int level = LEVEL;
     for (i = 0; !z5 && i < 3; i++) if (!access(LOUD[i].data, F_OK)) k = i;
     chip_rd_at(LOUD[k].at, v, 3);
-    if (v[0] <= 31 && (!LOUD[k].check || v[0] + v[2] == 255)) level = v[0];
+    if (!v[0] && !v[1] && !v[2]) level = LEVEL;              /* a blank chip: no game has written its settings yet */
+    else if (v[0] <= 31 && (!LOUD[k].check || v[0] + v[2] == 255)) level = v[0];
     sound.gain = (int32_t)((int64_t)sound.vol * LOUD[k].top * level * 65536 / (100 * LEVEL * 32767));
 }
 

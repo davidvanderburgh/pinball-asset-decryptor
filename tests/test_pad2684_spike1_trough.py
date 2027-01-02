@@ -192,3 +192,27 @@ def test_a_coil_is_not_learned_without_a_game_asking(keeper):
     keeper.in_shooter = False                               # that ball is in play: a slingshot is no trough
     _fire(keeper, (9, 3), 10)
     assert keeper.trough_coils == {(9, 1)} and keeper.balls == 5
+
+
+def test_start_in_the_boot_menu_serves_no_ball(keeper, tmp_path):
+    """PAD-2794: START there picks a version; the coil test of the version that boots must find every ball home"""
+    log = tmp_path / "emu.log"
+    log.write_bytes(b"pad_boot: the menu is up\n")
+    keeper.poll_menu()
+    keeper.trough_coils = {(9, 1)}
+    keeper.arm("start command")
+    _fire(keeper, (9, 1), 1)
+    full = keeper.nballs
+    assert keeper.in_shooter and keeper.balls == full - 1
+    log.write_bytes(log.read_bytes() + b"pad_boot: starting /games/GOT_LE/ga")
+    keeper.poll_menu()
+    assert keeper.in_shooter                                  # half a line is not read yet
+    log.write_bytes(log.read_bytes() + b"me\n")
+    keeper.poll_menu()
+    assert not keeper.in_shooter and keeper.balls == full and not keeper.armed_until
+    _fire(keeper, (9, 1), 4)
+    assert keeper.balls == full                               # the boot's coil test serves nothing
+    keeper.arm("start command")
+    keeper.poll_menu()
+    _fire(keeper, (9, 1), 1)
+    assert keeper.in_shooter                                  # and START in the game still does

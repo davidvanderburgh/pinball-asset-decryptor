@@ -12,8 +12,10 @@ with the menu in it, plugins/stern/spike1_boot.py), the list, and the other vers
 link the machine starts, points at the host. The builder is tools/spike2_emu/cardmulti.py; MULTIBOOT.md has the design.
 """
 import contextlib
+import filecmp
 import os
 import re
+import shutil
 import stat
 import struct
 import sys
@@ -134,22 +136,42 @@ class S1Multi(CardMulti):
     def menu_files(self, pkgs, slugs):
         return {"first": (pkgs[0].folder + "\n").encode()}
 
+    @staticmethod
+    def lay_host(boot, program):
+        """The menu host in *boot*, made of the title's stock *program*; what is there stays when it is the same"""
+        out = os.path.join(boot, "game")
+        with tempfile.TemporaryDirectory(prefix="pad_s1_host_") as work:
+            game, host = os.path.join(work, "game"), os.path.join(work, "host")
+            with open(game, "wb") as f:
+                f.write(program)
+            spike1_boot.build_host(spike1_boot.known(program)[0], game, host)
+            if os.path.isfile(out) and filecmp.cmp(host, out, shallow=False):
+                return
+            shutil.copyfile(host, out + ".new")
+        os.chmod(out + ".new", 0o755)
+        os.replace(out + ".new", out)
+
+    def renew_menu(self, top):
+        """The host's other files are links into the folder of the version its program came from"""
+        for name in os.listdir(top):
+            link = os.path.join(top, name)
+            if os.path.islink(link):
+                with contextlib.suppress(OSError):
+                    with open(os.path.join(top, os.path.dirname(os.readlink(link)), "game"), "rb") as f:
+                        program = f.read()
+                    if spike1_boot.known(program):
+                        self.lay_host(top, program)
+                return
+
     def lay_menu(self, root, pkgs, slugs):
         boot, donor = os.path.join(root, self.boot), self.stock(pkgs)
         where = "../" + pkgs[0].folder if donor is pkgs[0] else "files/" + slugs[pkgs.index(donor) - 1]
-        with tempfile.TemporaryDirectory(prefix="pad_s1_host_") as work:
-            game, host = os.path.join(work, "game"), os.path.join(work, "host")
-            donor.reader.extract_file(donor.files["game"].ref, game)
-            title = spike1_boot.known(donor.reader.read_file_bytes(donor.files["game"].ref))[0]
-            spike1_boot.build_host(title, game, host)
-            with open(host, "rb") as src, open(os.path.join(boot, "game"), "wb") as dst:
-                dst.write(src.read())
-        os.chmod(os.path.join(boot, "game"), 0o755)
+        self.lay_host(boot, donor.reader.read_file_bytes(donor.files["game"].ref))
         # the host reads the game's own data files, by their names in its folder
         for name in os.listdir(boot):           # a card being updated has the last donor's names
             if os.path.islink(os.path.join(boot, name)):
                 os.unlink(os.path.join(boot, name))
-        for name in sorted({r.split("/")[0] for r in list(donor.files) + list(donor.links)} - {"game"}):
+        for name in sorted({r.split("/")[0] for r in list(donor.files) + list(donor.links)} - {"game", "media"}):
             os.symlink("%s/%s" % (where, name), os.path.join(boot, name))
         link = os.path.join(root, "game")
         os.symlink("pad_boot/game", link + ".new")

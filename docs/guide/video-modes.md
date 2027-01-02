@@ -15,6 +15,14 @@ the newest version of every Stern Spike 2 title, seven Spike 1 titles and most S
 titles, all four Chicago Gaming remakes, American Pinball, Barrels of Fun, Dutch Pinball's The Big Lebowski, and Pinball
 Brothers' Alien, ABBA, Queen and Predator. Not Multimorphic.
 
+## Make one from a sentence
+
+On the Video modes tab, press **New video mode**, then **Describe it**, and type what happens. For example: "a speedboat chases smugglers through a stormy harbor for 40 seconds, dodging mines".
+
+- **Plan it** picks the kind of game, sets its numbers and says who and what is in it. Change any line of the plan.
+- **Make it** paints the pictures, makes the sounds and opens the game in the editor.
+- **It all runs on your PC.** The first time, it downloads the models it needs and says how large they are.
+
 ## Start from a starter
 
 Open the **Modes** tab, press **New**, and pick **Video mode**. Five starters are ready to start from, each a whole

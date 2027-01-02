@@ -1,8 +1,11 @@
 """PAD-2766: "Sharpen with AI" shown arriving: the frames a clip's job hands the page while it works, the row of them, the
 emulator's job over a card, and the clip as picked that the page lays over the sharpened one.  The tool is faked; what
 the page does with them was filmed for the ticket (scripts/shot_pad2766.py)."""
+import contextlib
 import io
 import os
+import shutil
+import subprocess
 import time
 
 import pytest
@@ -11,6 +14,9 @@ from PIL import Image
 from pinball_decryptor.core import hd_videos, sharpen, sharpen_peek
 from tests.test_pad2290_sharpen import RED, _until, clip, tool  # noqa: F401
 from tests.webui_harness import web_app
+
+
+POPEN = subprocess.Popen
 
 
 def _png(size=(32, 18), color=(10, 20, 200)):
@@ -241,4 +247,48 @@ def test_the_card_says_which_clip_it_is_on_from_the_first(tmp_path, monkeypatch)
     film.made()
     shown = Tab._hdv_film(dict(job, part=0.5))
     assert shown["before"] and shown["after"] and shown["part"] == 0.5 and len(shown["done"]) == 1
+    film.close()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("changed", [False, True])
+def test_a_spike_3_cards_job_shows_its_clips_too(tmp_path, monkeypatch, changed):
+    """PAD-2810: its clips come off the locked games volume and are made in 4K. Filmed on a Fallout LE card."""
+    from pinball_decryptor.plugins.stern import engine
+    from tests.test_pad2526_hd_videos import RIG, _mp4
+    if not os.path.isdir(RIG):
+        pytest.skip("rig not present")
+    mod = hd_videos.rules(RIG)
+    monkeypatch.setenv("PAD_HD_VIDEOS", str(tmp_path / "store"))
+    with open(_mp4(tmp_path / "on_card.mp4"), "rb") as f:
+        data = f.read()
+
+    class Reader:
+        def read_range(self, node, at, n):
+            return data[at:at + n]
+
+    @contextlib.contextmanager
+    def games(image):
+        opened.append(image)
+        yield Reader()
+    opened, seen = [], []
+    monkeypatch.setattr(engine, "_spike3_card", lambda image: True)
+    monkeypatch.setattr(hd_videos, "_spike3_games", games)
+    monkeypatch.setattr(hd_videos, "_node", lambda reader, where: {"size": len(data)})
+    monkeypatch.setattr(FakeTool, "half", False)
+    monkeypatch.setattr(sharpen, "tool_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(sharpen, "_exe", lambda folder: "tool")
+    monkeypatch.setattr(sharpen.subprocess, "Popen",
+                        lambda cmd, **k: (FakeTool if "-i" in cmd and "-o" in cmd else POPEN)(cmd, **k))
+    src, mine = "", data
+    if changed:                                         # the last byte of the clip replaced in place
+        mine = data[:-1] + bytes([data[-1] ^ 1])
+        monkeypatch.setattr(hd_videos, "_runs", lambda path: [(len(data) - 1, mine[-1:])])
+        src = hd_videos.RANGES + "ranges"
+    card = hd_videos.Clip("/game/video/81.asset", src, mod.key_of(io.BytesIO(mine), len(mine)), 64, 36, 6, 30.0)
+    film = sharpen_peek.Film(lambda: seen.append((film.name, film.now.pair if film.now else None)))
+    assert hd_videos.make(mod, "card", [card], 2160, hd_videos.FB_SPIKE3, film=film) == (1, 0)
+    assert opened == ["card"] and film.name == "81.asset"
+    assert any(pair and pair[0] and pair[1] for _n, pair in seen)
+    assert len(film.done) == 1 and os.path.isfile(film.done[0])
     film.close()

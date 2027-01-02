@@ -4,6 +4,7 @@ import os
 import zipfile
 
 from .games import GAME_DB
+from .wpc_words import is_wpc_rom
 
 
 def is_williams_zip(path):
@@ -80,6 +81,18 @@ def list_game_roms(zip_path, game_key):
                 game_roms.append(m.filename)
             elif low in expected_sound:
                 sound_roms.append(m.filename)
+        if not game_roms:
+            # Whatever it is called (``cp_g11.1_6``, ``jd_l1.u6``), only the
+            # game ROM adds up to the checksum it carries.  A DCS sound chip
+            # can be as big or bigger (PAD-2782).
+            game_roms = [m.filename for m in members
+                         if m.file_size in (0x40000, 0x80000, 0x100000)
+                         and is_wpc_rom(zf.read(m))][:1]
+            sound_roms = [n for n in sound_roms if n not in game_roms]
+            sound_roms += [
+                m.filename for m in members if game_roms
+                and m.filename not in game_roms + sound_roms
+                and m.filename.lower().endswith((".l1", ".rom", ".512", ".bin"))]
         if not game_roms:
             # Fallback: take the largest game-ROM-shaped file in the
             # zip as the game ROM, and everything else with a sound-

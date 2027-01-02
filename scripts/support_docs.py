@@ -68,7 +68,7 @@ PLATFORMS = [
     ("williams", "", "Williams (WPC)", "Williams (WPC-era)",
      "Extract decodes DMD scenes, animations, fonts and sound from the ROM. "
      "Games with the DCS sound board (1993 to 1998) can have their sounds "
-     "replaced: Write makes new sound chips to burn."),
+     "replaced: Write makes new sound chips to burn. Changed pictures and words go in a new game ROM."),
 ]
 
 #: every tab the app's rail can show -> (name in the guide's Tabs line, group

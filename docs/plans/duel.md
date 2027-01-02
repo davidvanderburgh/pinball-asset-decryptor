@@ -68,6 +68,8 @@ Three machines give one duel and one machine that keeps waiting.
   the right one. `/live/state` has the races in `duels`, the Network tab in `duel_race`.
 - `static/js/core/duelrace.js` draws it, on the TV page and on the Duel card. It knows nothing of Stern: a platform whose
   posts have the same object gets the same race.
+- Spike 2 is the only platform with Duel, so it is the only one with the race (PAD-2806). A platform that gets Duel must
+  also send the `duel` object and list it in its feed's fields. `tests/test_pad2806_duel_race_parity.py` fails until it does.
 
 ## Another platform
 

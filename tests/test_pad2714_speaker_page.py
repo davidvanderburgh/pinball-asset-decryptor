@@ -70,7 +70,7 @@ def test_without_a_project_the_page_says_what_to_do(tmp_path):
         assert w.call("network.speaker_on", True) is False
 
 
-@pytest.mark.parametrize("mfr,era", [("jjp", None), ("stern", "spike3"), ("stern", "spike1"), ("stern", "sam")])
+@pytest.mark.parametrize("mfr,era", [("spooky", None), ("stern", "spike1"), ("stern", "sam")])
 def test_other_machines_have_no_speaker_page(tmp_path, mfr, era):
     with web_app(tmp_path, mfr=mfr, **({"era": era} if era else {})) as w:
         w.call("network.open_sub", "")

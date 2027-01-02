@@ -109,8 +109,10 @@ tools/ap_emu/locks/*.txt text eol=lf
 pinball_decryptor/resources/sam_feed/*.bin binary
 tools/sam_feed/** text eol=lf
 pinball_decryptor/resources/sam_feed/source.sha256 text eol=lf
-# PAD-2714: the Speaker page's receiver (static ARM program) and its scripts
+# PAD-2714: the Speaker page's receivers (static programs) and its scripts
 pinball_decryptor/resources/speaker/armv7/** binary
+pinball_decryptor/resources/speaker/aarch64/** binary
+pinball_decryptor/resources/speaker/x86_64/** binary
 pinball_decryptor/resources/speaker/* text eol=lf
 # Rewind's daemon, built by tools/rewind/build.sh (PAD-2735)
 tools/replay/*.so binary

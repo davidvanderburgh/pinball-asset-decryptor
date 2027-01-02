@@ -198,10 +198,12 @@ def to_card(path, *, wifi=None, buttons=None, stern_from=None, log=None, progres
 def after_flash(device, network, log=None, progress=None, cancel=None):
     """PAD-2380: the project's network options put on the card that was just flashed.  *network* is
     ``network_keep.flash_job``'s record: it names the key FILE, never the key, so it can go through the elevated
-    helper's job."""
-    from ..plugins.stern.spike3_keys import Spike3KeySource
-    keys = Spike3KeySource.from_keyfile(network['key_file'], image_id=network.get('key_image_id'))
-    return to_card(device, ssh=network.get('ssh'), buttons=network.get('buttons'), key_source=keys,
+    helper's job.  A Spike 2 card's names none (PAD-2852)."""
+    keys = None
+    if network.get('key_file'):
+        from ..plugins.stern.spike3_keys import Spike3KeySource
+        keys = Spike3KeySource.from_keyfile(network['key_file'], image_id=network.get('key_image_id'))
+    return to_card(device, ssh=network.get('ssh'), wifi=network.get('wifi'), buttons=network.get('buttons'), key_source=keys,
                    log=log, progress=progress, cancel=cancel)
 
 

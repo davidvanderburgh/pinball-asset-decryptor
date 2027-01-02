@@ -115,7 +115,7 @@ class _ChipSoundsManufacturer(_ClassicManufacturer):
     capabilities = Capabilities(
         extract=True, capture=True, write=True, modpack=True,
         apply_delta=False, iso=False, replace_audio=True,
-        audio_level_offset=True)
+        audio_level_offset=True, emulate_sam=True)
     extract_phases = _sounds.EXTRACT_PHASES
     combined_phases = _sounds.COMBINED_PHASES
     write_phases = _sounds.WRITE_PHASES

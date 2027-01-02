@@ -26,12 +26,27 @@ USUAL_TROUGH = (21, 20, 19, 18)
 USUAL_LANE = 23
 
 
+@dataclass(frozen=True)
+class BallPath:
+    """The coils that move a ball, and the switches beside the trough's on a Data East
+    machine.  0 is "has none".  The two first are the same on every SAM game (the coil names
+    in 24 of 24 ROMs) and on every Whitestar one (14 of 14)."""
+    kicker: int = 1                                #: coil: a ball goes from the trough to the shooter lane
+    launch: int = 2                                #: coil: the auto launcher
+    lock_out: int = 0                              #: coil: a ball rolls from the trough to *release*
+    release: int = 0                               #: switch: where that ball waits for the kicker
+    outhole: int = 0                               #: switch: where a drained ball lands
+    outhole_kick: int = 0                          #: coil: it goes from there into the trough
+    game_on: int = 0                               #: coil: the flippers' relay, on when a game begins
+
+
 @dataclass
 class SwitchMap:
     names: dict = field(default_factory=dict)      #: number -> the game's name for it
     trough: tuple = USUAL_TROUGH                   #: trough switches, the one by the kicker first
     lane: int = USUAL_LANE
     read: bool = False                             #: the names came from the game itself
+    path: BallPath = BallPath()
 
 
 def _text(data, ptr):

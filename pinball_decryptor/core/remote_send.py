@@ -904,7 +904,7 @@ class Machine:
 
     def keep_open_copies(self, pairs):
         """PAD-2784: of the ``(file, other name)`` *pairs* about to be replaced, those a running program has open get
-        the other name as well.  A file with no name left that is still open keeps its partition writable."""
+        the other name as well.  A file with no name left that is still open keeps its partition writable.  Returns the open files."""
 
     def drop_kept(self, paths):
         """PAD-2784: remove those of *paths* (:meth:`keep_open_copies`' names) no running program has open now."""
@@ -1446,10 +1446,11 @@ awk '$5 == "/" {d = $3} {dev[NR] = $3; src[NR] = $4; at[NR] = $5}
 #: inode number, every program's read once: a Send can bring a hundred clips, and a command per open file takes the
 #: machine seconds.  A number that matches by chance (another partition's) only keeps a name too many
 OPEN_FN = r"""
-H=" $({ stat -L -c %i /proc/[0-9]*/exe /proc/[0-9]*/fd/*; cat /proc/[0-9]*/maps | awk '$5 > 0 {print $5}'; } \
+H=" $({ ls -diL /proc/[0-9]*/exe /proc/[0-9]*/fd/* | awk '{print $1}'; cat /proc/[0-9]*/maps | awk '$5 > 0 {print $5}'; } \
   2>/dev/null | sort -u | tr '\n' ' ') "
 is_open() {
-  i=$(stat -c %i "$1" 2>/dev/null) || return 1
+  i=$(ls -di "$1" 2>/dev/null | awk '{print $1}')
+  [ -n "$i" ] || return 1
   case "$H" in *" $i "*) return 0 ;; esac
   return 1
 }
@@ -2360,9 +2361,12 @@ class SshMachine(Machine):
         return None
 
     def keep_open_copies(self, pairs):
-        if pairs:
-            self.sh(OPEN_FN + "\n".join("if is_open %s; then ln -f %s %s; fi" % (_q(a), _q(a), _q(b))
-                                        for a, b in pairs) + "\ntrue", check=False, timeout=120)
+        if not pairs:
+            return []
+        _rc, text = self.sh(OPEN_FN + "\n".join("if is_open %s; then ln -f %s %s; echo 'OPEN %d'; fi"
+                                                 % (_q(a), _q(a), _q(b), i) for i, (a, b) in enumerate(pairs)) +
+                            "\ntrue", check=False, timeout=120)
+        return [pairs[int(x[5:])][0] for x in text.splitlines() if x.startswith("OPEN ") and x[5:].isdigit()]
 
     def drop_kept(self, paths):
         if paths:
@@ -3680,8 +3684,9 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
         if live:
             # nothing is changed until here, so a live Send stopped earlier leaves no mark: the next can go live too
             begin()
-            machine.keep_open_copies([(final, posixpath.join(posixpath.dirname(final), "." + posixpath.basename(final)
-                                                             + KEPT_TAG)) for _tmp, final in uploads])
+            loaded = [p for p in machine.keep_open_copies([
+                (final, posixpath.join(posixpath.dirname(final), "." + posixpath.basename(final) + KEPT_TAG))
+                for _tmp, final in uploads]) or () if p.endswith(".asset")]
             changed = True
         if temps and not changed:
             # PAD-2006: the renames change the machine: from here a lost connection must not put the game back on a
@@ -3764,6 +3769,10 @@ def send(plan, machine, log=None, progress=None, cancel=None, restart=True):
                 done_words = "; the game kept running"
                 log("The game kept running. New clips show and new sounds are heard the next time they play.",
                     "success")
+                if loaded:
+                    # the game keeps the last clip of each part of the screen open and only rewinds it (Star Wars ELG)
+                    log("%s loaded in the game during the Send: the new picture shows once another clip has played there."
+                        % ("1 clip was" if len(loaded) == 1 else "%d clips were" % len(loaded)), "info")
             elif now:
                 done_words = "; the game restarted by itself while they went on"
                 log("The game restarted by itself while the files went on; it runs on the new files.", "warning")

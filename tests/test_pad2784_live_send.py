@@ -43,7 +43,7 @@ class LiveMachine(HeldFull):
 
     def __init__(self, **k):
         super().__init__(games=STOCK, root=ROOT, **k)
-        self.pids, self.kept, self.beside = {77}, [], []
+        self.pids, self.kept, self.beside, self.loaded = {77}, [], [], ()
 
     def game_pids(self):
         return set(self.pids)
@@ -59,6 +59,7 @@ class LiveMachine(HeldFull):
     def keep_open_copies(self, pairs):
         self.kept += pairs
         self.events.append(("keep",))
+        return [a for a, _b in pairs if a in self.loaded]
 
     def resume_game(self, text=None):
         self.pids = {78}
@@ -263,6 +264,14 @@ def test_the_pace_keeps_to_its_rate():
     assert 19 < now[0] <= 20.01
 
 
+def test_a_clip_loaded_in_the_game_is_named_in_the_log(monkeypatch):
+    for loaded, seen in (((), False), (("/games/kk/scene/7.asset",), True)):
+        m, plan = LiveMachine(), plan_of(changed(files=CLIP_FILES))
+        m.loaded = loaded
+        _line, said = go(monkeypatch, m, plan)
+        assert live(m) and any(s.startswith("1 clip was loaded in the game") for s in said) == seen
+
+
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs /proc")
 def test_an_open_file_keeps_a_name_and_loses_it_when_closed(tmp_path):
     import subprocess
@@ -272,6 +281,7 @@ def test_an_open_file_keeps_a_name_and_loses_it_when_closed(tmp_path):
             pass
 
         def sh(self, script, stdin=b"", timeout=600, check=True):
+            script = "stat() { return 127; }\n" + script        # a Spike 3 card has no stat
             r = subprocess.run(["sh", "-c", script], input=stdin, stdout=subprocess.PIPE, timeout=timeout)
             return r.returncode, r.stdout.decode()
     a, b, ka, kb = (str(tmp_path / n) for n in ("a", "b", ".a.pad-was", ".b.pad-was"))
@@ -279,7 +289,7 @@ def test_an_open_file_keeps_a_name_and_loses_it_when_closed(tmp_path):
         open(p, "w").write(p)
     m = Here()
     with open(a):
-        m.keep_open_copies([(a, ka), (b, kb)])
+        assert m.keep_open_copies([(a, ka), (b, kb)]) == [a]
         assert (tmp_path / ".a.pad-was").exists() and not (tmp_path / ".b.pad-was").exists()
         (tmp_path / "new").write_text("n")
         (tmp_path / "new").replace(a)

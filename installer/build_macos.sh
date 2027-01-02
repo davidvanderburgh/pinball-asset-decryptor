@@ -525,6 +525,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.stock_lines" \
     --hidden-import "pinball_decryptor.plugins.stern.line_groups" \
     --hidden-import "pinball_decryptor.plugins.stern.live_blocks" \
+    --hidden-import "pinball_decryptor.plugins.stern.live_send" \
     --hidden-import "pinball_decryptor.plugins.stern.live_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.topper" \
     --hidden-import "pinball_decryptor.plugins.stern.coop_play" \

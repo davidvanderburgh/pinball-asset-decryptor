@@ -6,67 +6,39 @@
  * Dead), which drives the port itself. The blob sits in the unused 0xFF filler of the game's own program, runs from flash wherever it
  * is put (built position independent, no .data and no .bss), and is told where the game keeps things by the block of words
  * at its start, which plugins/stern/sam_feed_patch.py fills in. That file finds the places by their code, says what each
- * is, and puts a jump in five of the game's functions; each hook runs the two instructions the jump replaced.
+ * is, and puts a jump in the game's functions; each hook runs the two instructions the jump replaced.
  *
  *   h_audit   the final scores are in: the game's own end-of-game audit starts, once a game
  *   h_hsbuf   the game's high score page was opened for a player: where their letters will be
  *   h_hsdone  ... and it closed
- *   h_match   the high scores are over, the match is next: with FEED_INITIALS the players not asked yet are asked on
- *             the same page (it counts down on the screen and closes by itself), and the reports go out
+ *   h_match   the high scores are over, the match is next: with FEED_INITIALS sam_ask.c asks "SEND SCORES?" and for the
+ *             letters of who typed none yet, and on Yes the reports go out
  *   h_tick    the scheduler's step, on its own stack: with FEED_LIVE a game's start, scores and end
  *
  * The game's threads give way only when they sleep, so nothing here is ever run twice at once. */
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned u32;
-typedef unsigned long long u64;
+#include "sam_feed.h"
 
 #define FEED_LIVE 1
 #define FEED_INITIALS 2
 
 struct head {
     u32 magic, size;
-    u32 o_audit, o_hsbuf, o_hsdone, o_match, o_tick;        /* the hooks, from the blob's start (made here) */
+    u32 o_audit, o_match, o_tick, o_hsbuf, o_hsdone;        /* the hooks, from the blob's start (made here) */
+    u32 o_name;                                             /* and what sam_ask.c calls */
     volatile u8 *players, *up;                              /* bytes: how many play, whose turn it is */
     const volatile u8 *score;
     u32 kind;                                               /* 0: u32 each; 1: u32 and a byte of 4000000000s; 2: u64 */
     u32 print;                                              /* the game's own, to SERIAL A; 0 with PORT */
     volatile u16 *flags;
     volatile u32 *tick;
-    u32 open, is_open, sleep;                               /* (page, 0, 0) -> its fields; (page); (ticks) */
-    u32 page;
-    u32 at_player, at_award, at_buf, at_len, at_abc, at_abc_shown;    /* the page's fields */
-    u32 abc, abc_shown;
+    u32 sleep;                                              /* (ticks) */
+    u32 letters;                                            /* () -> 1: send; sam_ask.c, with FEED_INITIALS */
+    u32 at_player, at_buf;                                  /* fields of the game's initials page */
     u32 options;
     u32 ticks;                                              /* between two score events */
     char game[48], port[16];                                /* safe in a JSON string */
 };
-#define HIDDEN __attribute__((visibility("hidden")))
 extern HIDDEN const struct head head;
-
-/* calls one of the game's own functions. (ARM code like the game's: PinMAME does not run Thumb) */
-extern HIDDEN u32 game(u32 a, u32 b, u32 c, u32 fn);
-#define sleep(n) game(n, 0, 0, head.sleep)
-
-#define NOT_PLAYING 0x210                                   /* flags: no game, or a tilt; the game asks before it adds points */
-#define TYPING 0x40                                         /* flags: letters are being typed, so Start starts no game */
-
-/* at the top of the CPU board's RAM, which no SAM game uses. Nothing clears it at power on: hence the mark. */
-struct state {
-    u32 mark, games;
-    u32 n, waiting;                                         /* the game that ended */
-    u64 score[4];
-    char name[4][12];
-    u8 asked[4];
-    u8 *hs_buf;
-    u32 hs_player;
-    u32 on, over, quiet, number, next, last_n;              /* live */
-    u64 sent[4];
-    char *w;
-    char line[640];                                         /* the longest is 420, and 200 after it are looked at */
-};
-#define S ((struct state *)0x0107f800)
-#define MARK 0x53414d46u
 
 __attribute__((used)) static void ready(void)
 {
@@ -209,7 +181,7 @@ static void report(u32 player)                              /* 1 to 4: that play
 }
 
 /* the letters the page left at *from*, without the spaces at the end */
-static void name(u32 i, const volatile u8 *from)
+__attribute__((used)) static void name(u32 i, const volatile u8 *from)
 {
     u32 k, n = 0;
     char *to = S->name[i];
@@ -221,26 +193,6 @@ static void name(u32 i, const volatile u8 *from)
     }
     to[n] = 0;
     S->asked[i] = 1;
-}
-
-static void ask(u32 i)
-{
-    volatile u32 buf[3];
-    u8 *p;
-    u32 k;
-    buf[0] = buf[1] = buf[2] = 0;
-    for (k = 0; !(p = (u8 *)game(head.page, 0, 0, head.open)); k++) {
-        if (k > 600) return;                                /* another page will not give way */
-        sleep(1);
-    }
-    p[head.at_player] = i + 1;
-    *(u32 *)(p + head.at_award) = 0;                        /* no "GRAND CHAMPION": the line stays out */
-    *(volatile u32 **)(p + head.at_buf) = buf;
-    p[head.at_len] = 3;
-    *(u16 *)(p + head.at_abc) = head.abc;
-    *(u16 *)(p + head.at_abc_shown) = head.abc_shown;
-    while (game(head.page, 0, 0, head.is_open) & 0xff) sleep(1);
-    name(i, (volatile u8 *)buf);
 }
 
 /* ---- the hooks -------------------------------------------------------------------------------------------------- */
@@ -275,9 +227,10 @@ __attribute__((used)) static void on_match(void)
     if (!S->waiting) return;
     S->waiting = 0;
     *head.flags |= TYPING;                                  /* the game's own page has cleared it */
-    for (i = 0; i < S->n; i++) if (!S->asked[i]) ask(i);
-    for (i = 1; i <= S->n; i++) { report(i); sleep(4); }
-    report(0);
+    if (game(0, 0, 0, head.letters) & 0xff) {
+        for (i = 1; i <= S->n; i++) { report(i); sleep(4); }
+        report(0);
+    }
     *head.flags &= ~TYPING;
 }
 
@@ -308,21 +261,20 @@ __attribute__((used)) static void on_tick(void)
     send();
 }
 
-/* the two instructions a jump replaced go in at each `nop; nop`, and where the game goes on in the word after */
 __asm__(
 "   .section .text.0, \"ax\"\n   .arm\n   .globl head\n   .hidden head\n"
 "head:\n"
-"   .word 0x44454546, _end, h_audit - head, h_hsbuf - head, h_hsdone - head, h_match - head, h_tick - head\n"
-"   .space 176 - 28\n"
-".macro back\n   nop\n   nop\n   ldr pc, [pc, #-4]\n   .word 0\n.endm\n"
+"   .word 0x44454546, _end, h_audit - head, h_match - head, h_tick - head\n"
+"   .word h_hsbuf - head, h_hsdone - head, name - head\n"
+"   .space 148 - 32\n"
+BACK
 ".macro hook fn\n   push {r0-r3, ip, lr}\n   bl ready\n   bl \\fn\n   pop {r0-r3, ip, lr}\n   back\n.endm\n"
 "h_audit:  hook on_audit\n"
-"h_hsdone: hook on_hsdone\n"
 "h_match:  hook on_match\n"
 "h_tick:   hook on_tick\n"
+"h_hsdone: hook on_hsdone\n"
 "h_hsbuf:  nop\n   nop\n   push {r0-r3, ip, lr}\n   bl ready\n   nop\n   bl on_hsbuf\n   pop {r0-r3, ip, lr}\n"   /* 4th: mov r0, page */
 "   ldr pc, [pc, #-4]\n   .word 0\n"
-"   .globl game\n   .hidden game\n"
-"game:     push {r4, lr}\n   mov lr, pc\n   bx r3\n   pop {r4, lr}\n   bx lr\n"
+GAME
 "   .text\n");
-_Static_assert(sizeof(struct head) == 176, "the space left for it above");
+_Static_assert(sizeof(struct head) == 148, "the space left for it above");

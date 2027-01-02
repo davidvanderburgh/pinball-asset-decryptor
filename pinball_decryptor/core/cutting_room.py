@@ -27,8 +27,8 @@ import threading
 from types import SimpleNamespace
 
 from . import clip_cut, film_draft, film_picture, pad_temp, still_clip, video
-from .atomic_file import write_json_atomic
 from .checksums import CUTTING_ROOM_DIR
+from .recipe_store import RecipeStore
 
 INDEX = ".rooms.json"
 MOST = 20                       # parts in one clip
@@ -440,73 +440,8 @@ def scene(source, about, start, seconds, fmt="mp4", cancelled=lambda: False):
 
 
 # ------------------------------------------------------------------ the project's folder
-_index_lock = threading.Lock()
-
-
-def _folder(project):
-    return os.path.join(project, CUTTING_ROOM_DIR)
-
-
-def _index(project):
-    try:
-        with open(os.path.join(_folder(project), INDEX), encoding="utf-8") as f:
-            got = json.load(f)
-    except (OSError, ValueError):
-        got = {}
-    got = got if isinstance(got, dict) else {}
-    return {k: dict(got[k]) if isinstance(got.get(k), dict) else {} for k in ("clips", "drafts")}
-
-
-def _put(project, change):
-    with _index_lock:
-        index = _index(project)
-        change(index)
-        os.makedirs(_folder(project), exist_ok=True)
-        index["clips"] = {k: v for k, v in index["clips"].items() if os.path.isfile(os.path.join(_folder(project), k))}
-        write_json_atomic(os.path.join(_folder(project), INDEX), dict(index, v=1), ensure_ascii=False)
-
-
-def _kept(project, recipe):
-    """*recipe* as it is stored: a source inside the project moves along with it."""
-    def one(source):
-        try:
-            inside = os.path.relpath(source, os.path.abspath(project))
-        except ValueError:                                  # on another drive
-            return source
-        return source if inside.split(os.sep)[0] == os.pardir else inside.replace(os.sep, "/")
-    return {"v": 1, "parts": [dict(p, source=one(os.path.abspath(p["source"]))) for p in recipe["parts"]]}
-
-
-def _back(project, recipe):
-    try:
-        parts = [dict(p, source=os.path.normpath(os.path.join(project, p["source"]))) for p in recipe["parts"]]
-    except (TypeError, KeyError, ValueError):
-        return None
-    return {"v": 1, "parts": parts} if parts else None
-
-
-def find(project, path):
-    """The recipe of the clip *path* when it was made here for *project*, or None.  Its sources may be gone."""
-    here = os.path.normcase(os.path.abspath(path))
-    if os.path.dirname(here) != os.path.normcase(os.path.abspath(_folder(project))):
-        return None
-    return _back(project, _index(project)["clips"].get(os.path.basename(path)))
-
-
-def draft(project, rel):
-    """The work on the slot *rel* that was not used yet, or None."""
-    return _back(project, _index(project)["drafts"].get(rel))
-
-
-def save_draft(project, rel, recipe):
-    """Keep the work on the slot *rel*; None, or a recipe with no parts, forgets it."""
-    def change(index):
-        if recipe and recipe["parts"]:
-            index["drafts"][rel] = _kept(project, recipe)
-        else:
-            index["drafts"].pop(rel, None)
-    if (recipe and recipe["parts"]) or os.path.isfile(os.path.join(_folder(project), INDEX)):
-        _put(project, change)
+_store = RecipeStore(CUTTING_ROOM_DIR, INDEX, "clips")
+find, draft, save_draft = _store.find, _store.draft, _store.save_draft
 
 
 def save(recipe, facts, slot, fps, project, name, slot_alpha=False, cancelled=lambda: False, progress=None):
@@ -516,15 +451,7 @@ def save(recipe, facts, slot, fps, project, name, slot_alpha=False, cancelled=la
     if not parts:
         raise RoomError("Add a film, a clip or a picture first.")
     clear = slot_alpha and any(facts[p["source"]]["alpha"] for p in parts)
-    folder, ext, n = _folder(project), ".mov" if clear else ".mp4", 1
-    os.makedirs(folder, exist_ok=True)
-    while True:
-        path = os.path.join(folder, "%s (joined)%s%s" % (name[:80].rstrip(), "" if n == 1 else " %d" % n, ext))
-        try:
-            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except FileExistsError:
-            n += 1
+    path = _store.claim(project, "%s (joined)" % name[:80].rstrip(), ".mov" if clear else ".mp4")
     done = False
     try:
         done = render(parts, facts, slot, fps, path, slot_alpha, cancelled=cancelled, progress=progress)
@@ -537,7 +464,7 @@ def save(recipe, facts, slot, fps, project, name, slot_alpha=False, cancelled=la
     if not done:
         return None
     try:
-        _put(project, lambda index: index["clips"].__setitem__(os.path.basename(path), _kept(project, recipe)))
+        _store.remember(project, path, recipe)
     except OSError:                                         # the clip is saved; only going back to it is lost
         pass
     return path

@@ -166,8 +166,9 @@ and tries every 10 seconds until your server takes them. A game ended by holding
 
 With **Ask players for their initials** ticked in the app, a game sends one POST per player, then the one for the whole
 game. A player's has `"event": "player_score"`, `player`, `score` and `initials`. The whole game's has no `event`, and
-its `names` lists everyone's initials. On Spike 1, nothing is sent when the players
-pick No. On SAM and Whitestar, a player who typed nothing has the letter the page opens on, like "A".
+its `names` lists everyone's initials. On Spike 1, SAM and Whitestar, the machine asks "Send scores?" first, and none of
+these are sent when the players pick No or nobody answers. On SAM and Whitestar, a player who typed nothing has the letter
+the page opens on, like "A".
 
 With **Also during the game** ticked in the app, the machine also sends a line when a game starts and ends, when one of
 your own modes starts and ends, and every 2 seconds while the scores change. Each has an `event`: `game_start`,

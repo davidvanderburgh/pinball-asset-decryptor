@@ -250,6 +250,7 @@ from .. import compat, see_in_game
 from ..shellx_common import open_dialog, reveal_menu_label, reveal_picked
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import WAITING, LiveExtractMixin
+from ..mix_desk import MixDeskMixin
 from ..song_cut import SongCutMixin
 from ..sound_maker_ui import SoundMakerMixin
 from ..split_song import SplitSongMixin
@@ -475,7 +476,7 @@ class _ProfileButton:
     pack_forget = pack
 
 
-class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, SoundMakerMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
+class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, FindOriginalsMixin, SplitSongMixin, SongCutMixin, MixDeskMixin, SoundMakerMixin, VoiceStudioMixin, TranslateCalloutsMixin, VoicesMixin,
                SavedSteps, TabService):
     _u_label = "Replace Audio"        # PAD-2618: Undo / Redo (undo_steps.py)
     #: a sound's loudness and EQ, a set for each audio profile: the part of a step -> its key in audio_profiles.snapshot
@@ -5289,6 +5290,8 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
                           "icon": "play"})
         items.append({"label": "Use part of a song…", "action": "part",
                       "icon": "audio"})
+        items.append({"label": "Mix desk…", "action": "mix",
+                      "icon": "audio"})
         items.append({"label": "Make a sound…", "action": "make_sound",
                       "icon": "audio"})
         items.append({"label": "Split vocals and music…", "action": "split",
@@ -5411,6 +5414,8 @@ class AudioTab(ContentSearchMixin, LiveExtractMixin, TestTagMixin, ListPickMixin
             self._load_track(rel, autoplay="rep")
         elif action == "part":
             return {"open": "cut", "data": self.cut_open(rel)}
+        elif action == "mix":
+            return self.mix_open(rel)
         elif action == "split":
             return self._split_open(rel)
         elif action == "make_sound":

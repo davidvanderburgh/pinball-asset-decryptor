@@ -824,10 +824,10 @@ def _faded(x):
     return np.round(out).astype("<i2")
 
 
-def _finish(src, dest, gain, faster, cancelled):
-    """*src* as the new file *dest*, *gain* dB louder and said *faster* (1 is as it was)."""
+def _finish(src, dest, gain, faster, cancelled, more=""):
+    """*src* as the new file *dest*, *gain* dB louder and said *faster* (1 is as it was).  *more*: filters after that."""
     from . import clip_cut
-    chain = ("atempo=%.5f," % faster if faster > 1.0005 else "") + "volume=%.2fdB" % gain
+    chain = ("atempo=%.5f," % faster if faster > 1.0005 else "") + "volume=%.2fdB" % gain + more
     part = dest + ".part.wav"
     try:
         got = clip_cut._run(["-i", src, "-af", chain, "-c:a", "pcm_s16le", part], cancelled)
@@ -849,11 +849,16 @@ def _without_music(path, folder, cancelled, progress, log):
     if why:
         log("The movie's music stays under the lines. " + why, "warning")
         return None
+    return _split(path, folder, cancelled, progress, log)["vocals"]
+
+
+def _split(path, folder, cancelled, progress, log):
+    """``{"vocals", "instrumental"}``: the two parts of the sound *path*, files in *folder*."""
     try:
         library, model = stem_split.ensure(
             lambda a, b: progress(0.0, "Downloading the song splitter: %d of %d MB" % (a // 1000000, b // 1000000))
             if b > 1 else None, cancelled, log)
-        return stem_split.split(path, folder, library, model, lambda v: progress(v), cancelled, log)["vocals"]
+        return stem_split.split(path, folder, library, model, lambda v: progress(v), cancelled, log)
     except stem_split.Cancelled as e:
         raise Cancelled() from e
     except stem_split.SplitError as e:

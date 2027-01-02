@@ -42,6 +42,8 @@ static unsigned coop_teammates(void) { return mates; }
 static int coop_insider_free(void) { return coop_free; }
 static int insider_no_modes(void) { return no_modes; }
 static int table_held;
+static int timed;
+static int tmg_one_ball(void) { return timed; }      /* PAD-2778: a timed game, from its Start on */
 static int insider_table_held(void) { return table_held; }
 static void insider_unseen(void) { }
 static int msel_insider(void) { return practice ? 1 : -1; }
@@ -94,6 +96,7 @@ int main(void)
     P(end()); chg.pick = -1; printf("\n");
     own_challenge[1].stock = 1; own_pending = 1; whole_game("theirs"); own_pending = -1;
     insider_taint("out of a game", 1); whole_game("next");
+    timed = 1; whole_game("timed"); timed = 0; whole_game("next");
     insider_award = 0; printf("no-award"); P(query()); no_modes = 1; P(query()); no_modes = 0; printf("\n");
     insider_award = 1; table_held = 1; whole_game("old-score"); table_held = 0;
     insider_whole = 1; printf("species"); P(query()); whole_game("");
@@ -132,6 +135,8 @@ def test_only_a_game_something_of_ours_takes_part_in_stays_on_the_machine(tmp_pa
                    "early 0 0 0",
                    "challenge 0 0 0",
                    "theirs 1 1 1 1 1 1",
+                   "next 1 1 1 1 1 1",
+                   "timed 0 0 0 0 0 0",
                    "next 1 1 1 1 1 1",
                    "no-award 0 1",
                    "old-score 1 1 1 1 1 0",         # a held game's score is still among the machine's best

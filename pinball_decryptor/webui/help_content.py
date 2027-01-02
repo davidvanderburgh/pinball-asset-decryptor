@@ -218,6 +218,19 @@ HELP_CONTENT = {
             "makes it the sound's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a song…** on the same sound again.",
         ]),
+        ("Mix desk", [
+            "**Mix desk…** joins several sounds into one, such as a medley of three songs with a callout over it. "
+            "Right-click a sound and pick it, or press **Mix…** above the replacement.",
+            "- **Add to the row…** puts sounds one after the other. Drag a block to move it. "
+            "The round button between two blocks picks a cut or a crossfade.\n"
+            "- **Add over it…** lays a sound over the row, at the white line. Drag it to another time. "
+            "**Lower the row under it** makes the music quieter while it plays.\n"
+            "- Click a block to choose which part of its file plays, how loud it is and how it fades in and out.\n"
+            "- **Play** plays the mix just as it will be saved.\n"
+            "- **Use in this slot** saves the mix in the project's **Mix desk** folder and "
+            "makes it the sound's replacement. Your own files are not changed.\n"
+            "- To change it later, open **Mix desk…** on the same sound again.",
+        ]),
         ("Voice studio", [
             "**Voice studio…** makes a callout for the selected sound, without another program.",
             "- **Type a line**: a voice on this computer speaks it. Pick the voice and "
@@ -790,8 +803,8 @@ HELP_CONTENT = {
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
-            "PAD finds a part of the movie for every clip, a spoken line for every callout and a part of a song for every "
-            "piece of music.",
+            "PAD finds a part of the movie for every clip, a spoken line for every callout and music for every piece of "
+            "the game's music.",
             "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
             "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
             "**Change…** to pick the moment yourself.\n"
@@ -799,6 +812,9 @@ HELP_CONTENT = {
             "- **Keep these** keeps every row in the list that you have not decided on.\n"
             "- **Callouts** shows what the game says beside what somebody says in your movie. **Find a line in the movie…** "
             "lists every line with a word you type.\n"
+            "- **Music** comes from the movie too. PAD finds where music plays and takes the voices out. A part that is "
+            "shorter than the game's tune repeats. Songs you add fill what the movie has no music for. Without the **Music** "
+            "tick, only your songs are used.\n"
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
             "the clips back. The window has a button that takes back the songs and lines.\n"
             "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
@@ -2186,7 +2202,7 @@ HELP_CONTENT = {
             "hub. Tick it, type your server's address, then Write:\n\n"
             "- After every game the machine posts one JSON message to the address: the game, how many "
             "played, each player's final score, and for each player who was logged in to Insider "
-            "Connected their account's id (the same id every game, so your server can put a name to it). "
+            "Connected their initials and their account's id (the same id every game). "
             "A game reset with Start held down mid-game is not sent.\n"
             "- The address is plain **http://**, your server's **IP address** (like "
             "`http://192.168.1.50:8080/scores`), as the machine looks no names up and does not do https. "
@@ -2207,7 +2223,9 @@ HELP_CONTENT = {
             "| `time` | the machine's clock, in Unix seconds (null when it was never set) |\n"
             "| `players` | how many played |\n"
             "| `scores` | each player's final score, player 1 first |\n"
-            "| `insider` | each player's Insider Connected account id, null for a player not logged in |\n\n"
+            "| `insider` | each player's Insider Connected account id, null for a player not logged in |\n"
+            "| `names` | each player's name: the one typed on the phone page, else a logged-in player's Insider Connected "
+            "initials, empty for a player with neither (left out when nobody has one) |\n\n"
             "**What your server receives (API contract)**, on the Score feed card once it is ticked, shows the "
             "whole request as the machine sends it to your address, the body laid out, every field with its type, "
             "and what your server should answer.\n\n"
@@ -2269,9 +2287,12 @@ HELP_CONTENT = {
             "Click **Save the relay program...** and follow the README in the folder.\n"
             "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
             "default.\n"
-            "- **Initials:** tick **Ask players for their initials** and the game's own high score page asks every player "
-            "for three initials after each game. A player who just entered them for a high score is not asked again. The "
-            "page closes by itself after about 45 seconds when nobody types.",
+            "- **Initials:** tick **Ask players for their initials** and the display asks \"Send scores?\" after each game. "
+            "The left flipper button picks No, the right one Yes, and Start answers. On Yes, each player types three "
+            "initials on the game's own high score page. On No, or with no answer for 20 seconds, the final scores are "
+            "not sent. A player who just entered initials for a high score is not asked for them again. The initials page "
+            "closes by itself after about 45 seconds when nobody types. With **Also during the game** ticked, the scores "
+            "sent while the game is played are sent either way.",
             {"note": "Never wire J4 straight to an ESP32, an ESP8266 or a Raspberry Pi. It carries RS-232, which can damage "
                      "a 3.3 V pin. The level converter goes between them.", "kind": "warn"},
         ]),
@@ -2286,9 +2307,11 @@ HELP_CONTENT = {
             "- **Pin:** **J3 pin 11** on the I/O power driver board. GND is the test loop near CN7 on the CPU/Sound board.\n"
             "- **Relay:** an ESP32, an ESP8266 or a Raspberry Pi with a 1 kOhm and a 2 kOhm resistor, or a PC with a 5 V USB "
             "serial adapter. The README shows how the two resistors are connected, with an ESP8266 as the example.\n"
-            "- **Initials:** tick **Ask players for their initials** and the game's own high score page asks every player "
-            "after each game. A player who just entered them for a high score is not asked again. The page closes by "
-            "itself after about 45 seconds when nobody types.\n"
+            "- **Initials:** tick **Ask players for their initials** and the display asks \"Send scores?\" after each game, "
+            "with the high score page's music. The flipper buttons pick No or Yes, and Start confirms. On Yes, the game's own "
+            "high score page asks every player. A player who just entered them for a high score is not asked again. The "
+            "page closes by itself after about 45 seconds when nobody types. On No, or after 20 seconds without a press, "
+            "no final scores are sent.\n"
             "- **Also during the game:** tick it to send a game's start, its end and the scores while it is played. Off by "
             "default.\n\n"
             "It does not fit in Ripley's Believe It or Not! 3.20, whose chip is full, or in Monopoly, "

@@ -2119,6 +2119,8 @@
 "these {} lines": "ces {} répliques",
 "this line": "cette réplique",
 "This project has no callouts to listen to yet.": "Ce projet n'a pas encore d'annonces à écouter.",
+"None of the callouts could be listened to. Their original sounds are missing from this project folder. Extract the game again to get them back.": "Aucune des annonces n'a pu être écoutée. Leurs sons d'origine manquent dans ce dossier de projet. Extrayez à nouveau le jeu pour les récupérer.",
+"None of the callouts could be listened to. They hold no sound the app can read.": "Aucune des annonces n'a pu être écoutée. Elles ne contiennent aucun son que l'application puisse lire.",
 "Type what it says": "Saisissez ce qu'elle dit",
 "Unsorted": "Non classées",
 "Unsorted ({})": "Non classées ({})",

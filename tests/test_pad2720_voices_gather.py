@@ -303,3 +303,59 @@ def test_marks_and_places(page):
     assert pg.evaluate("G.fitMarks([{ id: 1, n: 1 }], 9).rest") is None
     assert pg.evaluate("[G.rowPlace(2, 32, 0, 320), G.rowPlace(0, 32, 640, 320), G.rowPlace(99, 32, 0, 320)]") == [
         {"y": 64, "seen": True}, {"y": 0, "seen": False}, {"y": 288, "seen": False}]
+
+
+# --------------------------------------------------------------------------- PAD-2804: every maker, not only Stern
+def _makers():
+    """Every maker and era the app has, so a new one is in this test the day it is registered."""
+    from pinball_decryptor.core import registry
+    registry.load_plugins()
+    return [(m.key, e) for m in registry.all_manufacturers() for e in ([e[0] for e in getattr(m, "eras", ())] or [None])]
+
+
+@pytest.mark.parametrize("mfr,era", _makers())
+def test_every_maker_with_voices_has_the_picture(tmp_path, crowd, mfr, era):
+    with web_app(tmp_path, mfr=mfr, era=era) as w:
+        if not voice_groups.offered(_svc(w).mfr):
+            assert not w.state("audio")["voices"]["offered"]
+            return
+        dirs = getattr(_svc(w).mfr, "audio_slot_dirs", None)                    # some makers keep their sounds elsewhere
+        home = os.path.basename((dirs and dirs(str(tmp_path / "proj")) or ["audio"])[0])
+        names = [n.replace("audio/", (home if home != "proj" else "audio") + "/") for n in MANY]
+        folder = _project(tmp_path, names)
+        _open(w, folder)
+        w.call("audio.menu_action", "settype_callouts", names[0], names)
+        _find(w)
+        live = [s["live"] for s in crowd if s["live"]]
+        assert max(len(s["groups"]) for s in live if not s["end"]) == 3         # the marks are there while it listens
+        placed = {rel for s in live for rel, _id in s["placed"]}
+        keys = {r["k"] for r in w.state("audio")["rows"]}
+        assert placed and placed <= keys                                        # each one slides from a row the list has
+        assert live[-1]["end"] and sorted(g["n"] for g in live[-1]["groups"]) == [20, 20, 20]
+        groups = {o["label"]: o["value"] for o in w.state("audio")["voices"]["options"]}
+        to = next(v for k, v in groups.items() if k.startswith("Voice 2"))
+        mine = [r["k"] for r in w.state("audio")["rows"] if r.get("vo") == "Voice 1"][:2]
+        assert w.call("audio.menu_action", "voice_to_" + to, mine[0], mine)
+        moved = w.state("audio")["voices"]["moved"]
+        assert sorted(moved["rels"]) == sorted(mine)
+        assert (moved["to"]["was"], moved["to"]["now"]) == (20, 22)
+
+
+@pytest.mark.parametrize("gone", [True, False])
+def test_nothing_heard_is_said_and_the_voices_stay(tmp_path, crowd, monkeypatch, gone):
+    folder = _project(tmp_path, MANY)
+    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+        _open(w, folder)
+        w.call("audio.menu_action", "settype_callouts", MANY[0], MANY)
+        _find(w)
+        was = _final(folder)
+        if gone:
+            monkeypatch.setattr(type(_svc(w)), "_stock_path", lambda self, rel: None)
+        else:
+            monkeypatch.setattr(voice_groups, "listen", lambda *a, **k: {})
+        n = len(w.asked)
+        w.answers += ["yes", "ok"]
+        assert w.call("audio.voices_find") is True
+        assert _wait(w, lambda: len(w.asked) > n + 1 and not w.state("audio")["voices"]["busy"])
+        assert ("original sounds are missing" if gone else "no sound the app can read") in w.asked[-1]["message"]
+        assert _final(folder) == was and w.state("audio")["voices"]["live"] is None

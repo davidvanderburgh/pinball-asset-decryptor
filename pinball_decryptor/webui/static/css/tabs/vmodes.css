@@ -568,3 +568,28 @@ body.vme-resizing, body.vme-scrubbing { cursor: ew-resize !important; user-selec
 .vme-keys { width: min(700px, 94vw); }
 .vme-key-row { grid-template-columns: 236px minmax(0, 1fr); }
 .vme-key-row .kbd { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* PAD-2783: a game from a sentence */
+.vmw-box { gap: 8px; }
+.vmw-plan { gap: 12px; }
+.vmw-head { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.vmw-head > label { min-width: 220px; }
+.vmw-kind { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; flex: 2; min-height: 32px; }
+.vmw-fact { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--line); color: var(--ink-2); }
+.vmw-roles { display: grid; gap: 6px; }
+.vmw-role { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.vmw-sub { padding-left: 26px; }
+.vmw-now { display: flex; gap: 10px; align-items: center; }
+.vmw-title { font-size: 17px; font-weight: 700; color: var(--ink); }
+.vmw-pics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.vmw-pic { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.vmw-pic.wide { grid-column: span 2; }
+.vmw-shot { height: 150px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-2); display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--ink-3); }
+.vmw-shot img { width: 100%; height: 100%; object-fit: contain; animation: vmw-in var(--dur) var(--ease-out); }
+.vmw-pic.wide .vmw-shot img { object-fit: cover; }
+.vmw-pic.wait { opacity: .55; }
+.vmw-pic.work .vmw-shot { border-color: var(--accent); }
+.vmw-cap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@keyframes vmw-in { from { opacity: 0; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .vmw-shot img { animation: none; } }
+@media (max-width: 720px) { .vmw-pics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

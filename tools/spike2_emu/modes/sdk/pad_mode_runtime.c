@@ -57871,12 +57871,14 @@ static struct {                                 /* PAD-2714: speaker.cfg, with t
 static void mspk_lock(void);                    /* PAD-2714 */
 static void mspk_unlock(void);
 static long mspk_write(void *pcm, const void *buf, unsigned long n);
+static void mspk_room(void *pcm, unsigned long n);
 
 static long hl_writei(void *pcm, const void *buf, unsigned long n)
 {
     int voice = nm_snd == NM_SND_ASKED || nm_snd == NM_SND_PLAYS;
     long r;
     if (mspk.on) {                              /* PAD-2714: a phone's music under it, one call on a card at a time */
+        mspk_room(pcm, n);
         mspk_lock();
         r = voice ? nm_write(pcm, buf, n) : mspk_write(pcm, buf, n);
         mspk_unlock();
@@ -59120,6 +59122,7 @@ struct mspk_card {
     unsigned steer;                             /* frames since one was left out or said twice */
     int gain, over;                             /* over: this card has played the music's last note */
     unsigned long wrote_ms, loud_ms;            /* the game's own last write, and the last one with a sound in it */
+    int waits;                                  /* a write the card has no room for waits for it (PAD-2799: Spike 3) */
 };
 static struct mspk_card mspk_card[2];
 static short mspk_ring[MSPK_RING * 2];
@@ -59242,8 +59245,27 @@ static int mspk_goal(struct mspk_card *c, const short *g, unsigned long n)
 
 static void mvz_follow(unsigned long ms);
 
-/* the game's own write. The lock is held: for all of a write that waits, so a game that is always writing may leave the
- * speaker's thread out for seconds, and where the card is (the music screen hears by it) is noted here too (PAD-2799) */
+/* before a write of the game's: the wait for room in the card, with the lock free. A Spike 3 game's writes wait, one after
+ * the other; done inside the lock they kept the speaker's thread out for seconds: a song began late, and its picture
+ * stayed up long after its end (PAD-2799). A game that only writes what fits comes straight through. */
+static void mspk_room(void *pcm, unsigned long n)
+{
+    static const struct mset_ts nap = { 0, 2000000L };
+    int i;
+    for (i = 0; i < 150; i++) {
+        struct mspk_card *c;
+        long room;
+        mspk_lock();
+        c = mspk_of(pcm);
+        room = c && c->waits && c->ready > 0 && n <= c->buf ? hl_next_avail(pcm) : -1;
+        if (room >= 0) c->wrote_ms = pm_ms();   /* it is at it: the card is not the thread's to fill */
+        mspk_unlock();
+        if (room < 0 || (unsigned long)room >= n || !mset_nap) return;
+        mset_nap(&nap, 0);
+    }
+}
+
+/* the game's own write. The lock is held. Where the card is (the music screen hears by it) is noted here too */
 static long mspk_write(void *pcm, const void *buf, unsigned long n)
 {
     static short b[MSPK_BLOCK * 2];
@@ -59310,6 +59332,7 @@ static int mspk_open(void **pcm, const char *name, int stream, int mode)
         c = &mspk_card[centre];
         c->pcm = *pcm;
         c->centre = centre;
+        c->waits = !(mode & 1);                 /* SND_PCM_NONBLOCK */
         c->ready = 0;
         c->gain = 0;
         c->wrote_ms = pm_ms();

@@ -353,6 +353,19 @@ def test_the_music_screen_hears_while_the_game_never_stops_writing(tmp_path):
     assert 10500 < _vals(out, "heard")[0] < 11500, out          # half of the music under the 3000 of the game's
 
 
+def test_a_write_waits_for_room_with_the_lock_free(tmp_path):
+    """PAD-2799: a Spike 3 game's write sleeps until the card has room; asleep inside the lock it kept the thread out"""
+    out = _run(tmp_path, """static int naps, locked;
+        static int drain_nap(const struct mset_ts *a, struct mset_ts *b)
+        { (void)a; (void)b; naps++; locked += mspk_lock_word; now_ms += 2; card[0].n -= 88; return 0; }""", """
+        begin(); mset_nap = drain_nap; card[0].n = BUF; card[0].state = 2;
+        mspk_room(&card[0], 1764); printf("waited %d %d %u\\n", naps, locked, BUF - card[0].n);
+        naps = 0; mspk_room(&card[0], 100); printf("fits %d\\n", naps);
+        mspk_card[0].waits = 0; mspk_room(&card[0], 3000); printf("never %d\\n", naps);""")
+    assert _vals(out, "waited") == [21, 0, 1848], out           # 21 naps of 88 frames make room for 1764
+    assert _vals(out, "fits") == [0] and _vals(out, "never") == [0], out
+
+
 def test_a_pause_fades_and_the_music_comes_back_fresh(tmp_path):
     out = _run(tmp_path, "static void s(unsigned long t) { phone = (t >= 500 && t < 4000) || t >= 8000; }", """
         script = s; begin(); run_to(7000);

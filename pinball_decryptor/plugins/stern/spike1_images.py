@@ -479,6 +479,7 @@ def plan(data, lay, changed, log=None, cancel=None):
             log("  %s: %dx%d (%s, %d bytes)%s"
                 % (name, rec.width, rec.height, _FORMAT_WORDS[fmt], size,
                    where))
+    log(totals(edits, p, front))
     followers = len(p.written) - len(edits)
     if followers > 0:
         log("  %d following delta frame(s) re-encoded on the new pictures"
@@ -491,6 +492,18 @@ def plan(data, lay, changed, log=None, cancel=None):
         writes.append((at, bytes(image[at:at + 8])))
     written = sum(1 for n in edits if p.how.get(n) != "original")
     return writes, written, skipped
+
+
+def totals(edits, p, front):
+    """The line that sums up where the *edits* went (PAD-2781)."""
+    away = len(p.away & set(edits))
+    kept = sum(p.how.get(n) == "original" for n in edits)
+    simpler = sum(p.how.get(n, "exact") not in ("exact", "original") for n in edits)
+    text = ("  %d picture(s): %d fit their own bytes, %d went to the card's free page (%d KB of it left)"
+            % (len(edits), len(edits) - away - kept, away, front.room // 1024))
+    if simpler:
+        text += ", %d of them with fewer shades" % simpler
+    return text + (", %d did not fit and keep the game's own" % kept if kept else "")
 
 
 # --------------------------------------------------------------------------

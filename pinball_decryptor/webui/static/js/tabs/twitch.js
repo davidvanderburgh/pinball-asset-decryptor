@@ -247,7 +247,7 @@ export function TwitchPage({ n, s }) {
         <${Field} key=${t.channel} value=${t.channel} width=${280} maxLength=${80} placeholder="yourchannel" onChange=${() => {}} onCommit=${(v) => go("channel", v)}
           title="The name in the address of your Twitch page. PAD reads its chat and needs no password for it." /></div>
       <${Check} checked=${!!t.on} wrap label="Let chat vote" onChange=${(v) => go("turn", v)}
-        title="Reads your chat and lets viewers vote during a game, while PAD is open. Off by default." />
+        title="Reads your chat and lets viewers vote during a game. Off by default." />
       ${t.on && !t.channel ? html`<${Said} text="Type your channel's name above." kind="err" />` : null}
       <${ChatState} t=${t} />
       <${Said} text=${t.why} kind="err" />

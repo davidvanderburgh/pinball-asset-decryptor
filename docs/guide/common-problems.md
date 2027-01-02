@@ -20,6 +20,7 @@ what happened, with the app's log, after showing you exactly what goes.
 | Install Prerequisites reports a problem with Ubuntu, WSL or virtualization | See [If Install Prerequisites reports a problem](install.md#if-install-prerequisites-reports-a-problem): each message has its fix. |
 | macOS won't open the app | The first launch needs **Open Anyway** in System Settings > Privacy & Security ([macOS](install.md#macos)). |
 | Can't read the SD card in a reader | On Windows that needs Administrator. The app's own shortcuts start it that way; started some other way, close it and use the shortcut. |
+| PAD stops responding | Pick ⚙ > **Refresh**, or press **F5** or **Ctrl+R** (**Cmd+R** on a Mac). Your project and your changes stay. If PAD itself is stuck, **Restart PAD** in the box closes it and opens it again. |
 | The disk is filling up | ⚙ > **Manage disk space** shows what the app keeps and frees it ([Disk space](install.md#disk-space-windows)). |
 
 ## Picking and extracting
@@ -51,6 +52,7 @@ what happened, with the app's log, after showing you exactly what goes.
 | **Update built, but some files are not on the card** | The box names the files and says why. Fix that and run the Write again before you use the card. |
 | A feature says it **needs an image build, not a direct SD write** | Longer sounds, music modes, play in turn and the like need a full image build. Use **Build / flash SD card…** and build the image. |
 | **GAME VALIDATION ERROR** on the machine | A card the app built passes the machine's checks; a file changed by hand on the card afterwards won't. Rebuild from the app, and send a **Report a problem** if it still shows. |
+| **The USB stick failed partway** or **disconnected partway** while making an install stick (Jersey Jack) | The stick is probably worn out or faulty, or has a bad connection: plug it straight into the computer, not through a hub, and try again. If it fails again, use another stick. The ISO is fine: open **Build / make USB install stick…**, untick **Build a fresh image** and pick the ISO. |
 | **STERN UPDATE NOT INSTALLED** on the machine (Stern) | A card built here does not install Stern updates by itself, so your work is not replaced. To install one anyway (Stern's game then replaces yours), press INSTALL twice in the service menu, or put a file named `stern-update-ok.txt` on the USB stick beside the update. See [Stern updates on a card made with PAD](stern-updates.md). |
 | I want the stock game back | Put the original card back in, or flash your backup image (**Save card as image…** on Select card makes one, with **From SD card** picked). |
 

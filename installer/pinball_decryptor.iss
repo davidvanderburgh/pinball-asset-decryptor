@@ -413,6 +413,8 @@ Filename: "wscript.exe"; Parameters: """{app}\launcher.vbs"""; WorkingDir: "{app
 Filename: "wscript.exe"; Parameters: """{app}\launcher.vbs"""; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 
 [UninstallRun]
+; PAD in the tray runs from the folder that goes away (PAD-2776)
+Filename: "{app}\python\python.exe"; Parameters: """{app}\Pinball Asset Decryptor.pyw"" --pages-tray quit"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "pages-tray-quit"
 Filename: "{app}\python\python.exe"; Parameters: """{app}\tools\spike2_emu\vpx\padvpx.py"" unregister"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; RunOnceId: "padvpx-unregister"
 
 [InstallDelete]
@@ -432,6 +434,7 @@ Type: files; Name: "{app}\pinball_decryptor\plugins\williams\vendor\DCSEncoder.e
 ; Wipe Python bytecode caches so the install dir is clean before removal.
 Type: filesandordirs; Name: "{app}\pinball_decryptor\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\core\__pycache__"
+Type: filesandordirs; Name: "{app}\pinball_decryptor\tray\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\gui\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\__pycache__"
 Type: filesandordirs; Name: "{app}\pinball_decryptor\plugins\pb\__pycache__"

@@ -1854,6 +1854,16 @@ class SamExtractPipeline(BasePipeline):
                 self._check_cancel()   # a cancel raises PipelineError
                 self._log("  ! %s - the animations are left out" % e,
                           "warning")
+            try:
+                # PAD-2781: which frames make one animation, and its pace
+                from . import dot_anims
+                n, _paced = dot_anims.write_sam(data, self.output_dir)
+                if n:
+                    self._log("DMD animations: %d, each one's frames are "
+                              "listed together on Replace Images" % n)
+            except Exception as e:                       # noqa: BLE001
+                self._log("  ! The animations couldn't be told apart (%s); "
+                          "their frames are all there" % e, "warning")
         # PAD-2159: the DMD's text lines, for the Text tab
         result["text"] = 0
         if data is not None:

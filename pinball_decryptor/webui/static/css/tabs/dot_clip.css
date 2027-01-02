@@ -1,0 +1,14 @@
+/* PAD-2781: Use a clip, the animation in dots (the rest of the window is video.css, "cc-") */
+.dc-modal .cc-right { flex: 0 0 512px; }
+.dc-modal .cc-left { flex: 1 1 0; min-width: 0; }
+.dc-head { width: 100%; gap: 8px; }
+.dc-dots { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.dc-canvas { background: #0b0703; border-radius: 4px; max-width: 100%; }
+.dc-step { gap: 10px; }
+.dc-step input[type=range] { flex: 1 1 auto; min-width: 0; }
+.dc-num { min-width: 4ch; text-align: right; }
+.dc-room { min-height: 2.6em; }
+.dc-old { opacity: .5; }
+.dc-line { gap: 18px; flex-wrap: wrap; margin-top: 10px; }
+.dc-set { gap: 8px; }
+@media (max-width: 1100px) { .dc-modal .cc-top { flex-direction: column; align-items: stretch; } .dc-modal .cc-right { flex: none; } }

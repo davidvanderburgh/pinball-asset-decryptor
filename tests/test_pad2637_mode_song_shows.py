@@ -155,7 +155,7 @@ def _wav(path, secs):
 
 def test_a_show_made_in_words_keeps_its_song():
     import inspect
-    assert '("ver", "file")' in inspect.getsource(CW)
+    assert '("ver", "file", "when")' in inspect.getsource(CW)
 
 
 def _between(rt, a, b):

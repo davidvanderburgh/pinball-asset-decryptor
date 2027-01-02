@@ -1802,7 +1802,7 @@ def cabs_into(result, scratch, shows, sids_of, only, log=None, game_elf=None):
             log("Expression lights: the show \"%s\" is left out: it has no steps, or the song you added for it is not "
                 "on this card. The song's own show plays, if it has one." % name, "warning")
         elif log:
-            log("Expression lights: the show \"%s\" is left out: it has no song this game plays, no steps, or a "
+            log("Expression lights: the show \"%s\" is left out: it has nothing to play with that this game has, no steps, or a "
                 "step of the game's own show this card's program does not have." % name, "warning")
     if len(skipped) == len(shows):
         return result
@@ -1811,7 +1811,8 @@ def cabs_into(result, scratch, shows, sids_of, only, log=None, game_elf=None):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     result.cabshow_file = path
-    result.lines.append("expression lights: %d show(s), each played with its song" % (len(shows) - len(skipped)))
+    result.lines.append("expression lights: %d show(s): %s" % (
+        len(shows) - len(skipped), CS.played_words([s for s in shows if s["name"] not in skipped])))
     addcab_into(result, scratch, added)
     return result
 

@@ -63,9 +63,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import champion_photos, duel_race, machine_scan, machine_screen, player_names, remote_buttons, ssh_card
+# remote_buttons, machine_screen and ssh_card bring the card tools: PAD in the tray serves the pages without (PAD-2776)
+from . import champion_photos, duel_race, machine_scan, player_names
 
 PORT = 8765
+#: every button a phone can ask for: remote_buttons.ALL_NAMES
+BUTTONS = frozenset(("back", "enter", "left", "minus", "plus", "right", "start"))
 #: PAD-2555: a machine that can show a chat vote says so with each score, and asks /chat once it is told one is on
 CHAT_HEADER = "X-PAD-Chat"
 KEY_HEADER = "X-PAD-Key"
@@ -156,18 +159,29 @@ def offered(mfr):
     their scores without it (PAD-2736): Spike 1 through its relay, Pedretti over the machine's own network."""
     caps = getattr(mfr, "capabilities", None)
     # parity: SAM is left out, its serial plug is wired to send only, so no name could reach the game (PAD-2756)
+    from . import ssh_card
     return ssh_card.offered(mfr) or bool(getattr(caps, "spike1_modes", False) or getattr(caps, "ped_feed", False))
 
 
 def parts(mfr):
     """What the page has for *mfr*: ``dict(scores, screen, buttons, photos)``."""
+    from . import machine_screen, remote_buttons
     on = offered(mfr)
     return {"scores": on, "screen": machine_screen.offered(mfr), "buttons": on and remote_buttons.offered(mfr),
             "photos": champion_photos.offered(mfr)}
 
 
+#: what the page has before any maker is picked, for the tray (PAD-2776): :func:`parts` and :func:`buttons_words` of no
+#: maker, without the modules they ask. tests/test_pad2776_pages_tray.py keeps the two the same.
+NO_MAKER = {"parts": {"scores": False, "screen": False, "buttons": False, "photos": False}, "labels": (),
+            "words": ("Coin-door buttons", "Open the coin door first. The buttons work only while it is open."),
+            "maker": False, "machine": "", "levels": False, "no_handicap": "",
+            "no_buttons": "Remote buttons are not on this machine's card yet."}
+
+
 def buttons_words(mfr, machine=""):
     """``(title, help, machine)`` over the page's buttons. The page asks its own question again when they change."""
+    from . import remote_buttons
     maker = getattr(mfr, "key", "")
     known = remote_buttons.DOOR_WORDS.get(maker, remote_buttons.DOOR_KNOWN) == remote_buttons.DOOR_KNOWN
     return ("Machine buttons" if maker in remote_buttons.MAKERS else "Coin-door buttons",
@@ -243,6 +257,19 @@ def _scores(value):
 
 def _names(value):
     return player_names.clean(value) if isinstance(value, list) else []
+
+
+def typed_first(doc, typed):
+    """PAD-2827: a report's names with the *typed* ones in front. A Stern machine that only sends each game's report
+    isn't told what was typed here, and names a logged-in player by their Insider initials. Its live feed, and every
+    other machine, sorts that out itself."""
+    insider = doc.get("insider") if isinstance(doc, dict) else None
+    if not isinstance(insider, list) or not any(insider) or not any(typed):
+        return doc
+    own = _names(doc.get("names"))
+    n = min(max(len(own), len(typed)), len(insider))
+    own, typed = (list(x[:n]) + [""] * (n - len(x)) for x in (own, typed))
+    return dict(doc, names=[t or o for t, o in zip(typed, own)])
 
 
 class ScoreBoard:
@@ -462,8 +489,10 @@ class PhoneServer(ThreadingHTTPServer):
     # Windows lets a second program share a port with SO_REUSEADDR on; elsewhere it only skips the wait after a close
     allow_reuse_address = sys.platform != "win32"
     request_queue_size = 32
+    poll = 0.5                                              # seconds: how soon a stop is noticed
 
-    def __init__(self, hub, port=PORT, bind="0.0.0.0", home=None):
+    def __init__(self, hub, port=PORT, bind="0.0.0.0", home=None, listener=None):
+        """*listener*: a socket that listens already, from the program that served the pages until now (PAD-2776)."""
         self.hub = hub
         self.home = home or _Home()
         self.board = ScoreBoard()
@@ -474,6 +503,16 @@ class PhoneServer(ThreadingHTTPServer):
         self._screens = {}                                  # (page, address) -> when it asked last
         self._ticked = 0.0
         self._thread = None
+        self._left = False                                  # detached: no request is begun any more
+        self._open, self._open_cond = {}, threading.Condition()     # the connections -> whether a request is on its way
+        self.leaving = False
+        if listener is not None:
+            super().__init__((bind, port), _Handler, bind_and_activate=False)
+            self.socket.close()
+            self.socket = listener
+            self.server_address = listener.getsockname()
+            self.server_name, self.server_port = self.server_address[:2]
+            return
         try:
             super().__init__((bind, port), _Handler)
         except OSError as e:
@@ -491,7 +530,7 @@ class PhoneServer(ThreadingHTTPServer):
         return self.server_address[1]
 
     def start(self):
-        self._thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True,
+        self._thread = threading.Thread(target=self.serve_forever, kwargs={"poll_interval": self.poll}, daemon=True,
                                         name="pad-phone-page")
         self._thread.start()
         return self
@@ -503,6 +542,43 @@ class PhoneServer(ThreadingHTTPServer):
             self.shutdown()
             self._thread = None
         self.server_close()
+
+    def detach(self, wait=2.0):
+        """Stop answering and give back the listening socket, still listening (PAD-2776): a phone or a machine that
+        connects from now on waits for the program that gets it. What is being answered is answered first, for *wait*
+        seconds at most."""
+        if self._thread is not None:
+            self.shutdown()
+            self._thread = None
+        self.leaving = True
+        self.viewers.clear()
+        self.news.close()
+        end = time.monotonic() + wait
+        with self._open_cond:
+            self._cut([s for s, busy in self._open.items() if not busy], socket.SHUT_RD)
+            self._open_cond.wait_for(lambda: not any(self._open.values()), max(0.0, end - time.monotonic()))
+            self._left = True                               # one that comes now gets no answer here, so it isn't taken
+            self._cut(list(self._open), socket.SHUT_RDWR)   # from here on this side would answer with what was
+        return self.socket
+
+    @staticmethod
+    def _cut(connections, how):
+        for s in connections:
+            try:
+                s.shutdown(how)
+            except OSError:
+                pass
+
+    def note(self, connection, busy):
+        """A request came in on *connection*, or was answered. A new connection counts as one: its request is on the way.
+        False: it came too late, the program that has the pages now gets it when it is sent again."""
+        with self._open_cond:
+            if busy and self._left:
+                return False
+            if connection in self._open:
+                self._open[connection] = busy
+                self._open_cond.notify_all()
+        return True
 
     def phone_seen(self, address):
         with self._phones_lock:
@@ -546,16 +622,25 @@ class PhoneServer(ThreadingHTTPServer):
         if not self._room.acquire(blocking=False):
             self.shutdown_request(request)
             return
+        with self._open_cond:
+            self._open[request] = True
         try:
             super().process_request(request, client_address)
         except BaseException:
+            self._gone(request)
             self._room.release()
             raise
+
+    def _gone(self, request):
+        with self._open_cond:
+            self._open.pop(request, None)
+            self._open_cond.notify_all()
 
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
         finally:
+            self._gone(request)
             self._room.release()
 
     def handle_error(self, request, client_address):        # a phone that went away mid-answer is not news
@@ -596,6 +681,20 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+    def parse_request(self):
+        if not self.server.note(self.connection, True):
+            self.close_connection = True
+            return False
+        return super().parse_request()
+
+    def handle_one_request(self):
+        super().handle_one_request()
+        if self.server.leaving:
+            self.close_connection = True
+        self.server.note(self.connection, False)
+        if self.server.leaving:                             # it began to leave in between, and may have missed this one
+            self.close_connection = True
 
     # ---- answers
     def _answer(self, code, body=b"", kind="application/json", extra=(), csp=_CSP):
@@ -860,7 +959,10 @@ class _Handler(BaseHTTPRequestHandler):
             source, wants = self.client_address[0], self.headers.get(player_names.HEADER)
             levels = self.headers.get(player_names.LEVELS_HEADER) is not None
             told = self.server.hub.names_for(source, _words(doc.get("game")), wants == player_names.PLAIN, levels)
-            if not self.server.board.take(source, doc, (told or {}).get("names") or (), wants is not None, levels):
+            typed = (told or {}).get("names") or ()
+            if wants is None:
+                doc = typed_first(doc, typed)
+            if not self.server.board.take(source, doc, typed, wants is not None, levels):
                 return self._answer(400)
             self.server.hub.score_posted(source, doc)
             self.server.news.tell()
@@ -920,7 +1022,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True})
         if path == "/p/press":
             name = doc.get("name")
-            if not isinstance(name, str) or name not in remote_buttons.ALL_NAMES:
+            if not isinstance(name, str) or name not in BUTTONS:
                 return self._answer(400)
             reason, asks = self.server.hub.press(name, sure=doc.get("sure") is True)
             return self._json({"ok": not reason, "reason": reason, "ask": asks})

@@ -65,6 +65,8 @@ from dataclasses import dataclass, field
 #: each clip, PAD-827: :mod:`.clip_static`; 11: a Spike 3 card's sounds, PAD-2000;
 #: 12: a Spike 3 card's modes can own their copies too, PAD-2000; 13: the clips shown at full frame, PAD-2440)
 READ_REV = 13
+#: the note of a reading that cannot say whose code is whose
+NOTE_APART = "the app can't tell this game's modes apart in its program"
 #: a :attr:`CardClips.bank_of` value's third item: the clip is a scene's own, not a video bank's
 SCENE = "scene"
 #: the most clip-name characters a project file keeps (engine._sanitize_title's cap)
@@ -1221,7 +1223,7 @@ def read_card(card, rows, cancel=None):
     # names (AC/DC's Hell's Bells total, combo award), so an unnamed clip may still show
     out.unplayed = unplayed(out.reading, banks) if elf[4:5] != b"\x02" else []
     if not out.reading.labels:
-        out.note = "the app can't tell this game's modes apart in its program"
+        out.note = NOTE_APART
     _name_rows(out, rows)
     if cache:
         try:

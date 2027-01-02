@@ -73,7 +73,7 @@ ROM = {"Capcom", "DE", "Sega", "SAM", "Whitestar", "WPC", "P2K"}
 ROM_WHY = "a ROM machine"
 
 #: features a ROM machine can still have: they work on its ROM images here
-ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "Replace Text", "Write", "Copy an update to a USB stick",
+ROM_ROWS = {"Extract", "Replace Audio", "Replace Images", "A clip as a dot-matrix animation", "Replace Text", "Write", "Copy an update to a USB stick",
             "Mod Pack", "Compare", "Emulate", "Emulate on a Mac", "Emulate a Showcase game", "Visual Pinball",
             "PinMAME capture", "Auto-transcribe", "Music ID", "Default Settings", "Game controller"}
 
@@ -506,6 +506,7 @@ CORE_ROWS = [
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
     ("Leave a sound out of the game", lambda m: bool(m.audio_unused(None))),     # PAD-2685
+    ("A light show for attract mode and for a game", lambda m: _on(m, "spike2", "spike3")),      # PAD-2835
     ("A light show for each song you added", _song_shows),      # PAD-2637 Stern, PAD-2639 JJP, Spooky, BoF, PB
     ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
     ("Place a mode's screen where you want it", _mode_tool("screen_layout")),   # PAD-2507 every maker whose modes draw one
@@ -520,12 +521,14 @@ CORE_ROWS = [
     ("Lamp colors", _core("lamp_colours")),     # PAD-2609
     ("Sharpen with AI", _core("sharpen")),      # PAD-2290 every maker with Replace Video or Images
     ("Repaint a picture", _core("picture_maker")),      # PAD-2666, the same makers
+    ("A clip as a dot-matrix animation", _core("dot_clip")),     # PAD-2781 Spike 1 and SAM
     ("Use part of a clip", _core("clip_cut")),  # PAD-2344 every maker with Replace Video
     ("Cutting room", _core("cutting_room")),    # PAD-2667 every maker with Replace Video
     ("Record a clip", _core("video_record")),    # PAD-2602 every maker with Replace Video
     ("Bring a picture to life", _core("still_clip")),   # PAD-2551 every maker with Replace Video
     ("Draft from a movie", _core("film_draft")),    # PAD-2468 every maker with Replace Video
     ("Callouts from a movie", _core("line_draft")),     # PAD-2654 every maker with Replace Audio, Replace Video and transcribe
+    ("Music from a movie", _core("film_music")),     # PAD-2779 every maker with Replace Audio and Replace Video
     ("Cut out a subject", _core("cutout")),      # PAD-2462 every maker with Replace Images
     ("Pick while extracting", _while_extracting),
     ("Go back to an earlier state", _time_machine),     # PAD-2343 every maker
@@ -568,6 +571,7 @@ CORE_ROWS = [
     ("Voice studio", _cap("replace_audio")),
     ("Split a song", _cap("replace_audio")),
     ("Use part of a song", _cap("replace_audio")),
+    ("Mix desk", _cap("replace_audio")),
     ("Longer replacement sounds", _longer_sounds),
     ("Normalize to full scale", _core("audio_balance", "normalize_offered")),   # PAD-2486 every maker leveled
     ("Profile vs stock", _core("audio_profile")),        # PAD-2486 every maker with Replace Audio
@@ -673,6 +677,7 @@ NATIVE = [
     ("Key Server", {"JJP"}, "only JJP games have a USB key for it to share"),
     ("Apply Delta", {"DP", "PB"}, "only Dutch Pinball and Pinball Brothers ship update deltas"),
     ("PinMAME capture", ROM, "only ROM machines run under PinMAME"),
+    ("A clip as a dot-matrix animation", {"Spike 1"} | ROM - {"P2K"}, "only games with a dot matrix display have these"),
     ("Test Card", {"Spike 2", "Spike 3"}, "only Stern Spike 2 and Spike 3 have a factory test card"),
     ("Insider Connected notice", {"Spike 2", "Spike 3"},
      "only Stern Spike 2 and Spike 3 games have Insider Connected"),
@@ -698,7 +703,7 @@ NATIVE = [
 #: that lists its platforms by hand (_on) does not: the ticket that ships it adds
 #: them to the row. Either way the ticket takes its entry off here and off PARTLY;
 #: stale() finds the ones that did not, and a test fails on them.
-PORTS = {}
+PORTS = {"A clip as a dot-matrix animation": [("PAD-2782", ["WPC"])]}
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
 NOT_YET = [("Room lights", ["Spike 1", "SAM", "Whitestar"])]     # PAD-2529: Stern's adapter is Spike 2 and Spike 3's
@@ -719,6 +724,8 @@ _READ_ONCE = ("a build packs the project's own files, or reads the original upda
               "kept copy would save nothing (PAD-2525)")
 _NO_CARD = "a build there is an update file or a drive image, not an SD card that could run out of room"
 CANT = [
+    ("A clip as a dot-matrix animation", {"Capcom", "DE", "Sega", "Whitestar"},
+     "these games have no Replace Images, so there is no animation to pick"),
     ("Timed game", {"CGC", "Pedretti", "Spike 1"},
      "a mode there is made of rules beside the game's own program, which keeps the start of a game and the end of a ball"),
     ("Ask about saved progress", {"CGC", "Pedretti", "Spike 1"},
@@ -862,6 +869,8 @@ CANT = [
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Light by light patterns in a light show", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("A light show for attract mode and for a game", {"AP", "DP"},
+     "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to light."),
     ("A light show for each song you added", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Random clips", {"AP"},

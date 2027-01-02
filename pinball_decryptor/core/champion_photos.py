@@ -17,7 +17,7 @@ import threading
 import time
 import zlib
 
-from . import player_names, ssh_card
+from . import player_names
 from .atomic_file import write_json_atomic
 
 #: the address a machine asks, and the first word of the answer
@@ -49,6 +49,7 @@ AMBER, AMBER_DIM, INK, GROUND = (255, 140, 26), (54, 30, 10), (255, 214, 150), (
 def offered(mfr):
     """Whether *mfr*'s machines show the photos: every maker with the phone page but Chicago Gaming."""
     # parity: Chicago Gaming's remakes run the original ROM: PAD draws nothing of its own on them between games
+    from . import ssh_card                                  # the card tools: PAD in the tray does without (PAD-2776)
     return ssh_card.offered(mfr) and mfr.key != "cgc"
 
 

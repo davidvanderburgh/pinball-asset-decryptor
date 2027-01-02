@@ -87,6 +87,8 @@ class TwitchHost:
         return dict(self.kept, open=self.chat_state == "on")
 
     def _save(self):
+        if self.phone.gone:                                 # the files are another program's now (PAD-2776)
+            return
         path = settings_path()
         with self._file:
             try:
@@ -108,6 +110,8 @@ class TwitchHost:
             self.chat.stop()
             self.chat = None
         self.chat_state = ""
+        if self.phone.gone:
+            return
         if self.on and self.kept["channel"]:
             chat = twitch_votes.Chat(self.kept["channel"], self.rounds.vote, lambda state: self._heard(chat, state),
                                      self._signed_in, self._refused, self.server, self.tls)
@@ -115,6 +119,12 @@ class TwitchHost:
             chat.start()
         else:
             self.rounds.stop()
+
+    def stop(self):
+        """The pages go on in another program: its own reader takes the votes (PAD-2776)."""
+        chat, self.chat = self.chat, None
+        if chat is not None:
+            chat.stop()
 
     def _heard(self, chat, state):
         if chat is self.chat:

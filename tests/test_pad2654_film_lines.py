@@ -282,7 +282,7 @@ def window(request, tmp_path, monkeypatch, film):
 @needs_ffmpeg
 def test_callouts_nobody_has_named_get_lines_that_are_kept_used_and_taken_back(window):
     w = window
-    assert isinstance(w.call("video.draft_start", False, False, False), str)       # nothing ticked
+    assert isinstance(w.call("video.draft_start", False, False, False, False), str)       # nothing ticked
     assert w.call("video.draft_start", False, False, True) is True
     st = _draft(w, _review)
     rows = {r["name"]: r for r in st["fd_lines"]}

@@ -20,6 +20,7 @@ import { letGo } from "../core/letgo.js";
 import { OriginalsWindow } from "./originals.js";
 import { VoiceModal } from "./voice.js";
 import { SongCutModal } from "./song_cut.js";
+import { MIX_TIP, MixDeskModal } from "./mix_desk.js";
 import { MakeSound } from "./make_sound.js";
 import { SayModal, VoiceTools } from "./voices.js";
 import { VoiceGather } from "./voices_gather.js";
@@ -1285,7 +1286,7 @@ export default function AudioTab() {
   // select_tab stops every preview, but its "audio_stop" can land after this
   // page has unmounted, and the players outlive it
   useEffect(() => () => { stopAll(); letGoAll(); }, []);
-  useEffect(() => { if (s.song_cut) stopAll(); }, [!s.song_cut]);
+  useEffect(() => { if (s.song_cut || s.mix_desk) stopAll(); }, [!s.song_cut, !s.mix_desk]);
 
   const select = (next) => {
     const ordered = byIndex(next, index);
@@ -1501,6 +1502,8 @@ export default function AudioTab() {
       onClick=${async () => { const d = await call("audio.voice_open", selRel); if (d) { stopAll(); setVoice(d); } }}>Voice studio…<//>
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.part}
       onClick=${() => call("audio.cut_open", selRel)}>Use part…<//>
+    <${Button} size="sm" disabled=${!cur || !selRel} title=${MIX_TIP}
+      onClick=${() => call("audio.mix_open", selRel)}>Mix…<//>
     <${Button} size="sm" disabled=${!cur || !selRel} title=${T.makeSound}
       onClick=${() => { stopAll(); call("audio.ms_open", selRel); }}>Make a sound…<//>
     ${cur && cur.built ? html`<${Button} size="sm" kind="ghost" icon="undo" title=${T.paneRevert} onClick=${() => call("audio.remove_selected")}>Revert<//>`
@@ -1617,6 +1620,7 @@ export default function AudioTab() {
     ${props ? html`<${PropsModal} data=${props} onClose=${() => setProps(null)} />` : null}
     ${eqData ? html`<${EqModal} data=${eqData} s=${s} onClose=${() => setEqData(null)} />` : null}
     ${s.song_cut ? html`<${SongCutModal} key=${s.song_cut.rel} v=${s.song_cut} />` : null}
+    ${s.mix_desk ? html`<${MixDeskModal} key=${s.mix_desk.rel} v=${s.mix_desk} />` : null}
     ${s.mksnd && s.mksnd.open ? html`<${MakeSound} key=${s.mksnd.name} d=${s.mksnd} />` : null}
     ${voice ? html`<${VoiceModal} data=${voice} v=${s.voice} onClose=${() => setVoice(null)} />` : null}
     <${TranslateModal} ns="audio" />

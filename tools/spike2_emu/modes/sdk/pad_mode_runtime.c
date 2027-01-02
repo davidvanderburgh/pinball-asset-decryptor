@@ -3438,6 +3438,8 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   show <sound ids> <loop 0|1> <name>       a show, played whenever the game plays one of those sounds (a,b,c: the
  *                                            ids that start the song; 0: by name only, pm_cab_show); loop 1 = over
  *                                            and over while the sound plays
+ *   when <attract|game>                      PAD-2835: the show above plays in attract mode, or while a game is played,
+ *                                            with no sound of its own (`show 0 ...`): see STATE SHOWS below
  *   blades <fx> <ms> <a> <b> <rate> <blend>  a step of the blades' lane (fx: CX_NAMES; colours 0xRRGGBB)
  *   speakers <fx> <ms> <a> <b> <rate> <blend>   a step of the speaker lights' lane
  *   split <blades|speakers>                  PAD-2675: this lane's right side has steps of its own, blades_r / speakers_r
@@ -3482,7 +3484,16 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  * turn, a mode handing the music back). A voice the game re-uses still shows its last sound's count for a tick or two,
  * so the show takes the count only once it has moved off its first reading and advances with the game's clock (until
  * then, and on a port without the channel lines, its own clock from the request). No channel playing the request for
- * CAB_GONE_MS ends the show. */
+ * CAB_GONE_MS ends the show.
+ *
+ * STATE SHOWS (PAD-2835: a Spike 3 owner asked to change the lights of attract mode, which no sound starts): a show with
+ * a `when` line plays while the game is in that state, once it has been for CAB_STATE_MS, on its own clock. It is under
+ * every other show: a song's, or one a mode starts by name, takes the lights over and it comes back when that is over.
+ * Several for one state play in turn. loop 1 = it comes round again; 0 = once each time the state begins. Attract is the
+ * game's own word for it (the mode mask's attract bit, not the match's bits, as the attract flipper sounds read it), a
+ * game is pm_in_game: in a tilt, or the match, the lights are the game's. So are they while the operator menu is open
+ * (value mode_mask_menu, 0x100: measured on Fallout LE 0.83, set from Service Select to the last Back, and in Guided
+ * Setup), where its light tests are. */
 static int str_starts(const char *s, const char *prefix);   /* below */
 #define CABS_MAX     128                      /* PAD-2637: 32 before the added songs had shows of their own */
 #define CAB_STEPS    128
@@ -3492,7 +3503,7 @@ static const char *const CABS_DIRS[] = { "/usr/local/padmode/", "/dump/" };   /*
 static const char *cabs_dir = "/dump/";
 #define CAB_SIDS     8
 #define CAB_LANES    6
-struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, split[2], tiers, n[CAB_LANES]; struct cx_step st[CAB_LANES][CAB_STEPS]; };
+struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, when, split[2], tiers, n[CAB_LANES]; struct cx_step st[CAB_LANES][CAB_STEPS]; };
 /* lanes 2 and 3 are the right sides of a split lane 0 and 1 (PAD-2675), 4 and 5 the bottom speakers of lanes 1 and 3
  * when they are apart from the top ones (PAD-2677) */
 static struct cab_show cabs[CABS_MAX];
@@ -3543,10 +3554,16 @@ static const struct pm_mode cab_owner = { "the card's expression light show", 0,
 #define CAB_GONE_MS  250
 #define CAB_RATE     44100u
 static struct {
-    int on, show, said, seen, locked;
+    int on, show, said, seen, locked, state;         /* state: a state show's (PAD-2835), 0 a song's or a mode's */
     unsigned request, first, last;                   /* the voice's first count, its count the tick before */
     unsigned long t0, last_t, seen_t;                /* the request's start; the tick before; a channel last seen */
 } cab_run;
+
+#define CAB_ATTRACT  1
+#define CAB_IN_GAME  2
+#define CAB_STATE_MS 1000
+#define CAB_STATE_SAID 40
+static struct { int now, turn, said, any; unsigned long since; unsigned char done[CABS_MAX]; } cab_state;
 
 /* the played-sample count of a voice of the channel playing `request`, or -1 (none plays it, or no channel lines) */
 static long cab_voice_count(unsigned request)
@@ -3766,7 +3783,7 @@ static int cab_src_of(const char *name, int n_left, int wide)
 }
 
 /* a lane's step at `el` ms into the show: its index (n = over), and the ms into it */
-static int cab_step_at(const struct cab_show *c, int lane, unsigned long el, unsigned *t, int *over)
+static int cab_step_at(const struct cab_show *c, int lane, unsigned long el, unsigned *t, int *over, int loop)
 {
     unsigned long total = 0, at;
     int i, n = c->n[lane];
@@ -3774,7 +3791,7 @@ static int cab_step_at(const struct cab_show *c, int lane, unsigned long el, uns
     *over = 0;
     if (!n) return -1;
     if (el >= total) {
-        if (!c->loop) { *over = 1; return n; }
+        if (!loop) { *over = 1; return n; }
         el %= total;
     }
     for (i = 0, at = 0; i < n; i++) {
@@ -3801,34 +3818,36 @@ static void cabs_stop(const char *why)
     if (!cab_run.on) return;
     cab_run.on = 0;
     cabs_release();
-    say("expression lights: show \"%s\" over (%s) after %lu ms", cabs[cab_run.show].name, why, pm_ms() - cab_run.t0);
+    if (!cab_run.state || (cab_state.said < CAB_STATE_SAID && ++cab_state.said)) say("expression lights: show \"%s\" over (%s) after %lu ms", cabs[cab_run.show].name, why, pm_ms() - cab_run.t0);
 }
 
-static void cabs_start_at(int show, unsigned request, unsigned long t0)
+static void cabs_start_at(int show, unsigned request, unsigned long t0, int state)
 {
+    int *said = state ? &cab_state.said : &cab_run.said, most = state ? CAB_STATE_SAID : 60;
     if (show < 0 || show >= n_cabs || !(can & PM_CAN_LAMPS) || !n_cab) return;
     if (cab_run.on) cabs_release();
     cab_run.on = 1;
     cab_run.show = show;
     cab_run.request = request;
+    cab_run.state = state;
     cab_run.t0 = cab_run.last_t = t0;
     cab_run.seen = cab_run.locked = 0;
     cab_run.first = cab_run.last = 0;
-    if (cab_run.said < 60 && ++cab_run.said)
+    if (*said < most && ++*said)
         say("expression lights: show \"%s\" (%d blade step(s), %d speaker step(s)%s) %s", cabs[show].name,
             cabs[show].n[0], cabs[show].n[1], cabs[show].loop ? ", over and over" : "",
-            request ? "with its sound" : "by name");
-    if (cab_run.said < 60 && (cabs[show].split[0] || cabs[show].split[1]))
+            state == CAB_ATTRACT ? "in attract mode" : state ? "while a game is played" : request ? "with its sound" : "by name");
+    if (*said < most && (cabs[show].split[0] || cabs[show].split[1]))
         say("expression lights:   left and right apart: %d blade step(s) and %d speaker step(s) for the right side",
             cabs[show].n[2], cabs[show].n[3]);
-    if (cab_run.said < 60 && cabs[show].tiers)
+    if (*said < most && cabs[show].tiers)
         say("expression lights:   top and bottom speakers apart: %d step(s) for the bottom, %d for the right bottom",
             cabs[show].n[4], cabs[show].n[5]);
 }
 
 static void cabs_start(int show, unsigned request)
 {
-    cabs_start_at(show, request, pm_ms());
+    cabs_start_at(show, request, pm_ms(), 0);
 }
 
 /* PAD-2637: 1 = `request` starts song `g` (its own list, not the one the bank files stand in) */
@@ -3908,7 +3927,7 @@ static void cab_file_plays(unsigned request, int got, unsigned long at)
     if (got) cab_last[request] = (unsigned char)got;
     cab_cur.request = request;
     cab_cur.at = at;
-    if (show >= 0) cabs_start_at(show, request, at);
+    if (show >= 0) cabs_start_at(show, request, at, 0);
     else if (cab_run.on && cab_run.request == request) cabs_stop("the file playing now has no show");
 }
 
@@ -3930,7 +3949,7 @@ static void cab_files_tick(void)
         }
         /* a song that goes round and moves on to its next file, with no request */
         if (!cab_cur.request || !(got = cab_ver_show(v, cab_cur.request)) || got == cab_last[cab_cur.request]) continue;
-        if (cab_run.on ? cab_run.request != cab_cur.request : cab_voice_count(cab_cur.request) < 0) continue;
+        if (cab_run.on && !cab_run.state ? cab_run.request != cab_cur.request : cab_voice_count(cab_cur.request) < 0) continue;
         cab_file_plays(cab_cur.request, got, at);
     }
     if (cab_wait.request && pm_ms() - cab_wait.at > CAB_WAIT_MS) {
@@ -3978,6 +3997,61 @@ static void cabs_requests(void)
     cabs_live = hits + vhits > 0;
 }
 
+/* PAD-2835: what the game is doing: in attract mode, in a game, or 0 neither (a tilt, the match, the operator menu) */
+static int cab_state_read(void)
+{
+    unsigned mask;
+    if (!data("mode_mask")) return 0;
+    mask = *(volatile const unsigned short *)(unsigned long)data("mode_mask");
+    if (mask & (unsigned)pm_port_value("mode_mask_menu", 0x100)) return 0;    /* its light tests need the lights */
+    if (pm_in_game()) return CAB_IN_GAME;
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10))
+           && !(mask & (unsigned)pm_port_value("mode_mask_game_end", 0x88)) ? CAB_ATTRACT : 0;
+}
+
+/* 1 when another show of the state's is waiting its turn: the one playing then goes through its steps once */
+static int cab_state_others(void)
+{
+    int c;
+    for (c = 0; c < n_cabs; c++)
+        if (c != cab_run.show && cabs[c].when == cab_state.now && !cab_state.done[c]) return 1;
+    return 0;
+}
+
+/* the next show of the state's, started: 1, or 0 when it has none left to play */
+static int cab_state_next(void)
+{
+    int k, c;
+    for (k = 0; k < n_cabs; k++) {
+        c = (cab_state.turn + k) % n_cabs;
+        if (cabs[c].when != cab_state.now || cab_state.done[c]) continue;
+        cab_state.turn = c + 1;
+        cabs_start_at(c, 0, pm_ms(), cab_state.now);
+        return cab_run.on;
+    }
+    return 0;
+}
+
+/* every tick, before a show is painted: the state's show starts and stops with it */
+static void cab_state_tick(void)
+{
+    int now, c;
+    if (!cab_state.any) return;
+    now = cab_state_read();
+    if (now != cab_state.now) {
+        if (cab_run.on && cab_run.state)
+            cabs_stop(now == CAB_IN_GAME ? "a game started" : now ? "the game is back in attract mode"
+                      : cab_state.now == CAB_ATTRACT ? "attract mode is over, or a menu is open" : "the game is over, tilted, or a menu is open");
+        cab_state.now = now;
+        cab_state.since = pm_ms();
+        cab_state.turn = 0;
+        for (c = 0; c < n_cabs; c++) cab_state.done[c] = 0;
+        return;
+    }
+    if (!now || cab_run.on || cab_wait.request || pm_ms() - cab_state.since < CAB_STATE_MS) return;
+    cab_state_next();
+}
+
 /* every tick: a show a song started, its lanes painted, its end */
 static void cabs_tick(void)
 {
@@ -4002,6 +4076,7 @@ static void cabs_tick(void)
             cabs_start(cab_of_req[pend] - 1, pend);
     }
     if (n_cab_ver) cab_files_tick();
+    cab_state_tick();                                    /* PAD-2835 */
     if (!cab_run.on) return;
     c = &cabs[cab_run.show];
     if ((at = cab_song_ms()) < 0) {                      /* its song stopped */
@@ -4011,10 +4086,16 @@ static void cabs_tick(void)
     el = (unsigned long)at;
     for (lane = 0; lane < CAB_LANES; lane++) {
         int used = lane < 2 || (lane < 4 ? c->split[lane - 2] : c->tiers && (lane == 4 || c->split[1]));
-        idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane]);
+        idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane], c->loop && !(cab_run.state && cab_state_others()));
         if (used && idx[lane] >= 0 && !over[lane]) live = 1;
     }
-    if (!live) {
+    if (!live && cab_run.state) {                        /* PAD-2835: the state's next show, on this same tick */
+        if (!c->loop) cab_state.done[cab_run.show] = 1;
+        if (!cab_state_next()) { cabs_stop("its steps are over"); return; }
+        c = &cabs[cab_run.show];
+        for (lane = 0; lane < CAB_LANES; lane++)
+            idx[lane] = cab_step_at(c, lane, 0, &t[lane], &over[lane], 0);
+    } else if (!live) {
         cabs_stop("its steps are over");
         return;
     }
@@ -4046,8 +4127,8 @@ int pm_cab_show(const char *name)
 
 int pm_cab_show_stop(void)
 {
-    int was = cab_run.on;
-    cabs_stop("a mode stopped it");
+    int was = cab_run.on && !cab_run.state;              /* PAD-2835: attract's or the game's own show is not a mode's */
+    if (was) cabs_stop("a mode stopped it");
     return was;
 }
 
@@ -4249,8 +4330,14 @@ static void cabs_arm(void)
             while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
             str_copy(x->name, sizeof x->name, s, (unsigned)(e - s));
             for (f = 0; f < CAB_LANES; f++) x->n[f] = 0;
-            x->split[0] = x->split[1] = x->tiers = 0;
+            x->split[0] = x->split[1] = x->tiers = x->when = 0;
             c = n_cabs++;
+            continue;
+        }
+        if (c >= 0 && str_starts(s, "when ")) {          /* PAD-2835 */
+            s += 5;
+            cabs[c].when = str_starts(s, "attract") ? CAB_ATTRACT : str_starts(s, "game") ? CAB_IN_GAME : 0;
+            if (cabs[c].when) cab_state.any = 1;
             continue;
         }
         if (c >= 0 && str_starts(s, "split ")) {         /* PAD-2675 */
@@ -4302,7 +4389,10 @@ static void cabs_arm(void)
         n_cabs = 0;
         return;
     }
-    if (!fn("sound_worker") || !(worker_hooked || (worker_hooked = hook(fn("sound_worker"), on_sound_worker))))
+    if (cab_state.any && !data("mode_mask"))
+        say("expression lights: this port does not say when the game is in attract mode - those shows never start");
+    for (i = 0, k = 0; i < n_cabs; i++) k |= !cabs[i].when;      /* PAD-2835: only state shows need no sound */
+    if (k && (!fn("sound_worker") || !(worker_hooked || (worker_hooked = hook(fn("sound_worker"), on_sound_worker)))))
         say("expression lights: no sound_worker on this port - the %d show(s) play by name only", n_cabs);
     say("expression lights: %d show(s) of the card's over %d cabinet light(s)%s", n_cabs, n_cab,
         cabs_only ? " (only)" : "");
@@ -37698,6 +37788,7 @@ enum { FEED_IDLE, FEED_WAIT, FEED_CONNECTING, FEED_SENDING, FEED_READING };
 #define FEED_TYPES      8                        /* PAD-1344: scorefeed.cfg's type lines */
 #define FEED_COUNTS     8                        /* PAD-1479: the online counts one game's report carries */
 #define FEED_NAME_MAX   24                       /* ... a count's name, with its NUL */
+#define FEED_USERS      1024u                   /* PAD-2827: the most users' records the game's list may hold */
 #define NM_NAME_MAX     100                      /* PAD-2467: a player's name: 24 characters of up to 4 bytes, with the NUL */
 #define FEED_WORD_MAX   32                       /* PAD-1479: campaign, team, machine, with the NUL */
 #define FEED_KEY_MAX    48                       /* ... the campaign's join key */
@@ -37728,6 +37819,7 @@ static struct {
     pm_addr mgr;                                /* the logins' tables (0: not known; a PIE's moved by game_base) */
     pm_addr online_row;                         /* Simon: ONLINE CO-OP's value (0: no such row - online as set) */
     unsigned off[2];
+    unsigned initials;                          /* PAD-2827: the initials' string in a user's record (0: not known) */
     unsigned type_flag[FEED_TYPES], n_types;    /* PAD-1344: scorefeed.cfg's type lines, the strongest first */
     char type_name[FEED_TYPES][16];
     int rank;                                   /* PAD-1344: this game's type as seen so far (its rank) */
@@ -38470,6 +38562,8 @@ static int feed_login(unsigned p, unsigned char out[16])
 {
     int k, i, any;
     if (!feed.mgr) return 0;
+    if (cu_g && p == cu_g) p = cu_p;                    /* PAD-2827: a co-op turn has two swapped (sv_login): each their own */
+    else if (cu_g && p == cu_p) p = cu_g;
     for (k = 0; k < 2; k++) {
         pm_addr t = coop_user_table(feed.mgr, feed.off[k]);
         const volatile unsigned char *e;
@@ -38482,6 +38576,80 @@ static int feed_login(unsigned p, unsigned char out[16])
         if (any) return 1;
     }
     return 0;
+}
+
+/* PAD-2827 (Jim-Beam: "submit to own score server the initials of the logged in players"): the initials of the account
+ * id[16], off the game's own record of it. The user manager starts with a vector of pointers to its users' records; a
+ * record starts with the account's id and has the initials' string (a pointer to its characters first, in the old C++
+ * strings and the new) at `off`, filled in when the player logs in. 0: no such record, or no initials in it. All of it
+ * is heap the game may still be filling, so every address is checked and only plain printable text is taken. Upper case,
+ * as the game shows them. (tests lift it verbatim) */
+static int feed_user_initials(pm_addr mgr, unsigned off, const unsigned char id[16], char *out, unsigned cap)
+{
+    pm_addr at, end, rec, s;
+    unsigned i, n;
+    out[0] = 0;
+    if (!mgr || !off) return 0;
+    at = *(volatile const pm_addr *)(unsigned long)mgr;
+    end = *(volatile const pm_addr *)(unsigned long)(mgr + sizeof(pm_addr));
+    if (!coop_user_table_ok(at) || end <= at || (end - at) % sizeof(pm_addr) || (end - at) / sizeof(pm_addr) > FEED_USERS
+        || !prc_readable((unsigned long)at, (unsigned long)(end - at))) return 0;
+    for (; at < end; at += sizeof(pm_addr)) {
+        rec = *(volatile const pm_addr *)(unsigned long)at;
+        if (!coop_user_table_ok(rec) || !prc_readable((unsigned long)rec, off + sizeof(pm_addr))) continue;
+        for (i = 0; i < 16 && ((volatile const unsigned char *)(unsigned long)rec)[i] == id[i]; i++) ;
+        if (i < 16) continue;
+        s = *(volatile const pm_addr *)(unsigned long)(rec + off);
+        for (n = 0; n + 1 < cap && s >= 0x10000u; n++) {
+            unsigned char c;
+            if (!prc_readable((unsigned long)s + n, 1)) break;
+            c = *(volatile const unsigned char *)(unsigned long)(s + n);
+            if (!c) break;
+            if (c < 0x20 || c > 0x7e) { n = 0; break; }
+            out[n] = (char)(c >= 'a' && c <= 'z' ? c - 32 : c);
+        }
+        while (n && out[n - 1] == ' ') n--;
+        out[n] = 0;
+        return n != 0;
+    }
+    return 0;
+}
+
+/* PAD-2827: player p's (1-4) name for a report or an event: the one typed on the phone page, else the Insider initials
+ * of the account id they are logged in with (0: none), else "". The initials are kept per player and read again once a
+ * second at most; a read that finds none leaves the same account's last ones. */
+static void feed_name(unsigned p, const unsigned char *id, char *out, unsigned cap)
+{
+    static struct { unsigned char id[16]; char name[16]; unsigned long ms; int read; } had[4];
+    char now[16];
+    unsigned i, k = p - 1;
+    out[0] = 0;
+    if (k > 3) return;
+    if (nm.s.name[k][0]) { str_copy(out, cap, nm.s.name[k], sizeof nm.s.name[k]); return; }
+    if (!id || !feed.initials) return;
+    for (i = 0; i < 16 && had[k].id[i] == id[i]; i++) ;
+    if (i < 16) {
+        for (i = 0; i < 16; i++) had[k].id[i] = id[i];
+        had[k].name[0] = 0;
+        had[k].read = 0;
+    }
+    if (!had[k].read || pm_ms() - had[k].ms >= 1000u) {
+        had[k].read = 1;
+        had[k].ms = pm_ms();
+        if (feed_user_initials(feed.mgr, feed.initials, id, now, sizeof now))
+            str_copy(had[k].name, sizeof had[k].name, now, sizeof now);
+    }
+    str_copy(out, cap, had[k].name, sizeof had[k].name);
+}
+
+/* PAD-2827: a login the game cleared at its end has the account and name it had as play stopped */
+static void feed_login_kept(struct feed_report *r, unsigned k)
+{
+    unsigned i;
+    if (r->has_id[k] || !feed.kept.has_id[k]) return;
+    for (i = 0; i < 16; i++) r->ids[k][i] = feed.kept.ids[k][i];
+    r->has_id[k] = 1;
+    if (!r->names[k][0]) str_copy(r->names[k], sizeof r->names[k], feed.kept.names[k], sizeof feed.kept.names[k]);
 }
 
 /* PAD-1479: the online fields and this game's counts into a report */
@@ -38524,7 +38692,7 @@ static void feed_snapshot(struct feed_report *r)
     for (p = 0; p < 4; p++) {
         r->scores[p] = p < r->players ? pm_score(p + 1) : 0;
         r->has_id[p] = (unsigned char)(p < r->players && feed_login(p + 1, r->ids[p]));
-        str_copy(r->names[p], sizeof r->names[p], nm.s.name[p], sizeof nm.s.name[p]);       /* PAD-2467 */
+        feed_name(p + 1, r->has_id[p] ? r->ids[p] : 0, r->names[p], sizeof r->names[p]);    /* PAD-2467, PAD-2827 */
     }
 }
 
@@ -38591,6 +38759,9 @@ static void feed_queue(const struct feed_report *r, const char *why)
         q->players, (unsigned long long)q->scores[0], (unsigned long long)q->scores[1],
         (unsigned long long)q->scores[2], (unsigned long long)q->scores[3], q->has_id[0], q->has_id[1], q->has_id[2],
         q->has_id[3]);
+    if (q->names[0][0] || q->names[1][0] || q->names[2][0] || q->names[3][0])       /* PAD-2827 */
+        say("score feed: game %u's names: \"%s\" \"%s\" \"%s\" \"%s\"", q->number, q->names[0], q->names[1], q->names[2],
+            q->names[3]);
     if (q->campaign[0] || q->n_counts)                  /* PAD-1479 */
         say("online co-op: game %u for team \"%s\" - %u count(s)%s%s %lld", q->number, q->team, q->n_counts,
             q->n_counts ? ", first " : "", q->n_counts ? q->count_name[0] : "", q->n_counts ? q->count_val[0] : 0ll);
@@ -38875,13 +39046,15 @@ static void live_bus(unsigned id)
 #define DUEL_JSON_MAX 384
 static void duel_json(char *out, unsigned cap), duel_new_game(void);     /* PAD-2725, with the duel below */
 
+static const struct feed_report *live_over;     /* PAD-2827: game_end's report: its names, as the game may have logged everyone out */
+
 /* Queue one event with the game as it is now (number/scores: the report's, for game_end). */
 static void live_emit_as(const char *event, const char *mode, const char *kind, unsigned number, unsigned players,
                          const uint64_t *scores)
 {
     struct live_event e;
     struct { long s, ns; } now;
-    char body[LIVE_JSON_MAX], du[DUEL_JSON_MAX];
+    char body[LIVE_JSON_MAX], du[DUEL_JSON_MAX], names[4][NM_NAME_MAX];
     unsigned len, p = lv.ev_p ? lv.ev_p : pm_player(), k;
     int score = event[0] == 's' && str_eq(event, "score"), merge = score && live_q_merges(&lv.q);
     now.s = 0;
@@ -38910,7 +39083,12 @@ static void live_emit_as(const char *event, const char *mode, const char *kind, 
     }
     e.ms = pm_ms();
     e.when = now.s > 1500000000l ? now.s : 0;
-    e.names = (const char (*)[NM_NAME_MAX])nm.s.name;
+    for (k = 0; k < 4; k++) {                       /* PAD-2827: typed, else a logged-in player's Insider initials */
+        unsigned char id[16];
+        if (live_over) str_copy(names[k], sizeof names[k], live_over->names[k], sizeof live_over->names[k]);
+        else feed_name(k + 1, k < e.players && feed_login(k + 1, id) ? id : 0, names[k], sizeof names[k]);
+    }
+    e.names = (const char (*)[NM_NAME_MAX])names;
     e.result = lv.result;
     e.won = lv.won;
     e.points = lv.points;
@@ -38966,7 +39144,9 @@ static void live_game_end(const struct feed_report *r)
     if (!lv.on) return;
     live_ring(1);
     lv.ended = 1;
+    live_over = r;
     live_emit_as("game_end", 0, 0, r->number, r->players ? r->players : 1, r->scores);
+    live_over = 0;
     lv.sent_players = 0;
     say("score feed: live - game %u: %u event(s) posted, %u dropped; the live work on %lu ticks: %lu us a tick on "
         "average, at most %lu us, %lu tick(s) over 1 ms (two clock reads back to back took up to %lu us: the host's "
@@ -39552,11 +39732,7 @@ static void on_feed_tick(pm_reg *regs)
             unsigned k;
             feed_snapshot(&r);
             for (k = 0; k < 4; k++) {                  /* a login the game cleared at its end: the fall's */
-                if (feed.pending && !r.has_id[k] && feed.kept.has_id[k]) {
-                    unsigned i;
-                    for (i = 0; i < 16; i++) r.ids[k][i] = feed.kept.ids[k][i];
-                    r.has_id[k] = 1;
-                }
+                if (feed.pending) feed_login_kept(&r, k);
                 if (feed.pending && r.scores[k] < feed.kept.scores[k]) r.scores[k] = feed.kept.scores[k];
             }
             feed_queue(&r, "the game's game_over");
@@ -39569,11 +39745,7 @@ static void on_feed_tick(pm_reg *regs)
         unsigned k;
         feed_snapshot(&r);
         for (k = 0; k < 4; k++) {
-            if (!r.has_id[k] && feed.kept.has_id[k]) {
-                unsigned i;
-                for (i = 0; i < 16; i++) r.ids[k][i] = feed.kept.ids[k][i];
-                r.has_id[k] = 1;
-            }
+            feed_login_kept(&r, k);
             if (r.scores[k] < feed.kept.scores[k]) r.scores[k] = feed.kept.scores[k];
         }
         feed_queue(&r, "play stopped with no new ball");
@@ -39739,6 +39911,10 @@ static void feed_arm(void)
             if (ok) feed.off[1] = (unsigned)number(&p, &ok);
             if (!ok || feed.off[0] > 0x1000u || feed.off[1] > 0x1000u) feed.mgr = 0;
             if (feed.mgr) feed.mgr += (pm_addr)game_base;               /* PAD-1326: a PIE's (0 on Spike 2) */
+        } else if (str_starts(raw + i, "initials ")) {                  /* PAD-2827 */
+            p = raw + i + 9;
+            feed.initials = (unsigned)number(&p, &ok);
+            if (!ok || feed.initials > 0x1000u || feed.initials % sizeof(pm_addr)) feed.initials = 0;
         } else if (str_starts(raw + i, "online_row ")) {  /* Simon (2026-11-27): ONLINE CO-OP Off / On */
             p = raw + i + 11;
             feed.online_row = (pm_addr)number(&p, &ok);
@@ -39786,7 +39962,8 @@ static void feed_arm(void)
         return;
     }
     if (feed.mgr && (!maps_has(feed.mgr + feed.off[0], sizeof(pm_addr), MAP_R)
-                     || !maps_has(feed.mgr + feed.off[1], sizeof(pm_addr), MAP_R))) {
+                     || !maps_has(feed.mgr + feed.off[1], sizeof(pm_addr), MAP_R)
+                     || !maps_has(feed.mgr, 2 * sizeof(pm_addr), MAP_R))) {
         say("score feed: the user manager 0x%08" PMA " is not mapped - the reports name no Insider logins", feed.mgr);
         feed.mgr = 0;
     }
@@ -39837,7 +40014,7 @@ static void feed_arm(void)
             "the game's online counts", feed.cur.campaign, feed.cur.team[0] ? feed.cur.team : "(none)",
             feed.cur.machine[0] ? feed.cur.machine : "(none)", feed.cur.key[0] ? ", join key set" : ", no join key");
     say("score feed: armed - each game's final scores%s are posted to http://%s:%u%s (%s; bus 0x%x game, 0x%x ball%s)%s",
-        feed.mgr ? " and Insider logins" : "", feed.host, feed.port, feed.path,
+        !feed.mgr ? "" : feed.initials ? ", Insider logins and their initials" : " and Insider logins", feed.host, feed.port, feed.path,
         feed.over_named ? "at the game's game_over" : "once play has stopped 30 s with no new ball",
         feed.game_id, feed.ball_id, feed.over_named ? ", game_over" : "", feed.only ? " (scorefeed.cfg: only)" : "");
     {

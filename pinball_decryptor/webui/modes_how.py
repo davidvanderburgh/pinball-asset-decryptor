@@ -6,7 +6,9 @@ so there is no source to show; what the app reads off the program is shown inste
 
 * what starts it - the rule (or the other mode) whose code calls its start, from the card's stock-mode table
   (``start`` lines: :mod:`..plugins.stern.stock_modes`; a generated table names the class too since
-  :data:`..plugins.stern.stock_reader.READER_REV` 6), and a screen it is picked on;
+  :data:`..plugins.stern.stock_reader.READER_REV` 6), and a screen it is picked on. On a Spike 3 C++ title
+  (PAD-2826, :mod:`..plugins.stern.spike3_starts`) also the rule that picks it, a playfield switch whose own code
+  starts it, and a mode whose own code starts itself. What the program does not settle is left unsaid;
 * the clips its own code plays (:mod:`..plugins.stern.clip_modes`, the Video tab's reading);
 * the sounds and callouts its own code asks for by a fixed number, each with its Sound Test name and the file the
   extract made of it (:attr:`..plugins.stern.clip_sounds.SoundReading.modes`). EMULATOR-CHECKED against PAD-455's
@@ -43,6 +45,8 @@ SHOWS_NOTE = ("The game's light shows this mode plays: the ones its own code sta
 
 _START = re.compile(r"^(start|select):\s*(.*)$")
 _IN = re.compile(r",\s*in ([A-Za-z_][\w:]*?)::v\[\d+\]\s*$")
+_PICKED = re.compile(r",\s*picked by ([A-Za-z_]\w*)\s*$")
+_SWITCH = re.compile(r",\s*from a switch\s*$")
 
 
 def _camel_words(name):
@@ -50,6 +54,11 @@ def _camel_words(name):
     s = re.sub(r"^(Rule|crule|Mode|cmode)_?", "", name) or name
     s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", s.replace("_", " "))
     return " ".join(w if w.isupper() else w[:1].upper() + w[1:] for w in s.split())
+
+
+def _note_apart():
+    from ..plugins.stern import clip_modes as CM
+    return CM.NOTE_APART
 
 
 def start_words(build, mode):
@@ -65,12 +74,18 @@ def start_words(build, mode):
         kind, rest = m.groups()
         if kind == "select" or "select screen" in rest:
             words = "Picked by the player on one of the game's selection screens."
+        elif _SWITCH.search(rest):
+            words = "Started by a playfield switch: the switch's own code starts it."
+        elif _PICKED.search(rest):
+            words = "Picked by the game's %s rule." % _camel_words(_PICKED.search(rest).group(1))
         else:
             got = _IN.search(rest)
             if not got:
                 continue
             cls = got.group(1)
-            if cls in by_cls:
+            if cls == mode.cls and sum(o.cls == cls for o in build.modes.values()) == 1:
+                words = "It starts itself: its own code decides when."
+            elif cls in by_cls:
                 words = "Started by the game's own %s mode, while it runs." % by_cls[cls].name
             elif cls.startswith("cmode_") or cls.startswith("BDL"):
                 words = "Started by the game's own %s mode, while it runs." % CM.mode_label(cls)
@@ -276,6 +291,8 @@ class HowItWorksMixin:
         if not cls:
             out["unread"] = ("The app can't tell this mode's code apart in the game program, so its clips, sounds "
                              "and light shows are not listed." if not clips.note
+                             else "The app can't tell which clips, sounds and light shows this mode plays, so they "
+                             "are not listed." if clips.note == _note_apart()
                              else "Clips, sounds and light shows: %s." % clips.note)
             return out
         reading = clips.reading

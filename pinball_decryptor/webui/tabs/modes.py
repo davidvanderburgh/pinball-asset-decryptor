@@ -7222,7 +7222,13 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         mode = build.modes.get(mid)
         n_edit = sum(1 for r in rows if not r["readonly"])
         rule = mid in self._port_rule_ids()
-        if not rows and rule:
+        if not rows and self._points_elsewhere(build):
+            about = ("The app found no timer, ball save or other setting for this mode in the game program, so "
+                     "there is no number of it to change here. This game keeps its points outside the program. "
+                     "Its shots can still be changed, below." if rule else
+                     "The app found no timer, ball save or other setting for this mode in the game program, so "
+                     "there is no number of it to change here. This game keeps its points outside the program.")
+        elif not rows and rule:
             about = ("The app found none of this mode's timers, shot counts or awards in the "
                      "game program. Its shots can still be changed, below.")
         elif not rows:
@@ -7245,6 +7251,13 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
             "note": keep_note if note is None else note,
             "n_changed": sum(1 for r in rows if r["changed"])})
 
+    def _points_elsewhere(self, build):
+        """Is the card a Spike 3 game whose program holds no points at all (its display files do, PAD-2001)?"""
+        if any("award" in n.key or "score" in n.key for n in build.numbers):
+            return False
+        # parity: only Spike 3 games keep their points in the display's files
+        return S3.is_spike3_card(self._how_card(self.project()))
+
     def _follow_id(self, name, mid):
         """PAD-1537: the id the runtime knows the game's mode by (the profile's follows), matched by its name, else the
         stock table's own id where the port names that one; None when a mode cannot run with it here."""
@@ -7264,7 +7277,8 @@ class ModesTab(CaptionTimerMixin, JjpModesMixin, SpookyModesMixin, PbModesMixin,
         fid = self._follow_id(name, mid)
         why = p.why_not("with")
         if not why and fid is None:
-            why = "The app does not see %s start on this build, so a mode of yours cannot run with it." % name
+            why = ("A mode of yours cannot run with %s on this build: during a game the app can't tell when it "
+                   "starts." % name)
         mine = []
         project = self.project()
         if project and fid is not None:

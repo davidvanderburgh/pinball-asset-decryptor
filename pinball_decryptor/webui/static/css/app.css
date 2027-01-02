@@ -1266,7 +1266,7 @@ html.w-stack .skel-split.skel-fill { flex: none; }
 @media (prefers-reduced-motion: reduce) { .vs-handle.join::before, .vs-handle.join::after { animation: none; } }
 .cut-song { gap: 8px; align-items: baseline; min-width: 0; }
 .cut-song b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cut-time { width: 92px; }
+.cut-time { width: 102px; }
 .cut-time input { font-family: var(--mono); }
 
 /* Quiet hours: two times and a volume (js/core/title_options.js, PAD-2488) */

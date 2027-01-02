@@ -35,6 +35,7 @@ from ..picture_maker_ui import PictureMakerMixin
 from ..find_originals import FindOriginalsMixin
 from ..live_extract import LiveExtractMixin
 from ..cutout import PictureCutoutMixin
+from ..dot_clip import DotClipMixin
 from ..undo_steps import NONE, SavedSteps, names_of, pick_words, put_entries
 from ..picture_index import ContentSearchMixin
 from .base import TabService, rpc
@@ -361,7 +362,7 @@ def same_picture(a, b):
 
 
 # ---------------------------------------------------------------------------
-class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
+class ImagesTab(DotClipMixin, PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixin, ColourSaveMixin, FindOriginalsMixin, PixelEditMixin, SharpenMixin,
                 PictureMakerMixin, ContentSearchMixin, SavedSteps, TabService):
     _u_label = "Replace Images"       # PAD-2618: Undo / Redo (undo_steps.py)
     _tc_kind = "image"                # PAD-1279: a TEST tick puts the row on the test card
@@ -2994,7 +2995,8 @@ class ImagesTab(PictureCutoutMixin, LiveExtractMixin, TestTagMixin, ListPickMixi
         if fr is None:
             return None
         from ...core import flipbooks
-        return {"text": flipbooks.frame_words(fr), "also": flipbooks.also_words(fr), "count": fr.count, "plays": bool(fr.play)}
+        return {"text": flipbooks.frame_words(fr), "also": flipbooks.also_words(fr), "count": fr.count, "plays": bool(fr.play),
+                "clip": self._dc_offered(rel)}
 
     def _frames_ready(self, scan_id):
         """The project's animations are known (the scan's thread read them, PAD-2499): say it of the open picture."""

@@ -13,7 +13,7 @@ A maker's own part is its plugin's ``house_rules`` module::
         .write(machine)         the changed settings on the machine, checked, or none of them
     pin(machine)                the Play times PIN on the machine's card as four digits, or "" (only where there are Play
                                 times: the other machines' PIN is kept in the app)
-    LIVE = True                 the game takes the settings as it runs: it is not held, and there is no file to back up
+    AT_ONCE = True              the game takes the settings as it runs: it is not held, and there is no file to back up
 
 A switch is refused while a game is played.  It holds the game (it plays from memory and would save over the change),
 writes, and starts the game again.  Only settings are written: the high scores and audits stay.
@@ -46,6 +46,7 @@ LOUDER = 8
 PLAYING = "A game is being played on %s. Switch when it is over."
 UNSURE = "PAD can't tell whether a game is being played on %s. Switching ends one. Switch anyway?"
 NO_PIN = "%s has no Play times PIN on its card, so the phone can't switch its rules."
+NEED_CODE = "Type a PIN of four digits for the phone page."
 NO_CODE = "Set a PIN for %s in the House rules window first, so the phone can switch its rules."
 WRONG_PIN = "That is not the PIN."
 
@@ -124,11 +125,25 @@ def which_on(now, sets, last=""):
 
 
 # ------------------------------------------------------------------------------------------------ the machine
+def _module(kind):
+    return importlib.import_module("pinball_decryptor.plugins.%s.house_rules" % kind)
+
+
 def _plugin(machine):
     kind = machine_care.kind(machine)
     if not offered(kind):
         raise machine_care.CareError("The rules of this machine can't be switched from here.")
-    return importlib.import_module("pinball_decryptor.plugins.%s.house_rules" % kind)
+    return _module(kind)
+
+
+def live(mfr_key):
+    """Whether this maker's games take a switch as they run, without starting again."""
+    return offered(mfr_key) and bool(getattr(_module(mfr_key), "AT_ONCE", False))
+
+
+def own_pin(mfr_key):
+    """Whether this maker's machines can have a PIN on their card.  The others are asked the app's own."""
+    return offered(mfr_key) and hasattr(_module(mfr_key), "pin")
 
 
 def _view(rules):
@@ -170,7 +185,7 @@ def switch(machine, values, name="the machine", sure=False, over=False, keep=mac
     on; nothing was done: ask, then call with *sure*), ``same`` (it plays by them already) or ``done``; *lacks* names the
     settings this game doesn't have.  *over*: the machine itself said that its last game is over."""
     plugin = _plugin(machine)
-    Rules, live = plugin.Rules, getattr(plugin, "LIVE", False)
+    Rules, live = plugin.Rules, getattr(plugin, "AT_ONCE", False)
     game = machine_care.game_on(machine)
     values = clean_values(values)
 

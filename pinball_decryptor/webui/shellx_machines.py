@@ -1754,8 +1754,8 @@ class MachinesMixin:
         return self.rules.form(key)
 
     @rpc
-    def rules_save(self, sets, pin):
-        return self.rules.save(sets, pin)
+    def rules_save(self, sets, pin, code="", key=""):
+        return self.rules.save(sets, pin, code, key)
 
     @rpc
     def machines_write(self, mid):

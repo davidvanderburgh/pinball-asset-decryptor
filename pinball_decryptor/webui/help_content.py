@@ -2153,12 +2153,13 @@ HELP_CONTENT = {
             "decide. On a Stern Spike 2 or Spike 3 game, tick **Handicap per player** first. On the other makers, tick "
             "**Handicap** on the Play options tab: it makes your custom modes easier or harder for each player. On Alice's "
             "Adventures in Wonderland the players pick their handicap at the machine instead.",
-            "- **House rules** (Stern Spike 2 and Spike 3): save sets of settings such as Family, Party and Tournament, and "
+            "- **House rules** (machines with remote access): save sets of settings such as Family, Party and Tournament, and "
             "switch a machine from one to another with one tap. A set can hold balls per game, extra balls, ball save, tilt "
             "warnings, volume, free play and competition mode. Make the sets on **My machines**: open a machine's **More** "
             "menu and pick **House rules**. After that the sets are on the phone page too. The machine's game starts again "
-            "with the new settings, and its high scores stay. PAD won't switch while a game is being played. If it can't "
-            "tell, it asks you first. Tick **Ask for the Play times PIN on the phone page** to keep others from switching.",
+            "when you switch, and its high scores stay. A Chicago Gaming game changes at once and keeps running. Write or "
+            "Send its card once more first, if PAD asks for that. The app won't switch during a game. If it can't tell whether a game "
+            "is on, it asks you first. Tick **Ask for a PIN on the phone page** to keep others from switching.",
             "- **Smart plug**: put any machine on a smart plug, and My machines and the phone page switch it on and off, by "
             "hand or by a schedule. It works with Home Assistant, Shelly and Tasmota plugs. PAD won't switch a machine off "
             "while a game is being played or a card is being written. If it can't tell whether a game is on, it asks you "

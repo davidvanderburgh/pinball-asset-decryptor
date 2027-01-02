@@ -264,6 +264,23 @@ class Art:
         return out
 
 
+def _search(rom):
+    """``(table, planes)`` of a game whose picture table is not where the others tell of it (Gilligan's Island): a long
+    row of pointers in the fixed 32 KB that lead to planes.  ``(None, {})`` if there is none."""
+    raw, last = bytes(rom.data), rom.base_page_index + len(rom.data) // _PAGE - 2
+    at = len(raw) - 2 * _PAGE
+    while at < len(raw) - 150:
+        end = at
+        while end + 3 <= len(raw) and 0x40 <= raw[end] < 0x80 and rom.base_page_index <= raw[end + 2] < last:
+            end += 3
+        if end - at >= 150:
+            stored = _read_planes(rom, at)
+            if stored:
+                return at, stored
+        at = max(end, at + 1)
+    return None, {}
+
+
 def _scramble(raw):
     """``(key, distance)`` of a game that stores a plane's first byte as ``(packing + the byte that far on) ^ key``, or
     None.  Both are in the code that draws a plane: ``ldb ,x+ / eorb #key / subb n,x / cmpb #12``."""
@@ -323,6 +340,8 @@ def _read_art(raw):
         raw = _unscrambled(raw, rom, table, scramble)
     rom.data = _Reach(raw)
     stored = _read_planes(rom, table) if table is not None else {}
+    if not stored:
+        table, stored = _search(rom)
     rom.data = raw
     spans = {(at, at + size) for at, size, _p, _b, _k in stored.values()}
     boxes = _animations(rom, tables)
@@ -469,23 +488,24 @@ def _runs(planes, pictures):
 
 
 def _animations(rom, tables):
-    """``[(name, [Picture, ...])]`` of the animation table."""
-    if tables.animation_ptr_rom is None:
-        return []
-    master = _wd.resolve_table_ptr(rom, tables.animation_ptr_rom)
-    if master is None:
-        return []
+    """``[(name, [Picture, ...])]`` of the animation table, and of the font table, where some games keep more of them:
+    those are numbered from 500 on."""
+    subs, known = [], set()
+    for first, pointer in ((0, tables.animation_ptr_rom), (500, tables.font_ptr_rom)):
+        master = None if pointer is None else _wd.resolve_table_ptr(rom, pointer)
+        for sub in _wd.enumerate_sub_tables(rom, master, max_tables=300) if master is not None else ():
+            if not sub.table_height and sub.rom_offset not in known:    # one with a height is a font
+                known.add(sub.rom_offset)
+                subs.append((first + sub.sub_table_idx, sub))
     out, seen = [], set()
-    for sub in _wd.enumerate_sub_tables(rom, master, max_tables=300):
-        if sub.table_height:                    # a font
-            continue
+    for number, sub in subs:
         boxes = []
         for i in sub.frame_indices:
             f = _wd.decode_vsi_frame(rom, sub, i)
             at = _wd._resolve_vsi_image_addr(rom, sub, i) if f.valid else None
             # parity: 0xFE keeps its second half behind a pointer, and nothing shows how the game joins the two
             boxes.append((i, f, at) if f.valid and rom.data[at] in (0x00, 0xFD, 0xFF) else None)
-        name, frames, n = "anim%03d" % sub.sub_table_idx, [], 0
+        name, frames, n = "anim%03d" % number, [], 0
         while n < len(boxes):
             if boxes[n] is None:
                 n += 1

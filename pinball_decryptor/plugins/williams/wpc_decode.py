@@ -914,12 +914,25 @@ def _vsi_sub_table_addr(rom: WpcRom, master_table_rom: int,
     # peek at the dereferenced bytes for the in-page fixup
     if rom_off + 2 < rom.size:
         temp_addr = rom.word_at_be(rom_off)
-        if BASE_CODE_ADDR_PAGED <= temp_addr < BASE_CODE_ADDR_PAGED + PAGE_LENGTH:
+        if (BASE_CODE_ADDR_PAGED <= temp_addr < BASE_CODE_ADDR_PAGED + PAGE_LENGTH
+                and not _vsi_is_header(rom, rom_off)):
             wpc_addr = temp_addr
             rom_off = rom_addr_from_wpc(rom, wpc_addr, page)
             if rom_off is None or rom_off >= rom.size:
                 return None, None
     return rom_off, page
+
+
+def _vsi_is_header(rom: WpcRom, off: int) -> bool:
+    """Is *off* a sub-table whose first characters only look like a pointer?  ``41 43 00``, a font of A to C, reads as
+    $4143.  Its ranges go up, and a pointer into the same page follows them."""
+    last = -1
+    while off + 4 < rom.size and rom.byte_at(off):
+        low, high = rom.byte_at(off), rom.byte_at(off + 1)
+        if not last < low <= high:
+            return False
+        last, off = high, off + 2
+    return off + 4 < rom.size and 0x40 <= rom.byte_at(off + 3) < 0x80 and rom.byte_at(off + 1) <= DMD_ROWS
 
 
 def _vsi_walk_sub_table(rom: WpcRom, sub_table_rom: int):

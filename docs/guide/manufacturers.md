@@ -789,7 +789,6 @@ Two extract paths, each with its own checkbox on the Extract tab.
 - **Shades:** the display has 4 shades of one color, and some pictures only 2. A few pictures may show their two middle shades the other way round on the machine.
 - **Words:** the Text tab lists the lines the game shows. A new line can't be longer than the old one, and the font has capitals only.
 - **Write:** saves a zip of the game's ROMs with a new game ROM in it, to burn for the CPU board. A picture the ROM has no room for is named in the log and stays as it was.
-- **Not all of it:** Tales of the Arabian Nights stores its full-screen pictures its own way, so only its 13 animation frames and its words can be changed. A few pictures of Black Rose can't be read either.
 
 ### Changing sounds (DCS games)
 

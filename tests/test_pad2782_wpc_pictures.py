@@ -368,3 +368,35 @@ def test_a_game_that_scrambles_its_pictures_reads_and_writes():
     # every plane is stored scrambled: read as another game's, it is not the packing it has
     for p in again.planes.values():
         assert got.raw[p.at] == ((p.packing + got.raw[p.at + 3]) & 0xFF) ^ 0x85
+
+
+def test_a_picture_table_nothing_points_at_is_found_by_what_it_holds():
+    """Gilligan's Island: the pointer after the font table's leads to code, the table is further on in the fixed part."""
+    raw = bytearray(_rom(pictures=30, bare=True))
+    table = raw[TABLE:TABLE + 180]
+    assert len(wpc_art.read_art(bytes(raw)).planes) == 60
+    raw[TABLE:TABLE + 180] = b"\xff" * 180
+    raw[FIXED + 0x203:FIXED + 0x206] = struct.pack(">HB", 0x8600, 0xFF)
+    assert not wpc_art._search(wpc_art._wd.WpcRom(bytes(raw)))[1]
+    raw[FIXED + 0x500:FIXED + 0x5B4] = table
+    assert wpc_words.balance(raw)
+    art = wpc_art.read_art(bytes(raw))
+    assert art.table == FIXED + 0x500 and len(art.planes) == 60
+    name = list(art.pictures)[3]
+    got = wpc_art.write(art, {name: _plain()})
+    again = wpc_art.read_art(got.raw)
+    assert got.written == [name] and np.array_equal(again.pixels(again.pictures[name]), _plain() // 3)
+
+
+def test_a_list_of_characters_is_not_taken_for_a_pointer():
+    """``41 43 00`` is a font of A to C, and the lists after it are read too; ``40 07`` is a pointer to one."""
+    wd = wpc_art._wd
+    raw = bytearray(b"\xff" * SIZE)
+    raw[0] = BASE
+    raw[:3] = bytes((BASE, 0, 0))
+    raw[PAGE:PAGE + 6] = _pointer(PAGE + 0x100) + _pointer(PAGE + 0x200)
+    raw[PAGE + 0x100:PAGE + 0x10B] = bytes.fromhex("4143000701") + bytes.fromhex("410c410d410e")
+    raw[PAGE + 0x200:PAGE + 0x202] = bytes.fromhex("4203")
+    raw[PAGE + 0x203:PAGE + 0x20A] = bytes.fromhex("0102000000") + bytes.fromhex("4300")
+    subs = wd.enumerate_sub_tables(wd.WpcRom(bytes(raw)), PAGE, max_tables=2)
+    assert [(s.frame_indices, s.table_height) for s in subs] == [([0x41, 0x42, 0x43], 7), ([1, 2], 0)]

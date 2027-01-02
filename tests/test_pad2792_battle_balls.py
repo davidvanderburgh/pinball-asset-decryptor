@@ -45,7 +45,7 @@ BATTLE = r"""
 static void pm_log(const char *f, ...) { (void)f; }
 enum { P_IDLE, P_READY, P_ROUND, P_COMBO, P_TIE };
 enum { PM_HELD_LANE = 1, PM_HELD_SCOOP };
-static struct { int phase, round, guard, trough, draining, home, sg, regive; unsigned want;
+static struct { int phase, round, guard, trough, draining, home, sg, ended; unsigned want;
     unsigned long round_t0, round_ms, guard_at, kept_at, save_until, short_t0, clear_t0, lane_t0, drain_t0; } b;
 static unsigned long T;
 static int play, lane, knows = 1, launches, held_on, trh, refuse;
@@ -73,7 +73,7 @@ def _battle():
         i = src.index(line)
         out.append(src[i:src.index("\n", i)].split("/*")[0])
     for sig in ("static unsigned serve_secs(", "static int round_save(", "static int serve_more(",
-                "static void guard_off(", "static void guard_tick(", "static void regive_off(",
+                "static void guard_off(", "static void guard_tick(",
                 "static void drain_tick("):
         out.append(_lift(src, sig))
     return "\n".join(out)
@@ -153,7 +153,7 @@ def test_the_sources():
     assert "(b.home || !b.draining)) combo_turn(0);" in _lift(src, "static void step_combo(")
     assert "cfg.combo_intro || b.draining" in _lift(src, "static void combo_start(")
     end = _lift(src, "static void round_end(")
-    assert end.index("pm_ball_save_end();") < end.index("} else hold(1);")       # the plunger fires until they are home
+    assert end.index("pm_ball_save_end();") < end.index("pm_flippers(0);") < end.index(" hold(1);")   # the plunger fires until they are home
     wrap = _lift(rt, "static unsigned coop_change_wrap(")
     assert wrap.index("chg_over_change(") < wrap.index("if (!n) return")
     stop = _lift(rt, "int pm_challenge_end_game(void)")

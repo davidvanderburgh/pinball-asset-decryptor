@@ -188,9 +188,9 @@ data typeinfo_resource      0x005c0df0
 data typeinfo_scene_player  0x005f8ec4
 #   display_holder: derived from 2 places, e.g. 0x404620+0x28 [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
 data display_holder         0x007b2498
-# data message_count          NOT PLACED: left off - another title's layout
-# data message_remap          NOT PLACED: left off - another title's layout
-# data message_table          NOT PLACED: left off - another title's layout
+data message_count          0x005a4158   # PAD-2844: read off the message lookup at 0x003fd2ac
+data message_remap          0x0078e448   # PAD-2844: read off the message lookup at 0x003fd2ac
+data message_table          0x006b07b4   # PAD-2844: read off the message lookup at 0x003fd2ac
 #   award_screen_arg: derived from 2 places, e.g. 0x53068+0x10 [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29, Jaws LE 1.02, Deadpool LE 1.14, Deadpool Pro 1.16, TMNT Pro 1.59]
 data award_screen_arg       0x0068f5f8
 #   sound_channels: derived from 2 places, e.g. 0x43c3fc+0x50 [Godzilla Premium/LE 1.16, Godzilla Pro 1.15, The Beatles 1.29]
@@ -1108,3 +1108,17 @@ text slingshots 0x2=Left slingshot, 0x4=Right slingshot
 data multiball_record     0x00744dd0
 site ball_save_serve      0x0028d198 0xebfff539 0xe59d3010
 value ball_save_launch_flag 14
+# ---- PAD-2844: a challenge of the modes' own on this start menu of game-mode indices (portchallenge.own_comp_menu_lines)
+site  challenge_menu_frame   0x000fc50c 0xe1a00006 0xe3a01003
+value challenge_menu_frame_buttons_reg 7
+value challenge_menu_frame_list_at    708
+value challenge_menu_frame_count_at   36
+value challenge_menu_frame_cap        16
+value challenge_menu_frame_cursor_reg 5
+value challenge_menu_frame_entry      0   # STANDARD
+value challenge_menu_frame_caption_msg 1914   # STANDARD, lettered CHALLENGE while the cursor is on ours
+value challenge_menu_frame_name_msg   1915   # NORMAL PLAY, lettered the mode's name
+value challenge_menu_caption          1921   # CHALLENGE
+value challenge_menu_slot             -1   # a plain challenge: nothing of the game's to stop
+value challenge_menu_sets_on          1    # the pick is a challenge game of the mode's
+value challenge_menu_own_only         1    # Practice Mode and the Start Menu tab stay off this menu: not proven there

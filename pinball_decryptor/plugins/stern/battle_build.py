@@ -1052,6 +1052,8 @@ def refresh(project, log=None):
         with open(os.path.join(out, "snd_%s.wav" % cue), "wb") as f:
             f.write(BE.sound_bytes(project, cfg, key))
         calls[cue] = {"wav": "snd_%s.wav" % cue, "duck": False}
+        if cfg[key]["boost"]:                               # PAD-2844: louder than the sound it is matched to
+            calls[cue]["boost"] = cfg[key]["boost"]
     if lines or ends:
         text = SB.cfg_text(cfg, shot_masks(port_text), inserts=SB.shot_inserts(port_text), music={slot: bed for slot, bed, _s in plan},
                            gfx=SLUG + ".padgfx", flippers=(SB.preset(game) or {}).get("flippers"), anims=anims, ally_anims=ally_anims,

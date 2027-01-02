@@ -875,3 +875,17 @@ text slingshots 0x2=Left slingshot, 0x4=Right slingshot
 data multiball_record     0x00737960
 site ball_save_serve      0x002112e4 0xebfff539 0xe59d3010
 value ball_save_launch_flag 14
+# ---- PAD-2844: a challenge of the modes' own on this start menu of game-mode indices (portchallenge.own_comp_menu_lines)
+site  challenge_menu_frame   0x000fb99c 0xe1a00006 0xe3a01003
+value challenge_menu_frame_buttons_reg 7
+value challenge_menu_frame_list_at    708
+value challenge_menu_frame_count_at   36
+value challenge_menu_frame_cap        16
+value challenge_menu_frame_cursor_reg 5
+value challenge_menu_frame_entry      0   # STANDARD
+value challenge_menu_frame_caption_msg 1914   # STANDARD, lettered CHALLENGE while the cursor is on ours
+value challenge_menu_frame_name_msg   1915   # NORMAL PLAY, lettered the mode's name
+value challenge_menu_caption          1921   # CHALLENGE
+value challenge_menu_slot             -1   # a plain challenge: nothing of the game's to stop
+value challenge_menu_sets_on          1    # the pick is a challenge game of the mode's
+value challenge_menu_own_only         1    # Practice Mode and the Start Menu tab stay off this menu: not proven there

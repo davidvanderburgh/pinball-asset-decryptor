@@ -125,7 +125,10 @@ def remove(path):
 def _age(path, now, cap=200000):
     """Seconds since anything in ``path`` changed: the whole tree, so a run writing only deep inside it (a set
     being built under tmp/) still reads as in use."""
-    newest, seen = os.path.getmtime(path), 0
+    try:
+        newest, seen = os.path.getmtime(path), 0
+    except OSError:                                       # its run took it away while we looked
+        return 0
     for root, dirs, files in os.walk(path):
         for n in dirs + files:
             try:

@@ -14583,6 +14583,7 @@ static volatile unsigned og_drain_hold;          /* PAD-1400: read by the drain_
                                                     drain ends the ball; 2 (PAD-2078 round 13) = skip it answering 1:
                                                     the drain is handled, the ball stays in the trough */
 static int trh_on;                               /* PAD-2078 round 13: pm_trough_hold */
+static pm_addr og_drain_at;                      /* PAD-2844: the patched drain_rule_call's address, 0 none */
 static int og_drain_patch(pm_addr at);
 #define OG_RULE_H 192
 static unsigned og_rule_h[OG_RULE_H];            /* the game's rule handlers (switch_spawn), sorted */
@@ -14922,6 +14923,7 @@ static int og_arm(void)
                 continue;
             }
             og.hooked |= 1u << i;
+            og_drain_at = a;
             if (at < sizeof line - 40)
                 at += (unsigned)pm_snprintf(line + at, sizeof line - at, "%sdrain_rule_call", at ? ", " : "");
             continue;
@@ -15074,6 +15076,62 @@ int pm_trough_hold(int on)
 
 /* 1 while the hold lasts and the ball is home: none in play */
 int pm_trough_kept(void) { return trh_on && pm_in_game() && pm_balls_in_play() == 0; }
+
+/* PAD-2844 (DoomWalrus666, the split flipper battle's tiebreaker: "a ball is put into the shooter Lane even though a
+ * victor has been determined"): THE BALL ENDED FROM THE TROUGH. A ball ends as it drains, so a mode that kept it in the
+ * trough had to serve it again for the game to end. The drain the hold answered as handled is asked once more instead,
+ * with the hold let go and the ball already ended the challenges' way (status 0x200: no serve): the game's own drain
+ * handler, the function the patched call is in. It takes no arguments and begins alike in every Spike 2 program with a
+ * drain_rule_call (53 read): push {r4-r8, lr}; movw / movt r4; sub sp, #8 or #16; ldrh r3, [r4, #16], 0x178 or 0x180
+ * bytes before the call. 0 = not that (then the ball is served as before). */
+static pm_addr trh_drain_fn(void)
+{
+#if PM_A64
+    return 0;                                    /* parity: a Spike 3 port names no drain_rule_call, so nothing is held */
+#else
+    static pm_addr got;
+    static int looked;
+    unsigned k;
+    if (looked || !og_drain_at) return got;
+    looked = 1;
+    for (k = 0x178; k <= 0x180u; k += 8) {
+        const unsigned *p = (const unsigned *)(unsigned long)(og_drain_at - k);
+        if (!maps_has(og_drain_at - k, 24, MAP_R | MAP_X)) continue;
+        if (p[0] == 0xe92d41f0u && (p[1] & 0xfff0f000u) == 0xe3004000u && (p[2] & 0xfff0f000u) == 0xe3404000u
+            && (p[3] == 0xe24dd008u || p[3] == 0xe24dd010u) && p[4] == 0xe1d431b0u) { got = og_drain_at - k; break; }
+    }
+    say(got ? "trough: a ball kept there can end there (the game's drain at 0x%08" PMA ")"
+            : "trough: the game's drain was not found (0x%08" PMA ") - a kept ball is served again to end it", got);
+    return got;
+#endif
+}
+
+/* The game runs its drain in a process (its trough switches' own), and the whole end of the ball - the bonus, the Match -
+ * runs inside it: called from a bus call it never came back and the game's clock stood still (Godzilla LE and Pro 1.17, a
+ * reset after 10 s). So it gets a process of its own: its id is the show process's + 54, free in every game. */
+#define TRH_PROC 54u
+static unsigned trh_proc(void)
+{
+    unsigned id = (unsigned)pm_port_value("show_proc", 0) & 0xffffu;
+    return id && fn("proc_create") ? id + TRH_PROC : 0;
+}
+
+static void trh_end_proc(void)
+{
+    say("trough: the kept ball ends where it lies, none served (the game's process %u)", trh_proc());
+    ((void (*)(void))(unsigned long)trh_drain_fn())();
+}
+
+int pm_trough_end_known(void) { return trh_proc() && trh_drain_fn() != 0; }
+
+/* after the challenge's "end this ball", from the same place: the drain of the ball the hold kept, once more */
+static void trh_end_ball(void)
+{
+    if (!trh_on || !pm_trough_end_known()) return;
+    th_done("the ball ends from the trough");
+    if (!((proc_create_fn)(unsigned long)fn("proc_create"))(trh_proc(), trh_end_proc, 0))
+        say("trough: the game would not start process %u - the kept ball does not end", trh_proc());
+}
 
 /* ---- the battle roster (item 146, optional, title specific) ------------------------------------
  * The port's `site roster_start` is the game's "start the picked battle" call: Godzilla Pro 1.15's
@@ -17477,14 +17535,17 @@ static void ball_over_note(void)
 }
 
 static void end_launch_arm(void);
+static void trh_end_ball(void);                      /* PAD-2844, below the trough hold */
 static void chg_end_ball_now(const char *from)
 {
     pm_addr f = fn("challenge_end_ball");
+    int kept = pm_trough_kept();     /* read before the ball ends: the game is over after it */
     if (!__sync_bool_compare_and_swap(&chg_end_owed, 1, 0)) return;
     if (!f || !pm_in_game()) return;
     say("challenge: the ball ended from %s, %lu ms after the mode", from, pm_ms() - chg_end_owed_ms);
     ((int (*)(int, int))(unsigned long)f)(1, 1);
     ball_over_note();
+    if (kept && pm_trough_end_known()) { trh_end_ball(); return; }   /* PAD-2844: home already, none goes out */
     end_launch_arm();                /* PAD-1715: a ball still waiting in the lane goes out to drain now */
 }
 
@@ -17520,6 +17581,8 @@ static int shs_keeps(int k, int asked, int on, int picked)
     return k >= 0 && asked && on == 1 && picked == 1;
 }
 
+static void seats_begin(int k);                /* PAD-2844, below */
+
 /* in the serve's wrap: 1 = the serve is kept back (not made now) */
 static int shs_take(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
@@ -17543,6 +17606,7 @@ static int shs_take(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
     shs.ms = pm_ms();
     shs.due = 0;
     shs.owed = 1;
+    seats_begin(k);
     say("challenge %d (%s): its ball is not served yet - it comes when the mode asks", CHALLENGE_OWN + k,
         own_challenge[k].name);
     return 1;
@@ -17586,6 +17650,103 @@ int pm_challenge_serve(void)
 }
 
 int pm_challenge_serve_owed(void) { return shs.owed; }
+
+/* PAD-2844 (DoomWalrus666: "Player 2's username and icon at the Match ... the icon is in the middle of the username"):
+ * an own challenge for two holds the game's joins back (pm_own_game's no_join), so a player 2 logged in by phone was
+ * never one of the game's players, and its score panel drew their name in the box of nobody playing. A challenge with
+ * seats takes each next player who is logged in, by the game's own add, as their Start would (a credit each). Made on
+ * the game's logic thread between two of its events, as the held serve is: from the tick the add hung Iron Maiden LE
+ * 1.18 (PAD-1052). */
+static struct { unsigned char want[N_OWN_CHALLENGE]; unsigned upto, game, tries; unsigned long at; int busy; } seats;
+static int who_login(unsigned p, char *out, unsigned cap);
+static int lock_holds_add(void);
+static unsigned seats_add(void);              /* with co-op's wrap */
+
+/* PAD-2844 (DoomWalrus666: "the icon appears in the middle of the username space" on the Match). The score panel keeps
+ * each player's Insider icon place in a table, re-read from the scene when a byte of the panel (+24) says it is stale.
+ * Its update does `if (stale) re-read;` and then goes to the Match layout (four plates of one width) where the game is
+ * in the Match, which marks the table stale - and jumps back BEHIND that `if`, and the panel is not updated again:
+ * the icons stay where they sat in play, player 2's over the middle of the name. In Godzilla, King Kong and Jaws
+ * (every version read); the other titles re-read after the switch. The jump, the word before the re-read, is made to go
+ * to the `if`. Found by its own shape, which every program read has once or not at all:
+ *     k:  ldrb rA, [rP, #24] ; cmp rA, #0 ; bne L ; k+12: ...        L-4:  b k+12        L:  ldr r0, [rP, #32]
+ * The re-read clears the byte, so the `if` is passed the second time. */
+#if !PM_A64
+static unsigned match_icon_jump(const unsigned *w, unsigned n, unsigned *to)   /* the jump's index, `to` the if's; 0 none */
+{
+    unsigned k, l, at = 0;
+    for (k = 0; k + 8 < n; k++) {
+        if ((w[k] & 0xFFF00FFFu) != 0xE5D00018u || w[k + 1] != (0xE3500000u | (w[k] & 0xF000u) << 4)
+            || (w[k + 2] & 0xFFFFFF00u) != 0x1A000000u) continue;
+        l = k + 4u + (w[k + 2] & 0xFFu);
+        if (l >= n || w[l] != (0xE5900020u | (w[k] & 0xF0000u))) continue;
+        if (w[l - 1] != (0xEA000000u | ((k + 3u - (l - 1u) - 2u) & 0xFFFFFFu))) continue;
+        if (at) return 0;                                     /* two: not sure which */
+        at = l - 1;
+        *to = k;
+    }
+    return at;
+}
+#endif
+
+static void match_icons_arm(void)
+{
+#if !PM_A64
+    static int tried;
+    struct near_code c;
+    unsigned long base = 0;
+    unsigned *w, at, to = 0;
+    int i;
+    if (tried || !fn("coop_icon_draw")) return;
+    tried = 1;
+    for (i = 0; i < n_maps; i++)
+        if ((maps[i].how & (MAP_R | MAP_GAME)) == (MAP_R | MAP_GAME) && (!base || maps[i].lo < base)) base = maps[i].lo;
+    if (!base || !near_segment(base, fn("coop_icon_draw"), &c) || !maps_has(c.lo, c.end - c.lo, MAP_R)) return;
+    w = (unsigned *)c.lo;
+    at = match_icon_jump(w, (unsigned)((c.end - c.lo) / 4ul), &to);
+    if (!at) return;                                          /* this title re-reads them itself */
+    mprotect((void *)((unsigned long)(w + at) & ~0xffful), 0x1000, 7);
+    w[at] = 0xEA000000u | ((to - at - 2u) & 0xFFFFFFu);
+    __builtin___clear_cache((char *)(w + at), (char *)(w + at + 1));
+    say("the Match: the players' icons take their places on its name plates (jump at 0x%08x)",
+        (unsigned)(unsigned long)(w + at));
+#endif
+}
+
+int pm_challenge_seats(unsigned slot, unsigned n)
+{
+    unsigned k = slot - CHALLENGE_OWN;
+    if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current) return 0;
+    seats.want[k] = (unsigned char)(n > 4 ? 4 : n);
+    match_icons_arm();
+    return site("coop_add_player") && site("coop_add_player")->ok && data("coop_players") != 0;
+}
+
+static void seats_begin(int k)
+{
+    seats.upto = k >= 0 && k < N_OWN_CHALLENGE ? seats.want[k] : 0;
+    seats.game = chg_game_now();
+    seats.tries = 0;
+    seats.at = pm_ms();
+}
+
+static void seats_bus(void)                    /* on the game's logic thread */
+{
+    unsigned n = pm_players();
+    char o[36];
+    if (seats.busy) return;
+    if (!pm_in_game() || seats.game != chg_game_now() || chg_end_owed || n >= seats.upto || seats.tries >= 6) {
+        seats.upto = 0;
+        return;
+    }
+    if (pm_ms() - seats.at < 400u || !n || !who_login(n + 1, o, sizeof o) || lock_holds_add()) return;
+    seats.busy = 1;
+    seats.at = pm_ms() + 1600u;                /* again in 2 s, when the game takes no one (credits) */
+    seats.tries++;
+    say("challenge: player %u is logged in - the game's own add %s (now %u player(s))", n + 1,
+        seats_add() & 0xffu ? "takes them" : "took no one (credits, or the most players it allows)", pm_players());
+    seats.busy = 0;
+}
 
 /* the game's status halfword, as its challenge_end_ball sets it: the function's first two words are movw/movt of
  * one register (LE 1.16 0x38af58: 0x7d116a; Pro 1.16: 0x7e58ea). 0 = not read so. */
@@ -20181,6 +20342,59 @@ static void challenge_menu_built(pm_reg *r)
     }
 }
 
+/* PAD-2844: the same for Bond 60th, whose start menu is an object (comp_menu_obj_built's notes below): after the game's
+ * last add, its own add function is called once for each of the modes' own challenges - Standard's kind with no flag of
+ * the game's, captioned CHALLENGE and named as the mode is. Which one the menu shows is read every frame, and the ball's
+ * start hands it to the mode (`challenge_menu_slot -1`, `challenge_menu_sets_on 1`). */
+static int custom_menus_off(void);
+static unsigned long chg_obj_menu;              /* the menu object ours went into */
+static unsigned chg_obj_first, chg_obj_n;       /* the place of our first entry, and how many */
+static unsigned char chg_obj_own[N_OWN_CHALLENGE];
+
+static void challenge_obj_built(pm_reg *r)
+{
+    unsigned reg = (unsigned)pm_port_value("comp_menu_obj_reg", 13), vec = (unsigned)pm_port_value("comp_menu_obj_vec", 0);
+    unsigned (*add)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned)
+        = (unsigned (*)(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned))(unsigned long)
+          fn("comp_menu_obj_add_fn");
+    unsigned char *menu;
+    unsigned k, n;
+    chg_obj_n = 0;
+    own_pending = -1;                                      /* a new menu: nothing of ours is picked on it yet */
+    if (reg > 12 || !vec || !add || custom_menus_off()) return;
+    menu = (unsigned char *)(unsigned long)r[reg];
+    chg_obj_menu = (unsigned long)menu;
+    chg_obj_first = (*(unsigned *)(menu + vec + 4) - *(unsigned *)(menu + vec)) / 24u;
+    for (k = 0; k < N_OWN_CHALLENGE; k++) {
+        if (!own_challenge[k].fn || own_challenge[k].stock || own_unused[k] || week_hides((int)k)) continue;
+        add(r[reg], 1u, (unsigned)pm_port_value("comp_menu_obj_end_kind", 1), 0u, 0u,
+            (unsigned)pm_port_value("challenge_menu_caption", 0), (unsigned)(unsigned long)week_menu_name((int)k));
+        n = (*(unsigned *)(menu + vec + 4) - *(unsigned *)(menu + vec)) / 24u;
+        if (n != chg_obj_first + chg_obj_n + 1) {
+            say("challenge menu: the start menu's add did not take %s", own_challenge[k].name);
+            break;
+        }
+        chg_obj_own[chg_obj_n++] = (unsigned char)k;
+    }
+    say("challenge menu: %u of the modes' own challenges on the start menu, from entry %u", chg_obj_n, chg_obj_first + 1);
+}
+
+static void challenge_obj_pick(pm_reg *r)
+{
+    unsigned reg = (unsigned)pm_port_value("comp_menu_obj_pick_reg", 13);
+    unsigned at = (unsigned)pm_port_value("comp_menu_obj_index", 0), i;
+    int was = own_pending;                                 /* every frame of the menu: say only a change */
+    if (reg > 12 || !at || (unsigned long)r[reg] != chg_obj_menu) return;
+    i = *(const unsigned *)(unsigned long)(r[reg] + at);
+    own_pending = i >= chg_obj_first && i < chg_obj_first + chg_obj_n ? chg_obj_own[i - chg_obj_first] : -1;
+    if (own_pending == was) return;
+    if (own_pending >= 0)
+        say("challenge menu: %s on the menu - picked, a challenge game whose ball starts its mode",
+            own_challenge[own_pending].name);
+    else if (was < N_OWN_CHALLENGE)
+        say("challenge menu: %s no longer picked", own_challenge[was].name);
+}
+
 static void challenge_menu_picked(pm_reg *r)
 {
     long back = pm_port_value("challenge_menu_pick_back", 0);
@@ -21271,6 +21485,43 @@ static int start_menu_yields(const char *who, int frame)
 
 /* PAD-1369: the menu's list and count at the frame site: in the frame (`.._list_at` / `.._count_at`) or in registers
  * (`.._list_reg` / `.._count_reg`, hook_full's numbers), as Prolonged Competition's comp_menu_frame reads them */
+/* PAD-2844: Dungeons & Dragons' start menu keeps 8-byte entries {u32 game-mode index, u8 offered} (`value
+ * challenge_menu_frame_stride 8`). They are worked on as the plain indices every other menu has, in a list of ours, and
+ * written back after (frame_wide_store): an entry gets its index and the second word the game gave that index, so
+ * Standard's index a second time is offered as Standard is. */
+#define FRAME_WIDE_MAX 32
+static unsigned frame_wide[FRAME_WIDE_MAX], frame_wide_word[FRAME_WIDE_MAX], *frame_wide_at, *frame_wide_count;
+
+static unsigned frame_wide_clast(void)
+{
+    return pm_port_value("challenge_menu_frame_count_last", 0) ? 1u : 0u;
+}
+
+static void frame_wide_load(unsigned *game, unsigned *count)
+{
+    unsigned i, n = *count + frame_wide_clast();
+    frame_wide_at = 0;
+    if (n > FRAME_WIDE_MAX) return;                         /* not a list this hook knows: left alone */
+    for (i = 0; i < n; i++) {
+        frame_wide[i] = game[2 * i];
+        if (game[2 * i] < FRAME_WIDE_MAX) frame_wide_word[game[2 * i]] = game[2 * i + 1];
+    }
+    frame_wide_at = game;
+    frame_wide_count = count;
+}
+
+static void frame_wide_store(void)
+{
+    unsigned i, n;
+    if (!frame_wide_at) return;
+    n = *frame_wide_count + frame_wide_clast();
+    for (i = 0; i < n && i < FRAME_WIDE_MAX; i++) {
+        frame_wide_at[2 * i] = frame_wide[i];
+        if (frame_wide[i] < FRAME_WIDE_MAX) frame_wide_at[2 * i + 1] = frame_wide_word[frame_wide[i]];
+    }
+    frame_wide_at = 0;
+}
+
 static int challenge_frame_list(pm_reg *r, unsigned **list, unsigned **count, int *copy)
 {
     unsigned char *sp = FULL_SP(r);
@@ -21285,6 +21536,12 @@ static int challenge_frame_list(pm_reg *r, unsigned **list, unsigned **count, in
     if (lreg < 0)
         *list = frame_list_read(r, "challenge_menu_frame", *list, (unsigned)pm_port_value("challenge_menu_frame_cap", 9),
                                 copy);
+    if (pm_port_value("challenge_menu_frame_stride", 4) == 8) {   /* PAD-2844 */
+        frame_wide_load(*list, *count);
+        if (!frame_wide_at) return 0;
+        *list = frame_wide;
+        *copy = 0;
+    }
     return 1;
 }
 
@@ -21705,6 +21962,14 @@ static void frame_modes_step(int up)
     fone_ms = 0;
     fact_held = 0;
     flist_snap_ms = 0;
+}
+
+static void challenge_menu_frame(pm_reg *r);
+
+static void challenge_menu_frame_hook(pm_reg *r)
+{
+    challenge_menu_frame(r);
+    frame_wide_store();                                     /* PAD-2844: D&D's wide entries back, if that is its menu */
 }
 
 static void challenge_menu_frame(pm_reg *r)
@@ -22913,6 +23178,19 @@ static void challenges_arm(void)
             say("challenge menu: its sites could not be hooked - the menu stays the game's own");
         }
     }
+    /* PAD-2844: Bond 60th's menu is an object its own add function fills */
+    if (pm_port_value("challenge_menu_obj", 0) && site("comp_menu_obj_built") && site("comp_menu_obj_pick")
+        && challenge_ball_id >= 0 && !start_menu_yields("challenge menu", 0)) {
+        if (fn("comp_menu_obj_add_fn") && fn("comp_menu_obj_built") && fn("comp_menu_obj_pick")
+            && hook_full(fn("comp_menu_obj_built"), challenge_obj_built)
+            && hook_full(fn("comp_menu_obj_pick"), challenge_obj_pick)) {
+            can |= PM_CAN_CHALLENGE_MENU;
+            say("challenge menu: the start menu's object at 0x%08" PMA " takes an entry for each of the modes' own challenges",
+                fn("comp_menu_obj_built"));
+        } else {
+            say("challenge menu: its object could not be hooked - the menu stays the game's own");
+        }
+    }
     /* PAD-686: Godzilla's menu of game-mode indices - one MODE CHALLENGE entry steps through the modes' own */
     /* PAD-1369: or a plain one (the Spike 3 index menus: `challenge_menu_slot -1`, `challenge_menu_sets_on`) - the entry
      * is Standard's index again, lettered CHALLENGE and the mode's name; the list may be in the frame or a register */
@@ -22923,7 +23201,7 @@ static void challenges_arm(void)
             || (pm_port_value("challenge_menu_slot", 0) < 0 && challenge_ball_id >= 0
                 && pm_port_value("challenge_menu_frame_name_msg", 0) > 0))
         && !start_menu_yields("challenge menu", 1)) {                       /* PAD-1572 */
-        if (fn("challenge_menu_frame") && hook_full(fn("challenge_menu_frame"), challenge_menu_frame)) {
+        if (fn("challenge_menu_frame") && hook_full(fn("challenge_menu_frame"), challenge_menu_frame_hook)) {
             can |= PM_CAN_CHALLENGE_MENU;
             say("challenge menu: the start menu's frame at 0x%08" PMA " - one MODE CHALLENGE entry (as %s's game-mode index "
                 "%ld) steps through the modes' own challenges", fn("challenge_menu_frame"),
@@ -23060,6 +23338,7 @@ static void on_event_dispatch(pm_reg *r)
     /* PAD-663: from a process of the game's - a bus call on the game-logic thread only: the bus is called from other
      * threads too, and John Wick 1.02's logic stopped for good when the ball was ended from one of those */
     if (shs.due && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) shs_serve_now("the game's bus call");   /* PAD-2078 */
+    if (seats.upto && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) seats_bus();                 /* PAD-2844 */
     if (chg_end_owed && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) chg_end_ball_now("the game's bus call");
     if (toy_owed_n && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) toy_owed_run(1);   /* PAD-2074 */
     /* PAD-619: a new game forgets the last one's - not a pick from this very ball's start (Batman 66 1.13 dispatches
@@ -24091,6 +24370,13 @@ static unsigned bsv_serve_wrap(unsigned a, unsigned b, unsigned c, unsigned d)
     if (!r || !pm_in_game()) return game(a, b, c, d);
     bsv_owed_look(r);
     if (bsv_owed > 0) { bsv_owed--; return game(a, b, c, d); }
+    /* PAD-2844: the process gives a drained ball back before it looks at its time, so a save ended as the ball came
+     * home put one more in the lane after the round. With the ball kept in the trough, an ended save serves none: the
+     * process reads no answer here, counts the serve and ends (Godzilla Pro 1.17 0x3ced18). */
+    if (trh_on && !r[0] && !r[1]) {
+        say("ball save: it has ended and the trough keeps the ball - none is given back");
+        return 0;
+    }
     bsv_saves++;
     bsv_look(r);
     if (!bsv_live()) return game(a, b, c, d);
@@ -27556,7 +27842,7 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity)
     if ((level & 1u) == ((polarity & 4u) ? 1u : 0u)) {
         if (!(btn_down[id] = (unsigned char)in_hears())) return;
         __sync_fetch_and_add(&btn_press_n[id], 1u);
-        btn_press_at[id] = pm_ms() | 1u;
+        btn_press_at[id] = pm_ms();              /* PAD-2844: to the ms, the tiebreaker compares two of them */
         in_press_edge(id);                   /* PAD-1656: the flippers alternated */
     } else if (btn_down[id]) {               /* a release only of a press that counted (not Start's that began it) */
         btn_down[id] = 0;
@@ -27739,7 +28025,7 @@ static void in_tick(void)
         in_press_seen[k] = p;
         in_release_seen[k] = r;
         lv[k] = kn[k] && playing && switch_held(id);
-        pt[k] = id ? btn_press_at[id] & ~1ul : 0ul;
+        pt[k] = id ? btn_press_at[id] : 0ul;
         rt[k] = id ? btn_release_at[id] & ~1ul : 0ul;
     }
     a = in_alt_n;
@@ -27878,6 +28164,15 @@ static int sg_holds_add(void)
 static pm_reg sg_add_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     return sg_holds_add() ? 0u : sg_add_game(r0, r1, r2, r3);
+}
+
+static unsigned (*coop_add_game)(unsigned, unsigned, unsigned, unsigned);
+
+static unsigned seats_add(void)                /* PAD-2844: past our own holds, which keep a Start out */
+{
+    if (coop_add_game) return coop_add_game(0, 0, 0, 0);
+    if (sg_add_game) return (unsigned)sg_add_game(0, 0, 0, 0);
+    return ((unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)fn("coop_add_player"))(0, 0, 0, 0);
 }
 
 /* PAD_TEST_SG_FIRE_ONLY=1 (an emulator proof only): the launch routines and the launch flag left to the game, so the
@@ -34838,6 +35133,7 @@ static void coop_users_arm(void)
         say("co-op insider: the teammate up has the game's player's Insider login (manager 0x%08" PMA ", +0x%x +0x%x)",
             cu_mgr, cu_off[0], cu_off[1]);
         coop_name_arm();                                      /* PAD-1267 */
+        match_icons_arm();                                    /* PAD-2844 */
     }
 }
 
@@ -50665,7 +50961,8 @@ static void msel_arm(void)
     if (pidle.row)                              /* PAD-2069 */
         say("practice mode: PRACTICE AUTO QUIT row found - no flipper for its seconds ends a practice game to the "
             "start menu (%s)", prc_reset_fn ? "the game's own reset" : "no reset: on the practice menu only");
-    if (!site("challenge_menu_frame") || !pm_challenge_menu()) {
+    /* PAD-2844: challenge_menu_own_only - a menu proven with the modes' own challenges alone keeps this on the BALL line */
+    if (!site("challenge_menu_frame") || pm_port_value("challenge_menu_own_only", 0) || !pm_challenge_menu()) {
         for (j = 0; j < N_OWN_CHALLENGE; j++)
             if (own_challenge[j].stock) { own_challenge[j].fn = 0; own_challenge[j].stock = 0; own_challenge[j].name[0] = 0; }
         if (coop_ball_msg < 0) coop_ball_find();

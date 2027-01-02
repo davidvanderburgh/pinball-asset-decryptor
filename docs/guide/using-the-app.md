@@ -1229,8 +1229,10 @@ countdown running. The tab's **?** explains each control.
   rounds** on the Split Flipper Battle page.
 - **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
 - **Fighters in the tournament.** With the tournament on, click **Fighters…** and pick **Battle Tournament** to give a fighter another ability, ability strength, power bar number, size or special move there. A value you leave alone is the normal battle's.
-- **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, and turn the playfield lights out until the next round.
-- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background, music and wait.
+- **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, make each one louder, and turn the playfield lights out until the next round.
+- **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background, music, wait, and a sound each for GET READY and ATTACK.
+- **Round winner.** After each tournament round the screen says who won and how much health both players had left, while the winner does its special move. **Round winner shows for** sets how long, 3 seconds by default.
+- **In front.** Tick **In front** on a fighter to draw it over its rival where the two overlap. Player 1's fighter is in front by default.
 - **Recommended health.** Under **The fight** on the Split Flipper Battle page, each health has a recommended number beside it. It follows your rounds, damage, shots and abilities, and aims to leave both players low at the end. It changes nothing by itself: type it in if you want it.
 - **Bot play.** **Let a bot play it** on the Split Flipper Battle page plays whole matches in the emulator, on Spike 2 and Spike 3. It shows the health left after each round.
 - **Going back.** A folder shows HOLD BOTH FLIPPERS TO GO BACK only with

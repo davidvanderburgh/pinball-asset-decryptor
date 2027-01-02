@@ -25,6 +25,7 @@ code mode, or one of its Examples). What it plays of its own sits beside it, nam
       "calls": {"sever": "sever.wav", "spike": {"wav": "spike.wav", "priority": 3}},
                                      PAD-1667: a call with "duck": false leaves the mode's music up under it
                                      (the .assets call line ends "noduck"); every other call ducks it
+                                    PAD-2844: a call with "boost": 6 plays so many dB louder (0 to 12)
       "clips": {"intro": "intro.mp4", "loop": "loop.mp4", "sever": "sever.mp4"},
       "hud": {"title": "KING GHIDORAH", "timer": {"label": "GHIDORAH", "icon": "bolt"}, ...},
       "game_modes": "block",         PAD-347: while it runs, the game's own modes wait ("block", the
@@ -150,6 +151,14 @@ class CodeAssets:
             else:
                 out.append((cue, str(v or ""), 4))
         return out
+
+    def call_boost(self, cue):
+        """PAD-2844: how many dB over its usual level the cue's call plays (``"boost": 6``, 0 to 12), 0 without."""
+        v = (self.calls or {}).get(cue)
+        try:
+            return max(0.0, min(12.0, float(v.get("boost") or 0))) if isinstance(v, dict) else 0.0
+        except (TypeError, ValueError):
+            return 0.0
 
     def call_noduck(self):
         """PAD-1667: the cues whose call leaves the music up (``"duck": false``)."""
@@ -362,6 +371,8 @@ def sound_wants(project, code):
         for cue, wav, prio in spec.call_list():
             out.append({"slug": slug, "name": spec.name, "key": call_key(cue), "music": False,
                         "wav": os.path.join(folder, wav), "priority": prio})
+            if spec.call_boost(cue):
+                out[-1]["boost"] = spec.call_boost(cue)
     return out
 
 

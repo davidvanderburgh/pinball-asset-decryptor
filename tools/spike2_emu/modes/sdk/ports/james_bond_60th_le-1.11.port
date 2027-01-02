@@ -739,3 +739,14 @@ text slingshots 0x2=Left slingshot, 0x4=Right slingshot
 data multiball_record     0x005fde08
 site ball_save_serve      0x0016e3a8 0xebfff5f6 0xe59d3008
 value ball_save_launch_flag 14
+# ---- PAD-2844: the modes' own challenges on this start menu, an object the game's add function fills (comp_menu_obj_*)
+value challenge_menu_obj              1    # an entry for each: Standard's kind, captioned CHALLENGE, the mode's name
+value challenge_menu_caption          1921   # CHALLENGE
+value challenge_menu_slot             -1   # a plain challenge: nothing of the game's to stop
+value challenge_menu_sets_on          1    # the pick is a challenge game of the mode's
+site  challenge_balls     0x00373e04 0xe92d4030 0xe1a05000
+site  challenge_end_ball  0x0016dbb8 0xe306249e 0xe3402062
+value challenge_on_flag   18   # FG_PLAYER_CHALLENGE_MODE_ACTIVE
+site  ball_launch         0x00169a28 0xe92d4010 0xe30d4e08
+value ball_launch_flag       12
+value ball_launch_wait_flag  13

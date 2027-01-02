@@ -31,11 +31,17 @@ python3 "$RIG/plunge.py" coin 4 > /dev/null 2>&1 < /dev/null
 job_sleep 2
 for try in 1 2 3; do
     job_press "$LEFT" 2500 & job_press "$RIGHT" 2500; wait
-    job_wait_log "$log" 'challenge menu: MODE CHALLENGE appended' 8 && break
+    job_wait_log "$log" "challenge menu: (MODE CHALLENGE appended|1 of the modes' own challenges on)" 8 && break
 done
-app=$(grep -a -m1 -Eo 'challenge menu: MODE CHALLENGE appended \([^)]*\)' "$log")
+# PAD-2844: or Bond 60th's menu, an object that takes an entry for each of the modes' own
+app=$(grep -a -m1 -Eo "challenge menu: (MODE CHALLENGE appended \([^)]*\)|1 of the modes' own challenges on the start menu, from entry [0-9]+)" "$log")
 [ -n "$app" ] || { cp "$log" "$JOB_OUT/mode.log"; job_fail "no MODE CHALLENGE on the menu: $(grep -a 'challenge' "$log" | tail -1 | cut -c1-160)"; }
-job_press "$LEFT"; job_sleep 1.5
+# PAD-2844: until the entry shows - a press right after the two held buttons can be lost (Jaws LE)
+for try in 1 2 3 4; do
+    job_press "$LEFT"
+    job_wait_log "$log" 'challenge menu: (MODE CHALLENGE shows PAD CHALLENGE|PAD CHALLENGE on the menu)' 3 && break
+done
+job_sleep 1
 job_shot "$JOB_OUT/on_entry.png"
 job_press "$START" 400
 job_wait_log "$log" 'PAD CHALLENGE START \(challenge pick\)' 40 || true

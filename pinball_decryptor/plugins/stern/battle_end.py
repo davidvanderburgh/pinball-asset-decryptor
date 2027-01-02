@@ -120,21 +120,49 @@ def cut_wav(path, secs):
     return out.getvalue()
 
 
-#: the settings' two sounds: (key, its cue on the code mode, its longest)
-SOUNDS = (("tick", "tick", TICK_MAX_S), ("timeup", "timeup", TIMEUP_MAX_S))
+#: the settings' sounds: (key, its cue on the code mode, its longest). The last two are the tiebreaker's (PAD-2844)
+SOUNDS = (("tick", "tick", TICK_MAX_S), ("timeup", "timeup", TIMEUP_MAX_S),
+          ("tieready", "tieready", TIMEUP_MAX_S), ("tieattack", "tieattack", TIMEUP_MAX_S))
 
 
 def sound_bytes(project, cfg, key):
-    """What *key* ("tick" / "timeup") plays on the machine: the owner's file, else the picked built-in sound."""
+    """What *key* (one of :data:`SOUNDS`) plays on the machine: the owner's file, else the picked built-in sound."""
     s = cfg[key]
     src = SB.asset_path(project, s["file"])
     most = dict((k, m) for k, _c, m in SOUNDS)[key]
     return cut_wav(src, most) if src else sound_wav(s["sound"])
 
 
+def louder(raw, db):
+    """PAD-2844: the WAV bytes *raw* played *db* dB louder the way the card build does it: scaled, its loudest peaks
+    folded under full scale. Sound that is not plain 16-bit is given back as it is."""
+    import numpy as np
+    if not db:
+        return raw
+    try:
+        with wave.open(io.BytesIO(raw)) as w:
+            ch, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
+            data = w.readframes(w.getnframes())
+    except (wave.Error, EOFError):
+        return raw
+    if width != 2:
+        return raw
+    y = np.frombuffer(data, "<i2").astype(float) / 32768 * 10 ** (db / 20)
+    top, knee = 0.97, 0.68
+    a = np.abs(y)
+    y = np.where(a > knee, np.sign(y) * (knee + (top - knee) * np.tanh((a - knee) / (top - knee))), y)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(ch)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((y * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
 def sound_plan(cfg):
-    """``[(key, cue)]`` of the end-of-round sounds the battle has switched on."""
-    return [(k, cue) for k, cue, _m in SOUNDS if cfg[k]["on"]]
+    """``[(key, cue)]`` of the end-of-round and tiebreaker sounds the battle has switched on."""
+    return [(k, cue) for k, cue, _m in SOUNDS if cfg[k]["on"] and (cfg["tie"]["on"] or not k.startswith("tie"))]
 
 
 # ---- the tiebreaker's texts ---------------------------------------------------------------------------------------

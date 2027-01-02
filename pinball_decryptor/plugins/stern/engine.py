@@ -10863,6 +10863,10 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                             gr_path, img_path, params, desc_sites, audio_edits,
                             grows, mode_own, os.path.join(grow_work, "own_sounds"),
                             log)
+                        for _u in mode_own_used:
+                            # PAD-2844: a mode's call its maker made louder, over the level it is matched to
+                            if _u.get("boost") and _u.get("idx") is not None:
+                                slot_gains[int(_u["idx"])] = _slot_gain_db(_u["boost"])
                     _sm_grows = {}
                     if sound_modes:
                         # PAD-494: each file for another music mode, a grown copy

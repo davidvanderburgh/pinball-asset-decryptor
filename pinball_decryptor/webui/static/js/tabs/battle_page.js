@@ -59,14 +59,24 @@ function HearButton({ k, what }) {
     onClick=${toggle}>${on ? "Stop" : "Play"}<//>`;
 }
 
+// one of the battle's short sounds: a built-in one or a file, how much louder it plays (PAD-2844), and a button to hear it
+function SoundPick({ b, k, sounds, what, tip }) {
+  const v = b.cfg[k];
+  return html`<${Select} sm width=${130} value=${v.file ? "" : v.sound} disabled=${!!v.file}
+      options=${v.file ? [{ value: "", label: "Your own" }] : sounds || []} title="Picks one of the built-in sounds. A file of your own plays instead of it."
+      onChange=${(x) => set(`${k}.sound`, x)} />
+    <${FileBtn} path=${`${k}.file`} kind="sound" file=${v.file} label="Your own…" tip=${tip} />
+    <span class="small muted">Louder by</span>
+    <${NumField} value=${v.boost} path=${`${k}.boost`} width=${52} min=${0} max=${b.boost_max || 12}
+      title="Plays this sound louder on the machine. 6 is clearly louder, 12 is the most. 0 by default." />
+    <span class="small muted">dB</span>
+    <${HearButton} k=${k} what=${what} />`;
+}
+
 // round 26 (DoomWalrus666): the last seconds of a round - its timer, its sounds and the playfield going dark
 function RoundEnd({ b }) {
   const c = b.cfg;
-  const sound = (k, sounds, what, tip) => html`<${Select} sm width=${130} value=${c[k].file ? "" : c[k].sound} disabled=${!!c[k].file}
-      options=${c[k].file ? [{ value: "", label: "Your own" }] : sounds || []} title="Picks one of the built-in sounds. A file of your own plays instead of it."
-      onChange=${(v) => set(`${k}.sound`, v)} />
-    <${FileBtn} path=${`${k}.file`} kind="sound" file=${c[k].file} label="Your own…" tip=${tip} />
-    <${HearButton} k=${k} what=${what} />`;
+  const sound = (k, sounds, what, tip) => html`<${SoundPick} b=${b} k=${k} sounds=${sounds} what=${what} tip=${tip} />`;
   return html`<h4 class="bt-h">End of the round</h4>
     <div class="po-kvs bt-kvs bt-end">
       <span class="k">Timer flashes for the last</span><span><${NumField} value=${c.timer.secs} path="timer.secs" min=${b.timer_min ?? 0} max=${b.timer_max || 15}
@@ -149,6 +159,13 @@ function TieCard({ b }) {
             title=${`How long these words stay up. ${secs[x.key]} seconds by default.`} /><span class="small muted">seconds</span>` : null}
         </div></div>`;
     })}
+    <div class="po-kvs bt-kvs bt-end">
+      ${[["tieready", "Get ready sound", "the get ready words come up", b.tieready_sounds], ["tieattack", "Attack sound", "the attack words come up", b.tieattack_sounds]].map(([k, label, when, sounds]) => html`
+        <span class="k" key=${k}><${Check} checked=${b.cfg[k].on} label=${label} title=${`Plays a sound when ${when}. Off by default.`}
+          onChange=${(v) => set(`${k}.on`, v)} /></span>
+        <span class="row">${b.cfg[k].on ? html`<${SoundPick} b=${b} k=${k} sounds=${sounds} what=${label.toLowerCase().replace(" sound", "")}
+          tip=${`Pick a WAV sound of your own to play when ${when}. Up to 10 seconds.`} />` : null}</span>`)}
+    </div>
     <div class="row" style="gap:8px;margin:8px 0 6px"><span class="small muted">Show</span>
       <${Select} sm width=${160} value=${shown} options=${(b.tie_texts || []).map((x) => ({ value: x.key, label: x.label }))} onChange=${setShown}
         title="Picks which of the four texts the picture shows, as the machine draws it." /></div>
@@ -335,6 +352,9 @@ function FightCard({ b, pre = "" }) {
     <h4 class="bt-h">Victory sequence</h4>
     <p class="small muted">When the battle is over the flippers go dead, the playfield turns red and the balls drain. Then the winner glows and shakes, and the victory screen plays.</p>
     <div class="po-kvs bt-kvs">
+      ${pre ? html`<span class="k">Round winner shows for</span><span><${NumField} value=${b.cfg.round_win} path="round_win" min=${b.round_win_min ?? 0} max=${b.round_win_max || 10}
+        title="Shows who won each tournament round, with the health both players had left, while the winner glows, shakes and does its special move. Then the next round's card comes up. 0 skips it. 3 seconds by default." />
+        <span class="small muted"> seconds, after each round</span></span>` : null}
       <span class="k">Winner glows for</span><span><${NumField} value=${c.win_wait} path=${pre + "win_wait"} min=${b.win_wait_min ?? 0} max=${b.win_wait_max || 10}
         title="How long the winner glows and shakes after the last ball drains, before the victory screen. 0 goes straight to it. 2 seconds by default." />
         <span class="small muted"> seconds</span></span>
@@ -561,7 +581,9 @@ function HoldFields({ b, f, at }) {
       title="How many seconds the special move stays on screen. A longer animation still plays to its end. 2 by default." />
     <span class="small muted">s</span>
     <${Check} checked=${f.sprite.shake} label="Shake" title="Makes the fighter shake while its special move is on screen. On by default."
-      onChange=${(v) => set(at("sprite.shake"), v)} />`;
+      onChange=${(v) => set(at("sprite.shake"), v)} />
+    <${Check} checked=${f.sprite.front} label="In front" title="Draws this fighter in front of its rival where the two overlap. Player 1's fighter is in front when neither or both have it. Off by default."
+      onChange=${(v) => set(at("sprite.front"), v)} />`;
 }
 
 // round 28: a fighter as the tournament plays it; what is the same for both versions is not shown to change here

@@ -125,11 +125,10 @@ def test_a_short_menu_picks_on_the_ball_line(tmp_path, monkeypatch):
 
 
 def test_an_older_build_with_no_table_in_its_port_reads_it_off_the_program(tmp_path, monkeypatch):
-    """Venom LE 1.07 and 15 other older builds: their ports place no message table, so the Write reads the table and
+    """Jurassic Park LE 1.16 and 15 other older builds: their ports place no message table, so the Write reads the table and
     its BALL line off the card's program into modeselect.cfg, and the runtime uses them once the line says BALL %d."""
     from pinball_decryptor.plugins.stern import engine as E, mode_select as MSel, sound_modes as SMo, coop_play as CP
-    venom = _port("venom_le-1.07.port")
-    assert not MSel.fits(venom)
+    assert not MSel.fits(_port("jurassic_park_le-1.16.port"))
     monkeypatch.setattr(SMo, "flipper_buttons", lambda elf: [11, 12])
     monkeypatch.setattr(CP, "action_button", lambda elf: 34)
     monkeypatch.setattr(MSel, "ball_line_of", lambda elf: (0x006b07b4, 1255))
@@ -139,7 +138,7 @@ def test_an_older_build_with_no_table_in_its_port_reads_it_off_the_program(tmp_p
     said = []
     job = E._ModeSelectMenu(lambda *a, **k: said.append(a[0]))
     job.setting = _S()
-    path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "venom_le-1.07.port"), game_elf=b"x")
+    path = E._mode_select_cfg(job, str(tmp_path), os.path.join(PORTS, "jurassic_park_le-1.16.port"), game_elf=b"x")
     lines = open(path, encoding="utf-8").read().splitlines()
     assert lines[1:6] == ["left 11", "right 12", "action 34", "table 0x006b07b4", "ball 1255"]
     assert any("picked on the top line while the first ball waits" in x for x in said)
@@ -842,8 +841,9 @@ def test_round8_a_battle_whose_time_is_up_ends_the_practice_ball():
 
 
 def test_round8_pro_115_carries_no_practice_menu_so_no_timer_values():
-    text = _port("godzilla_pro-1.15.port")
-    assert "site  challenge_menu_frame" not in text and "battle_timer_at" not in text
+    from pinball_decryptor.plugins.stern import mode_select as MSel
+    text = _port("godzilla_pro-1.15.port")       # PAD-2844: its menu takes the modes' own challenges, not the game's modes
+    assert not MSel.menu_fits(text) and "battle_timer_at" not in text
 
 
 def test_pad2168_a_refused_runtime_install_says_do_not_use_the_card(monkeypatch):

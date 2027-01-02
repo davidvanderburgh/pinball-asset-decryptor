@@ -5088,7 +5088,9 @@ The runtime hooks every handler (`hook_veto_n`, refused with the handler's own 1
 (`pm_challenge_claim(slot, on_pick)`, or `pm_challenge_named("Ahoy Mr. Bond")` for its slot): in a challenge game
 with that pick, the hook calls `on_pick(slot)` on the game's thread at the moment the game would have started its
 own, and the game's own does not start (on_pick returning 0 lets it). Not a challenge game, another pick, or nothing
-claimed: the handler runs as it always did. The menu cannot grow; a mode takes a challenge's place under that
+claimed: the handler runs as it always did. `pm_challenge_seats(slot, n)` lets players who are logged in by phone
+join that game up to n: the game's own add takes them, credit and all, so their names and pictures are on the
+score panels and the match screen (PAD-2844). The menu cannot grow; a mode takes a challenge's place under that
 challenge's name. **The game still ends the challenge game at the first ball's end** - proven with nothing of the
 challenge's own running: Bond LE, `DEFAULT GAME MODE` Ahoy and the handler never letting Ahoy start, the first drain
 past the ball save ended the ball and `GAME OVER` followed. A one-ball game whose challenge never ran also has no
@@ -5284,8 +5286,20 @@ the game's own (flags 29, 37). The start menu on every build of the generation: 
   runtime letters Standard's caption (`value challenge_menu_frame_caption_msg`) with the game's own CHALLENGE (`value
   challenge_menu_caption`) and its name (`value challenge_menu_frame_name_msg`) with the mode's. Proven on all five
   (emulator, 2026-11-17): the game's menu showing CHALLENGE / the mode's name, picked, one ball, GAME OVER.
-* **No challenge at all** - King Kong 0.97, X-Men 0.98 and D&D have none among their game modes; Bond 60th's only
-  one is Challenge Mode, the whole game against the clock: their profiles say so.
+  PAD-2844: King Kong 1.01, Jaws 1.02, John Wick 1.02, Metallica Remastered 1.04 / 1.05, X-Men 0.98 and Godzilla Pro
+  1.15 take it too, as Standard's index again, from the lines their ports already had for Prolonged Competition
+  (`portchallenge.frame_entry_lines`). Venom 1.07 and D&D 1.11 have a Prolonged Competition of their own and a menu
+  shaped as no other, so `portchallenge.own_comp_menu_lines` reads theirs off the program; the hook sits before the
+  button tests, whose `tst ; beq` cannot be moved. D&D's entries are 8 bytes, {index, offered} (`value
+  challenge_menu_frame_stride 8`): the runtime works on the plain indices and writes the pairs back. `value
+  challenge_menu_own_only 1` on all of these: the menu is proven with the modes' own challenges only, so Practice Mode
+  keeps to the BALL line and the Start Menu tab leaves the menu alone.
+* **An object menu (PAD-2844)** - Bond 60th LE 1.11's start menu is an object its own add function fills
+  (`comp_menu_obj_built`, `comp_menu_obj_add_fn`, `comp_menu_obj_pick`, Prolonged Competition's). `value
+  challenge_menu_obj 1` has the runtime call that function once for each challenge of the modes' own, as Standard's kind
+  captioned CHALLENGE, and read which one the menu shows every frame.
+* **No challenge at all** - King Kong 0.97 / 1.00 and D&D 1.00 / 1.10 have none among their game modes and no menu entry
+  ported: their profiles say so.
 
 The older builds (Batman 66 1.13, Iron Maiden LE 1.16, ...) dispatch the ball's start before the game's: a pick taken
 in the last 2 s survives the game's start, and also has `site challenge_balls_2` (a per-player sum of the setting)
@@ -6798,6 +6812,7 @@ meter += in->alt_step;                                      /* flippers alternat
 | `b[k].known` | 1 = the game has the button and the runtime reads it (`PM_BTN_LEFT`, `_RIGHT`, `_ACTION`, `_START`) |
 | `b[k].down` | held now |
 | `b[k].pressed`, `released` | how many presses / releases this step: a tap shorter than a step reads 1, 1 and down 0, never lost |
+| `press_ms[k]` | when the newest press of button k was, in `pm_ms()` milliseconds: two players' presses in one step have their order (PAD-2844) |
 | `b[k].held_steps`, `held_ms` | how long it has been down: steps (1 on the step it went down; a release and a new press in one step start it at 1), and milliseconds since the switch's own press edge, so a slow frame does not stretch it |
 | `b[k].last_hold_ms` | how long the last press was held, set at its release: edge to edge, a tap that went down and up between two steps included |
 | `b[k].per_sec` | presses in the last second: a mash at 8 a second reads 8 |
@@ -6848,8 +6863,10 @@ later (Rush, Godzilla), and from the enter on that launch is held.
 
 `pm_drain_all()` drains every ball and brings none back: the flippers go dead, the ball save ends, and the last
 ball's drain ends the ball. Use it when a mode is over with the ball. Its `.ball_end` can then hold the game's end of
-ball (`pm_ball_end_hold`) while it draws its ending. Don't use `pm_trough_hold` for that: with the last ball kept in the
-trough the game waits for a drain that has already been (Godzilla LE 1.17 waited 38 s before its match).
+ball (`pm_ball_end_hold`) while it draws its ending. With the last ball already kept in the trough (`pm_trough_hold`) it
+ends the game's ball there when `pm_trough_end_known()` is 1: the runtime runs the game's own drain handling once, in a
+game process of its own (it waits through the whole end of ball), so no ball is served for it (PAD-2844). Where it is 0, give the drain back first (`pm_trough_hold(0)`), or the game waits for a
+drain that has already been (Godzilla LE 1.17 waited 38 s before its match).
 
 `pm_trough_hold(1)` keeps drained balls in the trough, for the mode that has the whole game (`pm_own_game`). The
 game's drain is answered as handled, so a drain serves no ball and ends no ball, and a drain to one arms no ball save.
@@ -7149,6 +7166,13 @@ them a tick after each of its six player changes and each time they were put bac
 the game's end. With the team swap, player 3's turns had player 3's login in place 1 and, once the game had cleared
 place 3, player 1's put back there (box 1 named player 1's, box 3 player 3's); player 4's turns the same on the game's
 player 2; every login back as made after the game.
+
+PAD-2844 (DoomWalrus666, Split Flipper Battle: at the Match "the icon appears in the middle of the username space").
+The score panel re-reads its four icon places when a byte of it (+24) says they are stale. In Godzilla, King Kong and
+Jaws the switch to the Match's layout marks them stale and then jumps behind the test, so the icons stayed where they
+sat in play. The runtime finds that one jump by its shape (`match_icon_jump`, once in each of those programs, in none
+of the other 48 latest) and makes it go to the test. Armed by a mode of its own with seats (`pm_challenge_seats`) and by
+co-op; the log says "the Match: the players' icons take their places on its name plates".
 
 PAD-1315 (DoomWalrus666: "In co-op mode, Player 1's user icon moves to the scoreboard position of the active player
 next to their username"). The boxes' Insider icons are not drawn with the names but by the score frame's Insider

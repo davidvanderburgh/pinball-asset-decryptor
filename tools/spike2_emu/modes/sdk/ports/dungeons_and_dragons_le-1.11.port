@@ -965,3 +965,24 @@ text slingshots 0x2=Left slingshot, 0x4=Right slingshot
 # ---- PAD-2743: the game's own ball save (portsaver.py): its record, and the call that gives a ball back ----
 site ball_save_serve      0x00365c50 0xebfff55f 0xe59d3010
 value ball_save_launch_flag 14
+# ---- PAD-2844: a challenge of the modes' own on this start menu of game-mode indices (portchallenge.own_comp_menu_lines)
+site  challenge_menu_frame   0x000c8fd4 0xe1a05187 0xe28d3e3d
+value challenge_menu_frame_buttons_reg 8
+value challenge_menu_frame_list_at    648
+value challenge_menu_frame_stride     8   # its entries are {index, offered}
+value challenge_menu_frame_count_at   52
+value challenge_menu_frame_cap        19
+value challenge_menu_frame_cursor_reg 7
+value challenge_menu_frame_entry      1   # STANDARD
+value challenge_menu_frame_caption_msg 1915   # STANDARD, lettered CHALLENGE while the cursor is on ours
+value challenge_menu_frame_name_msg   1916   # NORMAL PLAY, lettered the mode's name
+value challenge_menu_caption          1922   # CHALLENGE
+value challenge_menu_slot             -1   # a plain challenge: nothing of the game's to stop
+value challenge_menu_sets_on          1    # the pick is a challenge game of the mode's
+value challenge_menu_own_only         1    # Practice Mode and the Start Menu tab stay off this menu: not proven there
+site  challenge_balls     0x00380364 0xe92d4030 0xe1a05000
+site  challenge_end_ball  0x00365448 0xe309269a 0xe3402083
+value challenge_on_flag   18   # FG_PLAYER_CHALLENGE_MODE_ACTIVE
+site  ball_launch         0x00360910 0xe92d4010 0xe3004a30
+value ball_launch_flag       12
+value ball_launch_wait_flag  13

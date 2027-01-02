@@ -291,7 +291,7 @@ def two_players(d, rig, result):
     d.check("g6_player_2_yes", chapter(ln) == p.get("2"), ln)
     d.finish()
     ones = [chapter(x) for x in d.lines[mid:] if "STORY ball_start, player 1" in x]
-    d.check("g6_player_1_keeps_their_own_game", ones and ones[0] == 1, ones)
+    d.check("g6_player_1_keeps_their_own_game", ones and ones[0] in (1, 2), ones)   # (Godzilla: a tilt ends a ball twice)
     q = {n: int(v) for n, v in re.findall(r"p(\d) chapter (\d+)", rig("store"))}
     d.check("g6_only_player_2_saved", q.get("1") == p.get("1") and q.get("2", 0) > p.get("2", 99), q)
     result["done"] = True

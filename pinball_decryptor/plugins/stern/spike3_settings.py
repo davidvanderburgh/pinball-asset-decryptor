@@ -82,7 +82,7 @@ def changed_runs(a, b):
     return runs
 
 
-def _patch_in_place(card, patch, log=None, key_source=None):
+def _patch_in_place(card, patch, log=None, key_source=None, more=()):
     """Run ``patch(raw, rel, first) -> new bytes`` (same size) on each game program of the
     built Spike 3 card *card* (:func:`programs`; *first* is True for the title's own) and
     write what changed in place, through the encrypted games volume: the program's ``.sidx``
@@ -97,7 +97,7 @@ def _patch_in_place(card, patch, log=None, key_source=None):
             image_path=src, image_id=spike3_card.image_id(src))
     vol = spike3_card.open_games(card, writable=True, key_source=key_source)
     try:
-        sent = _patch_programs(vol, patch, log)
+        sent = _patch_programs(vol, patch, log, more=more)
     finally:
         vol.close()
     if sent:
@@ -114,11 +114,12 @@ def _patch_in_place(card, patch, log=None, key_source=None):
     return sent
 
 
-def _patch_programs(vol, patch, log, whole=None):
+def _patch_programs(vol, patch, log, whole=None, more=()):
     """:func:`_patch_in_place`'s work on the open games volume *vol*. PAD-2115: *whole*
     ``{path in /games: host file}`` names programs that go on the card whole (a menu-grown
     program, the music modes' one): those are patched in their host file, whose ``.sidx``
-    record the caller refreshes as it puts them on, and *vol* is left alone for them."""
+    record the caller refreshes as it puts them on, and *vol* is left alone for them.
+    *more*: other files of the games volume to put through *patch* the same way, where the card has them."""
     from . import spike3_write
     from .ext4 import Ext4Reader
     whole = {k.lstrip("/"): v for k, v in (whole or {}).items()}
@@ -127,6 +128,10 @@ def _patch_programs(vol, patch, log, whole=None):
     found = programs(reader)
     if not found:
         raise ValueError("this card has no game program at /games/game")
+    if more:
+        from . import mode_write as MW
+        nodes = [(rel, MW.lookup(reader, rel)) for rel in more]
+        found += [(rel, n) for rel, n in nodes if n is not None and (n["mode"] & 0xF000) == 0x8000]
     for i, (rel, node) in enumerate(found):
         host = whole.get(rel.lstrip("/"))
         if host:
@@ -166,6 +171,21 @@ def _patch_programs(vol, patch, log, whole=None):
         sent["/games/" + rel] = [[off, n] for off, n in runs]
     vol.flush()
     return sent
+
+
+def mark_achievements(card, want, log=None, key_source=None):
+    """PAD-2839: mark the player counters of ``{name: bool}`` *want* as achievements, or as they shipped, in the
+    built Spike 3 card *card*'s game programs and in the rows its modes add (dex.cfg). Returns what changed."""
+    from ...core import offline_insider as OI
+    from .spike3_modes import MODE_DIR
+    dex = MODE_DIR + "/dex.cfg"
+
+    def patch(raw, rel, _first):
+        if rel == dex:
+            return OI.flagged_dex(raw.decode("utf-8"), want).encode("utf-8")
+        return OI.flagged_program(raw, want)
+
+    return _patch_in_place(card, patch, log=log, key_source=key_source, more=(dex,))
 
 
 def patch_extras(raw, new, vals, expose=None, log=None):

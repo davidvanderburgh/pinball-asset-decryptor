@@ -61,6 +61,7 @@ plain folders with no privileges, devices or images involved.
 """
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -75,7 +76,7 @@ import time
 from ...core.admin import PS_UTF8, UAC_DECLINED_MARK, is_admin, ps_runas
 from ...core.card_map import CardMap
 from ...core.pipeline_base import BasePipeline, PipelineError
-from ...core.rawdevice import is_device_path
+from ...core.rawdevice import _card_error_detail, is_device_path
 
 # FAT volume label — matches the name JJP's own Mac instructions pick.
 STICK_LABEL = "JJPUSB"
@@ -266,18 +267,75 @@ def _read_manifest(mount_root):
         return None
 
 
-def _write_manifest(mount_root, hashes):
-    """*hashes* ``{file: sha256 hex}`` of every file copied.  The files are
-    on the stick itself before the list that vouches for them is.  The boot
-    code's own files are not opened: its tool may mark them read-only."""
-    if hasattr(os, "sync"):
-        os.sync()
+#: How long a stick that failed a write is given to drop off the computer,
+#: before the fault is put down to the stick itself.
+_GONE_WAIT_S = 3.0
+
+
+def _stick_gone(mount_root, was_mount):
+    """Whether the stick is no longer there.  The system takes a moment to
+    drop a stick that was pulled out or lost its connection, so this looks
+    for a few seconds.  *was_mount*: it was a mount point of its own (a
+    folder in the tests is not)."""
+    end = time.monotonic() + _GONE_WAIT_S
+    while True:
+        try:
+            os.listdir(mount_root)
+            if was_mount and not os.path.ismount(mount_root):
+                return True
+        except OSError:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.25)
+
+
+def _stick_fault_text(err, gone, done, total):
+    """What to tell the user when the stick failed a write (PAD-2837: a Mac
+    said only "[Errno 5] Input/output error" 4 minutes into the copy)."""
+    far = "%.1f of %.1f GB" % (done / 1e9, total / 1e9)
+    why = _card_error_detail(err)
+    if gone:
+        what = ("The USB stick disconnected partway through the copy, at %s "
+                "(%s).\n\nPlug it straight into the computer, not through a "
+                "hub, and make the stick again. If it disconnects again, use "
+                "another stick." % (far, why))
+    elif err.errno == errno.ENOSPC:
+        what = ("The USB stick ran out of room partway through the copy, at "
+                "%s. It holds less than it says it does.\n\nUse another "
+                "stick." % far)
     else:
-        for key in hashes:
-            if key.lower() in _BOOT_OWN:
-                continue
+        what = ("The USB stick failed partway through the copy, at %s (%s)."
+                "\n\nThe stick is probably worn out or faulty, or has a bad "
+                "connection. Try another USB port, plugged straight into the "
+                "computer and not through a hub. If it fails again, use "
+                "another stick." % (far, why))
+    return what + ("\n\nThe ISO is fine, so you don't need to build it "
+                   "again. This stick is incomplete: don't use it in the "
+                   "machine.")
+
+
+def _flush_files(mount_root, hashes):
+    """Put every copied file on the stick itself.  Raises the ``OSError`` of
+    a stick that fails now: the system takes the copy into memory first, so
+    a write can fail after the copy looked done.  The boot code's own files
+    are not opened: its tool may mark them read-only."""
+    if hasattr(os, "sync"):
+        os.sync()               # tells of no errors, so each file is asked
+    for key in hashes:
+        if key.lower() in _BOOT_OWN:
+            continue
+        try:
             with open(os.path.join(mount_root, *key.split("/")), "rb+") as f:
                 os.fsync(f.fileno())
+        except PermissionError:
+            pass                # held by a virus scanner, not a stick fault
+
+
+def _write_manifest(mount_root, hashes):
+    """*hashes* ``{file: sha256 hex}`` of every file copied.  Call
+    :func:`_flush_files` first: the files are on the stick itself before the
+    list that vouches for them is."""
     files = {}
     for key, digest in hashes.items():
         path = os.path.join(mount_root, *key.split("/"))
@@ -1129,6 +1187,32 @@ class UsbStickPreparePipeline(BasePipeline):
             if os.path.lexists(path):
                 os.remove(path)
 
+    @contextlib.contextmanager
+    def _on_stick(self, phase, mount_root, was_mount, total, key=""):
+        """An ``OSError`` in here is the stick's: say so in plain words."""
+        try:
+            yield
+        except OSError as e:
+            self._log("The stick failed%s: %s"
+                      % (" at %s" % key if key else "", e), "error")
+            raise PipelineError(PHASES[phase], _stick_fault_text(
+                e, _stick_gone(mount_root, was_mount), self._on_it,
+                total)) from e
+
+    def _read_iso(self, fin, key):
+        try:
+            return fin.read(_COPY_CHUNK)
+        except OSError as e:
+            self._log("The ISO failed at %s: %s" % (key, e), "error")
+            raise PipelineError(
+                PHASES[2],
+                "The ISO could not be read partway through the copy (%s). "
+                "This is the drive the ISO is on, not the USB stick.\n\n"
+                "If the ISO is on an external or network drive, copy it to "
+                "this computer first, then make the stick again. This stick "
+                "is incomplete: don't use it in the machine."
+                % _card_error_detail(e)) from e
+
     # ----------------------------------------------------------------------
     def _run(self):
         # A directory device_path is a pre-mounted target (unit tests);
@@ -1220,6 +1304,8 @@ class UsbStickPreparePipeline(BasePipeline):
                 hashes = {}
                 mount_root = self._fresh_stick(premounted, iso_size, tool)
             self._set_phase(2)  # Copy installer files
+            was_mount = os.path.ismount(mount_root)
+            self._on_it = 0     # bytes of the ISO on the stick so far
             fresh = not kept
             # one the tool did not write comes from the ISO like the rest
             own = {k for k in own
@@ -1232,7 +1318,8 @@ class UsbStickPreparePipeline(BasePipeline):
                           "are on the stick already."
                           % (len(files) - len(kept), len(files),
                              to_copy / 1e9, total / 1e9), "info")
-                self._clear_changed(mount_root, before, kept)
+                with self._on_stick(2, mount_root, was_mount, total):
+                    self._clear_changed(mount_root, before, kept)
             else:
                 self._log("Copying %d files (%.1f GB) onto the stick, the "
                           "boot files first..." % (len(files), total / 1e9),
@@ -1252,27 +1339,31 @@ class UsbStickPreparePipeline(BasePipeline):
                             hashes[key] = hashlib.sha256(
                                 fin.read()).hexdigest()
                     done += os.path.getsize(src)
+                    self._on_it = done
                     card.fill_to(done, total, held=True)
                     continue
                 dst = os.path.join(mount_root, *key.split("/"))
-                os.makedirs(os.path.dirname(dst) or mount_root,
-                            exist_ok=True)
                 h = hashlib.sha256()
-                with open(src, "rb") as fin, open(dst, "wb") as fout:
-                    while True:
-                        chunk = fin.read(_COPY_CHUNK)
-                        if not chunk:
-                            break
-                        fout.write(chunk)
-                        h.update(chunk)
-                        done += len(chunk)
-                        copied += len(chunk)
-                        card.fill_to(done, total)
-                        self._bp(copied, to_copy, "Copying %s" % key)
-                        self._check_cancel()
-                # an even second: what FAT can store, so it reads back the same
-                when = int(time.time()) // 2 * 2
-                os.utime(dst, (when, when))
+                with open(src, "rb") as fin, self._on_stick(
+                        2, mount_root, was_mount, total, key):
+                    os.makedirs(os.path.dirname(dst) or mount_root,
+                                exist_ok=True)
+                    with open(dst, "wb") as fout:
+                        while True:
+                            chunk = self._read_iso(fin, key)
+                            if not chunk:
+                                break
+                            fout.write(chunk)
+                            h.update(chunk)
+                            done += len(chunk)
+                            self._on_it = done
+                            copied += len(chunk)
+                            card.fill_to(done, total)
+                            self._bp(copied, to_copy, "Copying %s" % key)
+                            self._check_cancel()
+                    # an even second: what FAT can store, so it reads back the same
+                    when = int(time.time()) // 2 * 2
+                    os.utime(dst, (when, when))
                 hashes[key] = h.hexdigest()
 
             self._set_phase(3)  # Verify
@@ -1311,6 +1402,8 @@ class UsbStickPreparePipeline(BasePipeline):
                 " (This ISO carries no utils/win64/syslinux64.exe.)"
                 if sys.platform == "win32" else ""), "info")
         self._check_cancel()
+        with self._on_stick(3, mount_root, was_mount, total):
+            _flush_files(mount_root, hashes)
         try:
             _write_manifest(mount_root, hashes)
         except OSError:

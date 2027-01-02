@@ -273,6 +273,17 @@ def song_title(song):
     return re.sub(r"^(?:idx\d+|music_cat\d+_\d+)(?: - (?:music - )?|(?= *$))", "", name).strip() or "unknown"
 
 
+#: PAD-2835: a show with no song: when it plays, what to make when the owner says nothing, and what the AI needs to know
+WHEN_WORDS = {
+    "attract": ("in attract mode, while nobody is playing,", "Make a show that draws people to the machine.",
+                "It plays in attract mode, over and over, with no song. Make it 20 to 60 seconds long unless I ask for "
+                "another length, and let its end run into its start."),
+    "game": ("while a game is played", "Make a show that suits a game in progress without distracting the player.",
+             "It plays all through a game, over and over, with no song. Make it 20 to 60 seconds long unless I ask for "
+             "another length, and let its end run into its start."),
+}
+
+
 def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False, fx_keys=None, recs=(), patterns=None):
     """The text for the AI. *song*: the page's song (``name``, ``file``, ``seconds``); *info*: cab_auto.analyse's. PAD-2683
     *recs*: the names of the project's patterns and recordings; *patterns*: :func:`show_json`'s."""
@@ -283,14 +294,18 @@ def brief(show, lights, wish="", song=None, info=None, lanes=(0, 1), maker=False
         song = {"title": song_title(song), "ms": int(round((song.get("seconds") or 0) * 1000))}
     used = {st["fx"] for lane in lanes for k, _n in rows_of(show, lane, "") for st in show.get(k) or []}
     wish = str(wish or "").strip()
-    out = ["Write a light show for a pinball machine. The show plays with a song and lights the machine's cabinet.", "",
-           "# What I want", wish or "Make a show that fits the song.", "",
+    state = WHEN_WORDS.get(show.get("when"))            # PAD-2835: no song: what the machine is doing
+    out = ["Write a light show for a pinball machine. The show plays %s and lights the machine's cabinet."
+           % (state[0] if state else "with a song"), "",
+           "# What I want", wish or (state[1] if state else "Make a show that fits the song."), "",
            "# The lights", *_lights_words(lights, lanes, keys, maker),
            "A step paints every light of its row. A row with no steps is left to the game.",
            *_side_words(lights, lanes, keys), "",
-           "# The song", *_song_words(song, info), "",
-           "# Finding the parts of the song"]
-    if song:
+           *(("# When it plays", state[2]) if state else
+             ("# The song", *_song_words(song, info), "", "# Finding the parts of the song"))]
+    if state:
+        pass
+    elif song:
         out += ["The app does not know which part is the chorus, the verse or a solo. If my request gives times, use them. "
                 "Otherwise, if you know this song, work out where its parts are and match them to the loud and quiet parts "
                 "above. If you don't know it, take the loud parts that come back as the chorus. After the JSON, say in one "
@@ -435,7 +450,8 @@ def read(text, base, song_ms=0, lanes=(0, 1), lane_words=LANE_WORDS, fx_keys=Non
     pats, probs, notes = _patterns(fx_keys), [], []
     out = {"name": str(src.get("name") or base.get("name") or "Show"), "slot": base.get("slot"),
            "loop": src["loop"] if isinstance(src.get("loop"), bool) else bool(base.get("loop"))}
-    out.update({k: base[k] for k in ("ver", "file") if base.get(k)})      # PAD-2637: which added file it is for
+    # PAD-2637: which added file it is for; PAD-2835: attract mode, or a game
+    out.update({k: base[k] for k in ("ver", "file", "when") if base.get(k)})
     if "song" in base:
         out["song"] = base["song"]
     given, own = 0, {}

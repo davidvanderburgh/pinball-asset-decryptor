@@ -512,6 +512,7 @@ CORE_ROWS = [
     ("Twitch chat votes", _core("twitch_votes")),        # PAD-2555 the mode runtime draws the vote
     ("Music modes", _music_modes),
     ("Leave a sound out of the game", lambda m: bool(m.audio_unused(None))),     # PAD-2685
+    ("A light show for attract mode and for a game", lambda m: _on(m, "spike2", "spike3")),      # PAD-2835
     ("A light show for each song you added", _song_shows),      # PAD-2637 Stern, PAD-2639 JJP, Spooky, BoF, PB
     ("Cut a mode's video and sounds from a film", _mode_tool("film_modes")),   # PAD-2485 every maker whose modes play files
     ("Place a mode's screen where you want it", _mode_tool("screen_layout")),   # PAD-2507 every maker whose modes draw one
@@ -871,6 +872,8 @@ CANT = [
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Light by light patterns in a light show", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
+    ("A light show for attract mode and for a game", {"AP", "DP"},
+     "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to light."),
     ("A light show for each song you added", {"AP", "DP"},
      "American Pinball's games and The Big Lebowski have no strips of cabinet or backbox lights for a show to paint"),
     ("Random clips", {"AP"},

@@ -44,6 +44,10 @@ fi
 name=$(basename "$IMG" .img | tr -c 'A-Za-z0-9_\n-' '_')
 key=$(stat -c '%s-%Y' "$IMG" | md5sum | cut -c1-8)
 DEST=$CGC_CACHE/$name-$key
+# One start unpacks at a time; a second one of the same build waits and finds it done (PAD-2805).
+mkdir -p "$CGC_CACHE"
+exec 9<"$CGC_CACHE"
+flock -w 3600 9 || { echo "prepare.sh: another start is still unpacking" >&2; exit 3; }
 if [ -f "$DEST/.complete" ]; then
     touch "$DEST/.complete"
     echo "build=$DEST"
@@ -232,7 +236,8 @@ echo "$TITLE" > "$DEST.tmp/.pad_title"
 echo "$PROG" > "$DEST.tmp/.pad_program"
 echo "$IMG" > "$DEST.tmp/.pad_source"
 chmod -R a+rX "$DEST.tmp"
-mv "$DEST.tmp" "$DEST"
-touch "$DEST/.complete"
+touch "$DEST.tmp/.complete"
+rm -rf "$DEST"
+mv "$DEST.tmp" "$DEST" || exit 5
 echo "progress 100"
 echo "build=$DEST"

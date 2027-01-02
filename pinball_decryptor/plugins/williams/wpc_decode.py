@@ -411,6 +411,10 @@ def decode_full_frame_image(rom: WpcRom, source: int,
     elif enc == 0x02:
         plane.data = _decode_01or02(rom, source, WRITE_ROWS)
         plane.status = PLANE_VALID
+    elif enc == 0x03:
+        data = _decode_03(rom, source)
+        plane.data = data or b""
+        plane.status = PLANE_VALID if data else PLANE_INVALID
     elif enc == 0x04:
         plane.data = _decode_04or05(rom, source, WRITE_COLUMNS)
         plane.status = PLANE_VALID
@@ -648,6 +652,41 @@ def _decode_04or05(rom: WpcRom, source: int, mode: int) -> bytes:
 # ---------------------------------------------------------------------------
 # Encodings 0x06 / 0x07 — XOR-Repeat (columns/rows)
 # ---------------------------------------------------------------------------
+
+#: encoding 0x03: the code of a run of so many dots
+RUN_CODES = {1: "01", 2: "1001", 3: "1011", 4: "1101", 5: "1000", 6: "1010", 7: "1100", 8: "111001", 9: "111011",
+             10: "111101", 11: "111111", 12: "111000", 13: "111010", 14: "111100", 15: "111110"}
+#: 15 dots and the run goes on
+RUN_MORE = "00"
+#: after the last dot it means the end, and 14 dots before that
+RUN_END = RUN_CODES[14]
+
+
+def _decode_03(rom: WpcRom, source: int) -> Optional[bytes]:
+    """Encoding 0x03, Black Rose's alone: runs of dark and lit dots in turn along the rows, each a code of 2 to 6 bits
+    (:data:`RUN_CODES`), the high bit of a byte first.  The first dot, a dark one, is not part of the picture.  None
+    when it does not end as it should."""
+    runs = {code: n for n, code in RUN_CODES.items()}
+    dots, lit, code, total = bytearray(), 0, "", DMD_PAGE_BYTES * 8 + 1
+    while source < rom.size:
+        byte = rom.byte_at(source)
+        source += 1
+        for n in range(7, -1, -1):
+            code += str(byte >> n & 1)
+            if code == RUN_MORE:
+                dots += bytes([lit]) * 15
+            elif code == RUN_END and len(dots) == total:
+                return bytes(sum(dots[i + b] << b for b in range(8)) for i in range(1, total, 8))
+            elif code in runs:
+                dots += bytes([lit]) * runs[code]
+                lit ^= 1
+            else:
+                continue
+            code = ""
+            if len(dots) > total:
+                return None
+    return None
+
 
 def _decode_06or07(rom: WpcRom, source: int, mode: int):
     """XOR variant of 01/02.  Literal bytes go straight to ``data``;

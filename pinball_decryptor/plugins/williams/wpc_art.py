@@ -18,8 +18,8 @@ a row are the end of the table.  0 is raw, 1 and 2 are run lengths (down the col
 same through a bit code.  6 to B are drawn OVER the picture two entries back (the same half of the previous frame):
 their bytes are literal, left as they are ("skip"), or flipped ("xor").  :attr:`Plane.shown` is what is on the display
 once it is drawn.  The first games (Terminator 2, part of Party Zone) have planes with no such byte: run lengths down
-the columns from the first byte on (:data:`BARE`).  Tales of the Arabian Nights packs its planes its own way, which
-nothing here reads.
+the columns from the first byte on (:data:`BARE`).  3 is Black Rose's alone, a code for each run of dots.  Tales of the
+Arabian Nights scrambles the first byte (:func:`_scramble`); everything here works on a plain copy of its ROM.
 
 Writing
 -------
@@ -33,6 +33,7 @@ fit.
 import collections
 import functools
 import itertools
+import re
 import zlib
 
 import numpy as np
@@ -234,6 +235,7 @@ class Art:
         self.raw, self.rom, self.table = raw, rom, table
         self.planes, self.pictures, self.runs, self.used = planes, pictures, runs, used
         self.packings = {p.packing for p in planes.values()}
+        self.scramble = None
 
         #: names of the pictures whose first plane is the dark half
         self.dark_first = {
@@ -262,6 +264,45 @@ class Art:
         return out
 
 
+def _scramble(raw):
+    """``(key, distance)`` of a game that stores a plane's first byte as ``(packing + the byte that far on) ^ key``, or
+    None.  Both are in the code that draws a plane: ``ldb ,x+ / eorb #key / subb n,x / cmpb #12``."""
+    got = re.search(rb"\xe6\x80\xc8(.)\xe0([\x00-\x0f])\xc1\x0c", raw[-2 * _PAGE:], re.S)
+    return got and (got.group(1)[0], got.group(2)[0] + 1)
+
+
+def _unscrambled(raw, rom, table, scramble):
+    """*raw* with the first byte of each plane as the other games have it."""
+    (key, far), plain = scramble, bytearray(raw)
+    for n in range(_MOST):
+        at = _wd.resolve_table_ptr(rom, table + 3 * n)
+        packing = None if at is None or at + far >= len(raw) else ((raw[at] ^ key) - raw[at + far]) & 0xFF
+        if packing is None or packing > 0x0B:
+            break
+        plain[at] = packing
+    return bytes(plain)
+
+
+def _scrambled(raw, starts, scramble):
+    """The way back, for planes at *starts*.  From the last one on: a short plane's byte further on can be the first of
+    the next."""
+    (key, far), out = scramble, bytearray(raw)
+    for at in sorted(starts, reverse=True):
+        out[at] = ((out[at] + out[at + far]) & 0xFF) ^ key
+    return bytes(out)
+
+
+def plain_rom(raw):
+    """*raw* with its planes as the other games have them; *raw* itself for every game but Tales of the Arabian Nights."""
+    scramble = _scramble(raw)
+    if not scramble:
+        return raw
+    rom = _wd.WpcRom(raw)
+    at = _wd.find_table_addresses(rom).graphics_ptr_rom
+    table = None if at is None else _wd.resolve_table_ptr(rom, at)
+    return raw if table is None else _unscrambled(raw, rom, table, scramble)
+
+
 def read_art(raw):
     """The :class:`Art` of the game ROM *raw*.  :class:`ArtError` says why there is none."""
     return _read_art(bytes(raw))
@@ -277,6 +318,9 @@ def _read_art(raw):
     if tables.graphics_ptr_rom is None:
         raise ArtError("The picture table was not found in this ROM.")
     table = _wd.resolve_table_ptr(rom, tables.graphics_ptr_rom)
+    scramble = _scramble(raw) if table is not None else None
+    if scramble:
+        raw = _unscrambled(raw, rom, table, scramble)
     rom.data = _Reach(raw)
     stored = _read_planes(rom, table) if table is not None else {}
     rom.data = raw
@@ -305,13 +349,17 @@ def _read_art(raw):
         runs += [(name if len(parts) == 1 else "%s (%d)" % (name, n), p) for n, p in enumerate(parts, 1)]
     if not pictures:
         raise ArtError("This game keeps its pictures in a way PAD can't read.")
-    return Art(raw, rom, table, planes, pictures, runs, sorted(spans))
+    art = Art(raw, rom, table, planes, pictures, runs, sorted(spans))
+    art.scramble = scramble
+    return art
 
 
 def reread(art, raw):
     """*art* again from the ROM *raw* that :func:`write` made of it: the same entries, by their new pointers."""
     rom = _wd.WpcRom(raw)
     rom.base_page_index = art.rom.base_page_index
+    if art.scramble:
+        raw = _unscrambled(raw, rom, art.table, art.scramble)
     planes, seen = {}, {}
     rom.data = _Reach(raw)
     for n, was in art.planes.items():
@@ -329,7 +377,7 @@ def reread(art, raw):
         planes[n] = Plane(n, at, size, packing, bits, kind, _over(bits, kind, under), True)
     rom.data = raw
     new = Art(raw, rom, art.table, planes, art.pictures, art.runs, art.used)
-    new.dark_first = art.dark_first
+    new.dark_first, new.scramble = art.dark_first, art.scramble
     return new
 
 
@@ -605,13 +653,26 @@ def _pack_xor(data, kind):
     return bytes(out)
 
 
+def _pack_dots(bits):
+    """Packing 3, see :func:`.wpc_decode._decode_03`."""
+    dots = np.concatenate([[0], np.unpackbits(np.frombuffer(bits, np.uint8), bitorder="little")])
+    ends = np.flatnonzero(np.diff(dots)) + 1
+    code = ""
+    for run in np.diff(np.concatenate([[0], ends, [len(dots)]])).tolist():
+        more = (run - 1) // 15
+        code += _wd.RUN_MORE * more + _wd.RUN_CODES[run - 15 * more]
+    code += _wd.RUN_END
+    code += "0" * (-len(code) % 8)
+    return int(code, 2).to_bytes(len(code) // 8, "big")
+
+
 def pack(bits, kind, packing):
     """The plane *bits* / *kind* packed as *packing*, or None when it can't be."""
     order = _order(packing)
     data = np.frombuffer(bits, np.uint8)[order].tobytes()
     if kind is None:
         body = {0: lambda: bits, 1: lambda: _pack_runs(data), 2: lambda: _pack_runs(data),
-                BARE: lambda: _pack_runs(data, 0x0C), 4: lambda: _pack_code(data),
+                BARE: lambda: _pack_runs(data, 0x0C), 3: lambda: _pack_dots(bits), 4: lambda: _pack_code(data),
                 5: lambda: _pack_code(data)}.get(packing, lambda: None)()
     else:
         kinds = np.frombuffer(kind, np.uint8)[order].tobytes()
@@ -714,6 +775,8 @@ def write(art, edits):
              if not isinstance(n, Bitmap)}
     carried = sorted({names[n] for n in place.carried if n in names})
     done = [n for n in written if n not in over]
+    if art.scramble:
+        raw = _scrambled(raw, {place.pointers.get(n, p.at) for n, p in art.planes.items()}, art.scramble)
     return Written(bytes(raw), done, sorted(moved), over, carried, place.left)
 
 

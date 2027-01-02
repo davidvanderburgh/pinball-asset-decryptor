@@ -328,3 +328,43 @@ def test_pictures_of_another_version_are_cleared(tmp_path):
     wpc_images.extract(_rom(), str(tmp_path), "pictures")
     assert wpc_images.extract(_rom(pictures=8), str(tmp_path), "pictures") == (8, 0)
     assert len(os.listdir(tmp_path / "pictures")) == 8
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_black_rose_packing_comes_back_the_same(seed):
+    plane = {0: bytes(512), 1: b"\xff" * 512, 2: _noise().tobytes()[:512]}.get(seed) \
+        or wpc_art.halves(_boxes(3), (1, 0))[0].tobytes()
+    packed = wpc_art.pack(plane, None, 3)
+    raw = b"\0" * 64 + packed + b"\xff" * 64
+    rom = wpc_art._wd.WpcRom(b"\xff" * SIZE)
+    rom.data = wpc_art._Reach(raw + b"\xff" * (SIZE - len(raw)))
+    assert wpc_art._packed(rom, 64) == (3, plane, None, len(packed))
+
+
+def _scrambled_rom(key=0x85):
+    """The ROM of a game that scrambles the first byte of each plane, and the code that undoes it."""
+    plain = _rom()
+    raw = bytearray(plain)
+    raw[FIXED + 0x300:FIXED + 0x30A] = bytes((0xE6, 0x80, 0xC8, key, 0xE0, 2, 0xC1, 0x0C, 0, 0))
+    for p in wpc_art.read_art(plain).planes.values():
+        raw[p.at] = ((plain[p.at] + plain[p.at + 3]) & 0xFF) ^ key
+    assert wpc_words.balance(raw)
+    return plain, bytes(raw)
+
+
+def test_a_game_that_scrambles_its_pictures_reads_and_writes():
+    plain, raw = _scrambled_rom()
+    art = wpc_art.read_art(raw)
+    assert [np.array_equal(art.pixels(p), _boxes(n)) for n, p in enumerate(art.pictures.values())] == [True] * 10
+    assert wpc_art.write(art, {}).raw == raw
+    assert wpc_art.plain_rom(plain) is plain
+    name = list(art.pictures)[4]
+    got = wpc_art.write(art, {name: _noise()})
+    assert got.written == [name] and not got.over
+    again = wpc_art.read_art(got.raw)
+    assert np.array_equal(again.pixels(again.pictures[name]), _noise())
+    for n, p in enumerate(again.pictures.values()):
+        assert n == 4 or np.array_equal(again.pixels(p), _boxes(n))
+    # every plane is stored scrambled: read as another game's, it is not the packing it has
+    for p in again.planes.values():
+        assert got.raw[p.at] == ((p.packing + got.raw[p.at + 3]) & 0xFF) ^ 0x85

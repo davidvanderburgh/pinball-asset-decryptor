@@ -139,7 +139,8 @@ def extract_dmd_assets(
     # ---- Locate the master tables ----
     log("Locating master tables (signature scan)...", "info")
     try:
-        rom = wpc_decode.WpcRom(rom_bytes)
+        from .wpc_art import plain_rom
+        rom = wpc_decode.WpcRom(plain_rom(rom_bytes))
     except ValueError as e:
         raise WpcDecodeError(str(e))
     tables = wpc_decode.find_table_addresses(rom)

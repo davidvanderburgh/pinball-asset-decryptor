@@ -3,6 +3,7 @@ the title.cfg keys and their checkers, the shared helper behind the Attract tab,
 the JJP runtime's source."""
 import os
 import re
+import time
 
 import pytest
 
@@ -179,6 +180,121 @@ def test_the_champions_switch_is_there_where_a_mode_has_a_score_table(tmp_path, 
     assert MA.has_champions(SM, label) is on
     MA.write(SM, label, [], champions=False)
     assert MA.read(SM, label)["champions"] is not on
+
+
+# ---- PAD-2836: an item's sound, on JJP ----------------------------------------------------------------------
+
+def test_a_sound_goes_after_the_seconds():
+    mj = _mj()
+    for value, kind, secs, sound in [
+            ("team.mp4 sound=team_mp4_own.ogg", "clip", 0, "team_mp4_own.ogg"),
+            ("a.png 9 sound=m.wav", "picture", 9, "m.wav"),
+            ("text 8 sound=m.ogg HELLO|THERE", "text", 8, "m.ogg"),
+            ("a.png 9", "picture", 9, "")]:
+        p, it = mj.parse_attract_item(value)
+        assert p is None and (it["kind"], it["seconds"], it["sound"]) == (kind, secs, sound), value
+    assert "nothing goes after the sound" in mj.parse_attract_item("a.png sound=m.ogg 9")[0]
+
+
+def test_the_checker_wants_the_sound_in_the_folder(tmp_path):
+    d = _folder(tmp_path, ["attract_item = a.png sound=m.ogg"], ["a.png"])
+    assert [p for p in _said(d) if "m.ogg" in p]
+    open(os.path.join(d, "m.ogg"), "wb").close()
+    assert not [p for p in _said(d) if "attract" in p]
+
+
+def test_only_jjp_items_have_a_sound():
+    from pinball_decryptor.plugins.jjp import custom_modes as CM, maker_attract as MA
+    from pinball_decryptor.plugins.spooky import custom_modes as SM
+    assert MA.has_sounds(CM) and not MA.has_sounds(SM)
+
+
+def test_a_sound_round_trips_and_goes_when_nothing_names_it(jjp_title):
+    from pinball_decryptor.plugins.jjp import maker_attract as MA
+    CM, label = jjp_title
+    d = CM.title_dir(label)
+    for f in ("team.mp4", "a.png", "team_mp4_own.ogg", "mine.ogg"):
+        open(os.path.join(d, f), "wb").close()
+    MA.write(CM, label, [
+        {"kind": "clip", "file": "team.mp4", "seconds": 0, "text": "", "sound_file": "team_mp4_own.ogg"},
+        {"kind": "picture", "file": "a.png", "seconds": 9, "text": "", "sound_file": "gone.ogg"}])
+    got = MA.read(CM, label)["items"]
+    assert got[0]["sound"] == "own" and not got[0]["sound_missing"]
+    assert got[1]["sound_file"] == "gone.ogg" and got[1]["sound"] != "own" and got[1]["sound_missing"]
+    MA.drop_sound(CM, label, "team_mp4_own.ogg")
+    assert os.path.exists(os.path.join(d, "team_mp4_own.ogg"))      # title.cfg names it
+    MA.write(CM, label, [])
+    MA.drop_sound(CM, label, "team_mp4_own.ogg")
+    MA.drop_sound(CM, label, "mine.ogg")
+    assert not os.path.exists(os.path.join(d, "team_mp4_own.ogg"))
+    assert os.path.exists(os.path.join(d, "mine.ogg"))              # not one the app made
+
+
+def test_the_attract_tab_gives_an_item_a_sound(tmp_path, monkeypatch):
+    from pinball_decryptor.plugins.jjp import maker_attract as MA
+    monkeypatch.setenv("PAD_JJP_MODES_DIR", str(tmp_path / "jjp_modes"))
+    made = []
+
+    def make(CM, label, name):
+        made.append(name)
+        open(os.path.join(CM.title_dir(label), name), "wb").close()
+        return name, None
+    monkeypatch.setattr(MA, "make_own", lambda CM, label, clip, secs, ffmpeg=None: make(CM, label, MA.own_name(clip) + ".ogg"))
+    monkeypatch.setattr(MA, "make_picked", lambda CM, label, path, ffmpeg=None: (None, "song.txt has no sound in it."))
+    card = tmp_path / "Godfather-v02.03.iso"
+    card.write_bytes(b"")
+    with web_app(tmp_path, mfr="jjp") as w:
+        w.run(lambda: w.window.extract_input_var.set(str(card)))
+        w.call("attract.refresh")
+        from pinball_decryptor.plugins.jjp import custom_modes as CM
+        label = CM.label_for_card(str(card))
+        d = CM.title_dir(label)
+        open(os.path.join(d, "team.mp4"), "wb").close()
+        MA.write(CM, label, [{"kind": "clip", "file": "team.mp4", "seconds": 0, "text": ""}])
+        w.call("attract.refresh")
+        item = lambda: w.state("attract")["mk"]["items"][0]         # noqa: E731
+
+        def until(cond):
+            end = time.time() + 10
+            while not cond() and time.time() < end:
+                time.sleep(0.02)
+            assert cond(), w.state("attract")["mk"]
+        assert w.state("attract")["mk"]["sounds"] and item()["sound"] == ""      # silent to begin with
+        assert w.call("attract.mk_sound", 0, "own") is True
+        until(lambda: item()["sound"] == "own" and not item()["sound_busy"])
+        assert made == ["team_mp4_own.ogg"]
+        monkeypatch.setattr("pinball_decryptor.webui.tabs.attract.AttractTab._ask_sound", lambda self, what: "song.txt")
+        assert w.call("attract.mk_sound", 0, "file") is True
+        until(lambda: not item()["sound_busy"])
+        assert item()["sound"] == "own"                                         # a bad pick changes nothing
+        assert w.call("attract.mk_sound", 0, "off") is True
+        assert item()["sound"] == "" and not os.path.exists(os.path.join(d, "team_mp4_own.ogg"))
+
+
+def test_a_clips_own_track_is_cut_out_of_it(jjp_title):
+    import subprocess
+    from pinball_decryptor.core import audio
+    from pinball_decryptor.plugins.jjp import maker_attract as MA
+    ff = audio.find_ffmpeg()
+    if not ff:
+        pytest.skip("no ffmpeg here")
+    CM, label = jjp_title
+    d = CM.title_dir(label)
+    for name, sound in (("loud.mkv", ["-f", "lavfi", "-i", "sine=440:d=3"]), ("mute.mkv", [])):
+        subprocess.run([ff, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=red:s=32x32:d=3"] + sound
+                       + ["-c:v", "mpeg4", os.path.join(d, name)], check=True)
+    name, why = MA.make_own(CM, label, "loud.mkv", 2)
+    assert why is None and name.startswith("loud_mkv_own.") and os.path.getsize(os.path.join(d, name)) > 500
+    name, why = MA.make_own(CM, label, "mute.mkv", 2)
+    assert name is None and why == "mute.mkv has no sound in it."
+
+
+def test_the_runtime_leaves_the_games_effects_heard():
+    """A coin and Start are effects: muted with the rest, a coin put in during a clip made no sound."""
+    src = open(os.path.join(ROOT, "tools", "jjp_emu", "jjp_attract.c"), encoding="utf-8").read()
+    hush = src[src.index("static void at_hush"):]
+    hush = hush[:hush.index("\n}")]
+    assert "SG_FANFARE | SG_SPEECH" in hush and "SG_FX" not in hush and "SG_ALL" not in src
 
 
 # ---- the JJP runtime ---------------------------------------------------------------------------------------

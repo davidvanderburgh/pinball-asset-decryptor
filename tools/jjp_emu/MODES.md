@@ -216,7 +216,7 @@ BoF and P-ROC modes keep theirs the same way. A video mode's folder holds its ow
 | `captions` | `on` adds a Captions row, Off by default. While it is On, a callout's words are on the screen as it plays. After `on`, in any order: `whole` or `by_word` (each word as it is said, the default), a size (`small`, `medium`, `large`, `extra_large`), a place (`bottom`, `top`), a color (`white`, `yellow`, `cyan`, `green`) and a background (`outline`, `see_through`, `solid`). `on` alone is medium, bottom, white, see-through. Off by default (PAD-2489): "Captions" below |
 | `handicap` | `on` adds a Handicap row for each of 4 players to CUSTOM CODE, so each player can get easier or harder custom modes. `<p1> [p2 p3 p4]` (each -3 to 3) is on, with those levels to start with. Off by default (PAD-2130). The app's Play options and Service menu tabs set it too, with `difficulty`, `coop`, `competition`, `practice`, `idle_pause`, `quiet_hours`, `colour_blind`, `spoken_scores` (PAD-2370) and `captions` (PAD-2489) |
 | `difficulty` | `on` adds a Custom Mode Difficulty row (Very Easy to Extra Hard) to CUSTOM CODE, for every player. `very_easy`, `easy`, `medium`, `hard` or `extra_hard` is on, with that level to start with. Off by default (PAD-2130) |
-| `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). "Your photos, clips and text cards in attract" below |
+| `attract_item` | one of your own pictures, clips or text cards, shown full screen between the game's attract screens (PAD-2136). A line each, up to 16, played in order: `<file> [seconds]` for a picture (6 s by default) or a clip (to its end), or `text [seconds] <line>|<line>` (up to 6 lines). JJP only: `sound=<file>` after the seconds plays a sound of yours with it (PAD-2836). "Your photos, clips and text cards in attract" below |
 | `attract_every` | how often a round of `attract_item`s plays while the game is in attract: 5 to 3600 seconds, 60 by default (PAD-2136) |
 | `attract_champions` | `off` keeps the champion score tables of our modes out of attract (PAD-2136). On by default. Not on Alice Cooper or the pinHeck games: they have no such tables |
 
@@ -992,11 +992,17 @@ as a round, every `attract_every` seconds while the game sits in attract.
 - The checker (`mkjjpmodes.py`, `mkspkmodes.py`) refuses a file that is not in the folder,
   a 17th item, seconds outside 1 to 600 and a text card of more than 6 lines.
 - A mode folder with attract items alone, and no `.mode` file, is a valid build.
+- On JJP an item can have a sound (PAD-2836): `attract_item = team.mp4 12 sound=team_mp4_own.ogg`,
+  `attract_item = text 8 sound=music.ogg WELCOME`. The sound is a file of the mode folder (`ogg`, `wav`, `flac`).
+  It starts with the item and stops with it. The game's music, speech and fanfares are quiet meanwhile; its
+  effects are not, so a coin and Start are heard. A clip's own track is not read from the clip: the Attract tab
+  cuts it out into `<clip>_<ext>_own.ogg`. The other makers' checkers refuse `sound=`.
 - `attract_champions = off` leaves our champion score tables out of attract.
 
 Runtimes:
 - JJP: `jjp_attract.c`, inside `jjpmodes.so`. It logs `attract items: N, a round every S s`,
-  then `attract item N up: ...` and `attract item N down: <why>`.
+  then `attract item N up: ...` and `attract item N down: <why>`. With a sound: `attract item N sound: <file> plays`,
+  then `... stopped`.
 - Pinball Brothers: `tools/padvm/pbmodes.h`. Any coin-door button keeps items away for 600 s,
   as the game has no known service-menu flag.
 - Spooky: P-ROC, Unity and Godot titles. On Unity any coin-door button keeps items away for
@@ -2282,6 +2288,24 @@ last name, a No or no answer (PAD-2816). The show is a `lights` line:
 lights <effect> <#rrggbb> <speed>   # fire (with no line), sparkle, pulse, chase, rainbow or none
                                     # slowest, slower, slow, normal or fast
 ```
+
+## The speaker (PAD-2799)
+
+`speaker.cfg` in a title's folder (the Network tab's Speaker page writes it) makes the machine a speaker for phones while no
+game is on. `mkjjpmodes.py` puts the receivers and `speaker.sh` beside it, from `pinball_decryptor/resources/speaker`.
+`jjp_speaker.c` starts them, mixes their music into the game's main mixer and stops them when a game starts. Its log lines
+start `speaker:` in jjpmodes.log.
+
+```
+fifo /run/pad-speaker.pcm       # where the receivers write the music
+state /run/pad-speaker.state    # where the runtime says whether a game is on
+name My Game                    # what phones list
+bluetooth game                  # also over Bluetooth, on the machine's own adapter
+screen                          # draw the music screen while music plays
+```
+
+A file that says only `off` leaves the speaker off. Avatar, Harry Potter and Sonic have no hook lists, so the runtime cannot
+see their games end, and the page refuses them.
 
 ## Online co-op (PAD-2137)
 

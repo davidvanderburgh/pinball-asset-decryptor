@@ -183,6 +183,25 @@ def test_flippers_move_wrapping_and_action_takes_it(tmp_path):
     assert "ACTION HEARD BY THE MODE" in out2
 
 
+def test_a_game_with_no_flipper_button_shots_is_read_by_its_buttons(tmp_path, monkeypatch):
+    """PAD-2829: most Spike 3 builds name no flipper button shots, and the menu could not be moved there"""
+    monkeypatch.setenv("HARNESS_NO_BUTTON_SHOTS", "1")
+    out = play(tmp_path, _prog(), "shot", "Building", "ms", 600, "tap", "right", "tap", "right", "tap", "left",
+               "ms", 200, "tap", "action", "ms", 300, slug="episode_pick")
+    assert _picked(out) == [("3", "AGE OF APOCALYPSE", "Action")]
+    assert "buttons flippers + Action + Start, 4 held back" in out
+    assert "BTNHIDE input f" in out and "BTNHIDE 0" in out
+
+
+def test_start_picks_with_no_button_shots_and_no_action_button(tmp_path, monkeypatch):
+    monkeypatch.setenv("HARNESS_NO_BUTTON_SHOTS", "1")
+    monkeypatch.setenv("HARNESS_NO_ACTION", "1")
+    out = play(tmp_path, _prog(), "shot", "Building", "ms", 600, "tap", "left", "ms", 200, "tap", "start",
+               "ms", 300, slug="episode_pick")
+    assert _picked(out) == [("1", "DAYS OF FUTURE PAST", "Start")]
+    assert "START PICKS" in out
+
+
 def test_its_time_takes_the_one_highlighted_and_the_clock_waits_meanwhile(tmp_path):
     out = play(tmp_path, _prog(seconds=4, clock=10), "shot", "Building", "ms", 500,
                "shot", "Right flipper button", "secs", 5, "secs", 11, slug="episode_pick")

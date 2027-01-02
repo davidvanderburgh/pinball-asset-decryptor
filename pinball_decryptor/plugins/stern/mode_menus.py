@@ -45,20 +45,33 @@ def names(slug, k):
             "foot": g + "_Foot", "foot_words": "%s_Foot.%s_Foot_Words" % (g, g)}
 
 
-def panel_at():
+def rows_of(menu):
+    """PAD-2829: how many rows a menu's panel has: its ``rows`` (the app's own two-answer question), else :data:`ROWS`."""
+    try:
+        return min(ROWS, max(1, int(menu.get("rows") or ROWS)))
+    except (TypeError, ValueError):
+        return ROWS
+
+
+def panel_h(rows=ROWS):
+    return PANEL_H - ROW_GAP * (ROWS - rows)
+
+
+def panel_at(rows=ROWS):
     """The panel's top-left on the glass: in its middle."""
-    return (GLASS_W - PANEL_W) / 2.0, (GLASS_H - PANEL_H) / 2.0
+    return (GLASS_W - PANEL_W) / 2.0, (GLASS_H - panel_h(rows)) / 2.0
 
 
-def panel_picture(color):
-    """The panel (RGBA, PANEL_W x PANEL_H): near-black glass, a rim in the menu's colour and a line under the title."""
+def panel_picture(color, rows=ROWS):
+    """The panel (RGBA, PANEL_W x panel_h(rows)): near-black glass, a rim in the menu's colour and a line under the title."""
     r, g, b = rgb(color, rgb(COLOR))
-    outer = _rounded_mask(PANEL_W, PANEL_H, 22)
+    high = panel_h(rows)
+    outer = _rounded_mask(PANEL_W, high, 22)
     inner = np.zeros_like(outer)
-    inner[4:-4, 4:-4] = _rounded_mask(PANEL_W - 8, PANEL_H - 8, 19)
+    inner[4:-4, 4:-4] = _rounded_mask(PANEL_W - 8, high - 8, 19)
     rim = np.clip(outer - inner, 0, 1)
-    a = np.zeros((PANEL_H, PANEL_W, 4), dtype=np.float32)
-    yy = np.linspace(0, 1, PANEL_H)[:, None]
+    a = np.zeros((high, PANEL_W, 4), dtype=np.float32)
+    yy = np.linspace(0, 1, high)[:, None]
     body = 10 + 16 * (1 - yy)
     for c, v in enumerate((r, g, b)):
         a[..., c] = body * (1 - rim) + v * rim
@@ -96,23 +109,24 @@ def menu_screens(slug, menus):
     """The screens of a mode's menus (``[{"title", "color"}]``, the first MENUS_MAX), in drawing order (the panel under
     its rows), for :func:`.scene_write.add_screens`."""
     out = []
-    px, py = panel_at()
     for k, m in enumerate((menus or [])[:MENUS_MAX]):
+        rows = rows_of(m)
+        px, py = panel_at(rows)
         nm = names(slug, k + 1)
         colour = m.get("color") if COLOR_RE.match(str(m.get("color") or "")) else COLOR
         cr, cg, cb = rgb(colour)
         title = (str(m.get("title") or "") or " ")[:TITLE_MAX]
-        out.append(dict(name=nm["node"], art_rgba=panel_picture(colour), words=title,
+        out.append(dict(name=nm["node"], art_rgba=panel_picture(colour, rows), words=title,
                         words_name=nm["title"].split(".", 1)[1], x=px, y=py, words_at=(_inset(PANEL_W, TITLE_SCALE), TITLE_Y),
                         words_scale=TITLE_SCALE, words_rgba=(cr / 255.0, cg / 255.0, cb / 255.0, 1.0)))
         bx = (PANEL_W - ROW_W) / 2.0
-        for j in range(1, ROWS + 1):
+        for j in range(1, rows + 1):
             row = nm["row"](j)
             out.append(dict(name=row, art_rgba=_clear(ROW_W), words=" ", words_name=row + "_Words",
                             x=px + bx, y=py + ROWS_Y + ROW_GAP * (j - 1), words_at=(_inset(ROW_W, ROW_SCALE), 0.0),
                             words_scale=ROW_SCALE, words_rgba=(1.0, 1.0, 1.0, 1.0),
                             layers=[{"name": row + "_Hi", "rgba": row_bar(colour), "x": 0.0, "y": -40.0}]))
         out.append(dict(name=nm["foot"], art_rgba=_clear(ROW_W), words=" ", words_name=nm["foot"] + "_Words",
-                        x=px + bx, y=py + FOOT_Y, words_at=(_inset(ROW_W, FOOT_SCALE), 0.0), words_scale=FOOT_SCALE,
+                        x=px + bx, y=py + FOOT_Y - PANEL_H + panel_h(rows), words_at=(_inset(ROW_W, FOOT_SCALE), 0.0), words_scale=FOOT_SCALE,
                         words_rgba=(0.78, 0.78, 0.78, 1.0)))
     return out

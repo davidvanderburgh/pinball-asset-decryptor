@@ -239,7 +239,12 @@ class VoicesMixin:
                                          progress=lambda d, t: tick("listen", d, t), heard=picture.add)
             if not job["stop"]:
                 keys = [k for k, _p in sounds if k in prints]
-                got = (keys, voice_groups.group([prints[k] for k in keys]))
+                if keys:
+                    got = (keys, voice_groups.group([prints[k] for k in keys]))
+                else:                                           # PAD-2804: this ended as a green "0 lines in 0 voices"
+                    error = ("None of the callouts could be listened to. Their original sounds are missing from this "
+                             "project folder. Extract the game again to get them back." if not sounds else
+                             "None of the callouts could be listened to. They hold no sound the app can read.")
         except payloads.DownloadCancelled:
             pass
         except Exception as exc:                                # noqa: BLE001

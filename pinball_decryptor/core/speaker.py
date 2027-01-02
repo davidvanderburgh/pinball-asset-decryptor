@@ -2,9 +2,10 @@
 
 Shared by every maker's Network tab and card writer: the project's setting, the name the phone lists, and the two
 receivers the card carries (resources/speaker, built by build-binaries.sh there): Shairport Sync for AirPlay, and
-dlna-speaker for Android phones, which have no AirPlay (PAD-2802). With a USB Bluetooth adapter in the machine,
-bt-speaker takes any phone's Bluetooth, which needs no network. How the music reaches
-the game's own sound cards is each platform's (Stern Spike 2: plugins/stern/machine_speaker.py)."""
+dlna-speaker for Android phones, which have no AirPlay (PAD-2802). Over the
+machine's Bluetooth (a USB adapter, or the machine's own where it has one) bt-speaker takes any phone's, which needs no
+network. How the music reaches the game's own sound is each platform's (Stern Spike 2 and Spike 3:
+plugins/stern/machine_speaker.py and the mode runtime; Jersey Jack: plugins/jjp/machine_speaker.py and jjp_speaker.c)."""
 import hashlib
 import os
 
@@ -13,7 +14,7 @@ STAGED_KEY = "speaker"
 #: the files beside the runtime on the card
 CFG_NAME, SCRIPT_NAME = "speaker.cfg", "speaker.sh"
 RECEIVER_NAMES = ("shairport-sync", "dlna-speaker")
-#: what Bluetooth adds to the card (:func:`bt_payload`): its receiver, and the driver and firmware of the USB adapters
+#: what Bluetooth adds to the card (:func:`bt_payload`): its receiver, and on Spike 2, whose system has none, the driver and firmware of the USB adapters
 #: (core/bluetooth_rtl.py's, which the headphones plugin's card carries elsewhere)
 BT_RECEIVER, BT_DRIVER = "bt-speaker", "btusb.ko"
 BT_FIRMWARE = tuple("rtl%s_%s.bin" % (chip, part) for chip in ("8761bu", "8821c", "8822b", "8822cu", "8851bu")
@@ -22,7 +23,13 @@ BT_NAMES = (BT_RECEIVER, BT_DRIVER) + BT_FIRMWARE
 #: the receivers for each CPU the app can put it on, pinned
 HASHES = {"armv7/shairport-sync": "352b67c26aa78bd465f3e1db7c09a966dc1f019dd0b364a2fe9d94b074cdad19",
           "armv7/dlna-speaker": "e9f71a999c7de03e13baa7f3d5716a2f055ee6c1b410e2457517af589c25ddc1",
-          "armv7/bt-speaker": "1358e3ac74d635b3164d30ded69b998146ae7140a0ac4191f6e0d70574df158b"}
+          "armv7/bt-speaker": "1358e3ac74d635b3164d30ded69b998146ae7140a0ac4191f6e0d70574df158b",
+          "aarch64/shairport-sync": "95520e9c4cc50036e9da29abd5a95c2e1345dc687afd92a840126ad4c03833af",
+          "aarch64/dlna-speaker": "1fc98512036b800c71fbfdcde500db765037c6e71f6185b01cd0262c61deb1ce",
+          "aarch64/bt-speaker": "6aaed3410e11824af1f719220479f02062390efc37b2696e0d1892736150ba64",
+          "x86_64/shairport-sync": "4561b6a0e7a6a45bf650a039d88eec3eb7b190ca64f4e25fc6bb7dc836fd7ff2",
+          "x86_64/dlna-speaker": "dfcb46bd0b7194feb91a688c3f1dd4d86ab0271bc6139963c2188f6ecb26d83b",
+          "x86_64/bt-speaker": "4eee45dcb726f624d0f8503044c661018105c966ce8c7f6e551915700cae160f"}
 
 LABEL = "Speaker"
 #: the other ticks of the page and how they stand in a project that says nothing: Bluetooth needs an adapter and lets
@@ -35,8 +42,10 @@ DEFAULT_NAME = "Pinball"
 
 def offered(mfr):
     """Whether *mfr*'s current platform can be a speaker."""
-    # parity: Spike 2 first (PAD-2714). Another platform needs the mixing in its own runtime and a receiver for its CPU
-    return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2"
+    key = getattr(mfr, "key", "")
+    # parity: another platform needs the mixing in its own runtime and a receiver for its CPU (Spike 2: PAD-2714; the
+    # other two: PAD-2799)
+    return key == "jjp" or key == "stern" and getattr(mfr, "_era", "") in ("spike2", "spike3")
 
 
 class SpeakerError(ValueError):
@@ -152,10 +161,12 @@ def bt_payload(cpu="armv7"):
     try:
         with open(os.path.join(_resources(), cpu, BT_RECEIVER), "rb") as f:
             out = {BT_RECEIVER: f.read()}
-        files = {path.rsplit("/", 1)[1]: body for path, (body, _mode) in RTL.files().items()}
+        # parity: the newer machines' own systems have the adapters' driver and firmware
+        names = BT_NAMES[1:] if cpu == "armv7" else ()
+        files = {path.rsplit("/", 1)[1]: body for path, (body, _mode) in RTL.files().items()} if names else {}
     except (OSError, RTL.MissingFile) as e:
         raise SpeakerError("the app's Bluetooth speaker files are missing (%s)" % e) from None
     if hashlib.sha256(out[BT_RECEIVER]).hexdigest() != want:
         raise SpeakerError("the app's Bluetooth speaker program is not the one it shipped with: install the app again")
-    out.update((n, files[n]) for n in BT_NAMES[1:])
+    out.update((n, files[n]) for n in names)
     return out

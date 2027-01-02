@@ -138,7 +138,7 @@ def test_the_stage_has_what_the_jjp_tools_read(mac):  # noqa: F811
     root = D.stage_rig(REPO)
     eng = os.path.join(root, "pinball_decryptor", "core", "video_mode", "engine")
     src = os.path.join(REPO, "pinball_decryptor", "core", "video_mode", "engine")
-    want = {n for n in os.listdir(src) if n.endswith((".c", ".h"))}
+    want = {n for n in os.listdir(src) if n.endswith((".c", ".h", ".py"))}
     assert want and set(os.listdir(eng)) == want
     assert os.path.isfile(os.path.join(root, "pinball_decryptor", "__init__.py"))
     assert " g++ " in D.DOCKERFILE and " procps " in D.DOCKERFILE

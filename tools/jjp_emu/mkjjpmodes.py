@@ -258,6 +258,7 @@ def stick(a):
             raise Refused("%d problem(s) in %s (--force writes it anyway)" % (len(problems), a.modes))
         if not modes and not os.path.isfile(os.path.join(a.modes, FEED_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) \
+                and not os.path.isfile(os.path.join(a.modes, SPEAKER_CFG)) \
                 and not any(f.endswith(".stock") for f in os.listdir(a.modes)) \
                 and not os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) \
                 and not os.path.isfile(os.path.join(a.modes, SOUNDS_CFG)) \
@@ -275,6 +276,7 @@ def stick(a):
         names = ", ".join(m.get("name") or m["file"] for m in modes) or (
             "the score feed" if os.path.isfile(os.path.join(a.modes, FEED_CFG)) else
             "remote buttons" if os.path.isfile(os.path.join(a.modes, BUTTONS_CFG)) else
+            "the speaker" if os.path.isfile(os.path.join(a.modes, SPEAKER_CFG)) else
             "random clips" if os.path.isfile(os.path.join(a.modes, CLIPS_CFG)) else
             ", ".join(dict(PLAY_WORDS)[k] for k in folder_play_alone(a.modes, port)) or "no modes, only options")
         versions = content_version(a.modes, getattr(a, "pad_version", None))
@@ -565,10 +567,31 @@ def media_kind(fn):
     return None
 
 
+def _attract_sound(rest, table):
+    """PAD-2836: the `sound=<file>` *rest* starts with -> (problem or None, its file or "", what follows it)."""
+    if not rest.startswith("sound="):
+        return None, "", rest
+    word, _, after = rest[6:].partition(" ")
+    if not table.get("sound_file"):
+        return "this game's attract items have no sound of their own", "", after
+    if not word:
+        return "sound= needs a sound file of the mode folder", "", after
+    if "/" in word or "\\" in word:
+        return "%s: a file of the mode folder, by its name alone" % word, "", after
+    if len(word) > ATTRACT_FILE_CHARS:
+        return "the sound's file name is longer than %d letters" % ATTRACT_FILE_CHARS, "", after
+    if "." not in word or word.rsplit(".", 1)[-1].lower() not in table["sound_file"]:
+        return "%s is not a sound this game plays (%s)" % (word, ", ".join(table["sound_file"])), "", after
+    return None, word, after.strip()
+
+
 def parse_attract_item(v, exts=None):
-    """title.cfg `attract_item = <picture or clip> [seconds]` or `text [seconds] <line>|<line>` ->
-    (problem or None, {kind: picture|clip|text, file, seconds, lines}). *exts* = {media kind: extensions}
-    a runtime plays (MEDIA_EXTS by default). seconds 0 = a picture's 6, a clip to its end."""
+    """title.cfg `attract_item = <picture or clip> [seconds] [sound=<file>]` or
+    `text [seconds] [sound=<file>] <line>|<line>` ->
+    (problem or None, {kind: picture|clip|text, file, seconds, lines, sound}). *exts* = {media kind: extensions}
+    a runtime plays (MEDIA_EXTS by default; no sound_file in it = its items are silent). seconds 0 = a picture's 6,
+    a clip to its end."""
+    table = exts or MEDIA_EXTS
     w = (v or "").strip()
     if not w:
         return "needs a picture, a clip or text", None
@@ -577,6 +600,9 @@ def parse_attract_item(v, exts=None):
     if first.lower() == "text":
         m = re.match(r"^(\d+)\s+(.*)$", rest)
         secs, words = (int(m.group(1)), m.group(2)) if m else (0, rest)
+        bad, sound, words = _attract_sound(words, table)
+        if bad:
+            return bad, None
         lines = [x.strip() for x in words.split("|")]
         if not words.strip() or not any(lines):
             return "text needs words: text <seconds> <line>|<line>", None
@@ -586,27 +612,34 @@ def parse_attract_item(v, exts=None):
             return "a text line takes up to %d letters" % ATTRACT_LINE_CHARS, None
         if secs > ATTRACT_MAX_SECONDS:
             return "seconds is 1 to %d" % ATTRACT_MAX_SECONDS, None
-        return None, {"kind": "text", "file": "", "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": lines}
+        return None, {"kind": "text", "file": "", "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": lines,
+                      "sound": sound}
     if "/" in first or "\\" in first:
         return "%s: a file of the mode folder, by its name alone" % first, None
     if len(first) > ATTRACT_FILE_CHARS:
         return "the file name is longer than %d letters" % ATTRACT_FILE_CHARS, None
     ext = first.rsplit(".", 1)[-1].lower() if "." in first else ""
-    table = exts or MEDIA_EXTS
     kind = next((k for k in ("picture_file", "video_file") if ext in table.get(k, ())), None)
     if kind is None:
         return "%s is not a picture or clip this game plays (%s)" % (
             first, ", ".join(table.get("picture_file", ()) + table.get("video_file", ()))), None
-    secs = 0
+    secs, sound = 0, ""
+    at = re.search(r"(?:^|(?<=\s))sound=", rest)
+    if at:
+        bad, sound, after = _attract_sound(rest[at.start():], table)
+        if bad or after:
+            return bad or "nothing goes after the sound", None
+        rest = rest[:at.start()].strip()
     if rest:
         if not re.match(r"^\d+$", rest):
-            return "after the file, only its seconds", None
+            return "after the file, only its seconds%s" % (" and its sound" if table.get("sound_file") else ""), None
         secs = int(rest)
         if not 1 <= secs <= ATTRACT_MAX_SECONDS:
             return "seconds is 1 to %d" % ATTRACT_MAX_SECONDS, None
     if kind == "picture_file":
-        return None, {"kind": "picture", "file": first, "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": []}
-    return None, {"kind": "clip", "file": first, "seconds": secs, "lines": []}
+        return None, {"kind": "picture", "file": first, "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": [],
+                      "sound": sound}
+    return None, {"kind": "clip", "file": first, "seconds": secs, "lines": [], "sound": sound}
 
 
 def is_sound_file(v):
@@ -2028,13 +2061,14 @@ def attract_items(mode_dir):
 
 
 def attract_file_problems(mode_dir, items, exts=None):
-    """PAD-2136: each attract_item's picture or clip must be in the mode folder (the build copies the folder's
-    media). *items* = [(line, value)]."""
+    """PAD-2136: each attract_item's picture or clip, and its sound (PAD-2836), must be in the mode folder (the
+    build copies the folder's media). *items* = [(line, value)]."""
     out = []
     for n, v in items:
         p, it = parse_attract_item(v, exts)
-        if p is None and it["file"] and not os.path.isfile(os.path.join(mode_dir, it["file"])):
-            out.append("title.cfg:%d: attract_item %s, but there is no %s in the mode folder" % (n, it["file"], it["file"]))
+        for f in (it["file"], it["sound"]) if p is None else ():
+            if f and not os.path.isfile(os.path.join(mode_dir, f)):
+                out.append("title.cfg:%d: attract_item %s, but there is no %s in the mode folder" % (n, it["file"] or "text", f))
     return out
 
 
@@ -2087,7 +2121,7 @@ def check_modes(mode_dir, port=None):
     problems += attract_file_problems(mode_dir, attract)
     files = sorted(f for f in os.listdir(mode_dir) if f.endswith(".mode"))
     stocks = sorted(f for f in os.listdir(mode_dir) if f.endswith(".stock"))
-    alone = (SEED_FILE, CLIPS_CFG, THEMES_CFG, SOUNDS_CFG, FEED_CFG, BUTTONS_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
+    alone = (SEED_FILE, CLIPS_CFG, THEMES_CFG, SOUNDS_CFG, FEED_CFG, BUTTONS_CFG, SPEAKER_CFG, LIGHTS_FILE)       # PAD-2359: each goes without a mode too
     # ... and so do attract items, the access options and the stock game's own rows (PAD-2438)
     if not files and not stocks and not attract and not stock_rows and not access_on(mode_dir) \
             and not folder_play_alone(mode_dir, port) \
@@ -2428,6 +2462,7 @@ def video_problems(mode_dir, fn, m):
 
 # ============================================================================= build
 BUTTONS_CFG = "buttons.cfg"                  # PAD-2373: remote buttons, read by jjp_buttons.c
+SPEAKER_CFG = "speaker.cfg"                  # PAD-2799: the machine as a speaker, read by jjp_speaker.c
 FEED_CFG = "scorefeed.cfg"                   # PAD-2101: the score feed's address, read by jjp_feed.c
 PATTERNS_DIR = "cab_rec"                     # PAD-2688: the light by light patterns those shows play
 LIGHTS_FILE = "lights.show"                  # PAD-2139: the light shows, read by jjpmodes.c (pinball_decryptor/plugins/maker_lights.py)
@@ -2491,12 +2526,34 @@ def folder_files(mode_dir):
     if os.path.isfile(os.path.join(mode_dir, SOUNDS_CFG)) and os.path.isdir(d):
         out += [(SOUNDS_DIR + "/" + fn, os.path.join(d, fn)) for fn in sorted(os.listdir(d))
                 if os.path.isfile(os.path.join(d, fn))]
+    out += speaker_files(mode_dir)                     # PAD-2799: the speaker's setting and its programs
     out += theme_files(mode_dir)
     p = os.path.join(mode_dir, GAMEFILES_CFG)
     if os.path.isfile(p) and any(fn in (CLIPS_CFG, THEMES_CFG) for fn, _p in out):
         out.append((GAMEFILES_CFG, p))
     out += speak_files(mode_dir)                       # PAD-2138: the spoken scores' words
     out += light_files(mode_dir)                       # PAD-2688: the light shows' patterns
+    return out
+
+
+def speaker_files(mode_dir):
+    """PAD-2799: ``[(path in the mode folder, file)]`` of the machine as a speaker, [] with no speaker.cfg: that file, and
+    unless it says off the receivers and their script, which the app ships (pinball_decryptor/resources/speaker)."""
+    cfg = os.path.join(mode_dir, SPEAKER_CFG)
+    try:
+        with open(cfg, encoding="utf-8", errors="replace") as f:
+            words = [ln.split(" ", 1)[0].strip() for ln in f]
+    except OSError:
+        return []
+    out = [(SPEAKER_CFG, cfg)]
+    if "fifo" not in words:
+        return out
+    at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "pinball_decryptor", "resources", "speaker")
+    for fn in ("speaker.sh", "shairport-sync", "dlna-speaker") + (("bt-speaker",) if "bluetooth" in words else ()):
+        p = os.path.normpath(os.path.join(at, fn) if fn.endswith(".sh") else os.path.join(at, "x86_64", fn))
+        if not os.path.isfile(p):
+            raise Refused("the app's speaker files are missing (%s)" % p)
+        out.append((fn, p))
     return out
 
 

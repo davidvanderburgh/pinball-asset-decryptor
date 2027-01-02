@@ -1713,8 +1713,40 @@ def _disk_offline_for_write(device_path, log=None):
         _ps("Set-Disk -Number %d -IsOffline $false" % n)
 
 
+#: Seconds waited before each forced unmount.  What holds a card is usually
+#: macOS itself, looking it over just after it went in, and it lets go by
+#: itself soon.
+_MACOS_FORCE_WAITS = (0, 2, 4)
+
+
+def macos_force_unmount(device_path):
+    """Take every volume of *device_path* away from whatever has it open.
+
+    A plain unmount asks, and any program may say no: macOS's own loginwindow
+    did, on a new stick (PAD-2840).  Only for a disk about to be overwritten,
+    and never the Mac's own.  Returns ``(ok, what diskutil said)``."""
+    refused = system_disk_refusal(device_path)
+    if refused:
+        return False, refused
+    said = ""
+    for wait in _MACOS_FORCE_WAITS:
+        time.sleep(wait)
+        try:
+            r = subprocess.run(
+                ["diskutil", "unmountDisk", "force", device_path],
+                capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as e:
+            said = str(e)
+            continue
+        said = (r.stderr or r.stdout or "unknown error").strip()
+        if r.returncode == 0:
+            return True, said
+    return False, said
+
+
 def _macos_unmount_disk(device_path, log=None):
-    """``diskutil unmountDisk`` every volume on *device_path* (best-effort).
+    """``diskutil unmountDisk`` every volume on *device_path* (best-effort),
+    by force when something holds one.
 
     Failure is logged and we press on — the write open itself surfaces any
     real block (EBUSY), matching the Windows helpers' best-effort contract."""
@@ -1724,15 +1756,18 @@ def _macos_unmount_disk(device_path, log=None):
     try:
         r = subprocess.run(["diskutil", "unmountDisk", device_path],
                            capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            return
+        said = (r.stderr or r.stdout or "unknown error").strip()
     except (OSError, subprocess.SubprocessError) as e:
-        if log is not None:
-            log("Couldn't unmount the card's volumes (%s) — continuing." % e,
-                "warning")
-        return
-    if r.returncode != 0 and log is not None:
+        said = str(e)
+    if log is not None:
+        log("Something on this Mac is using the card, so it is unmounted by "
+            "force: %s" % said, "info")
+    ok, said = macos_force_unmount(device_path)
+    if not ok and log is not None:
         log("diskutil unmountDisk reported: %s — continuing; the write "
-            "itself will surface any real block."
-            % (r.stderr or r.stdout or "unknown error").strip(), "warning")
+            "itself will surface any real block." % said, "warning")
 
 
 def _eject_device(device_path, log=None):

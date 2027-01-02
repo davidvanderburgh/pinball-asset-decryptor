@@ -6680,6 +6680,7 @@ struct sf_clip {
 static struct {
     unsigned game;               /* the game_start count it belongs to */
     int was_in;                  /* pm_in_game when last looked (a port without the event) */
+    unsigned player;             /* the highest player this game has had up (0 none yet) */
     volatile int phase;          /* SF_NONE, SF_DUE (the game began, no film asked for yet), SF_UP */
     unsigned long t0;            /* the game's start (pm_ms) */
     unsigned long idle_since;    /* its surface not playing since (0: playing) */
@@ -6779,6 +6780,16 @@ static void sf_up(const struct sf_clip *c, const char *how)
         (long)(c->ms - sf.t0), c->path == 1 ? "its surface" : c->path == 2 ? "clip_play" : "the video layer", how);
 }
 
+/* PAD-2829: 1 = a later player's first ball begins. Godzilla plays its film for each of them (LE 1.17, emulator: player
+ * 2's question came up behind it). Counted up from player 1: at a new game the last one's player reads on a moment */
+static int sf_next_player(int in)
+{
+    unsigned p = in ? pm_player() : 0;
+    if (!p || p != sf.player + 1) return 0;
+    sf.player = p;
+    return p > 1;
+}
+
 /* a new game: its film is due (from pm_start_film, the tick and every ask, whichever looks first) */
 static void sf_look(void)
 {
@@ -6794,12 +6805,13 @@ static void sf_look(void)
         began = in && !sf.was_in;            /* (no game_start event on this port: the game coming on) */
     }
     sf.was_in = in;
-    if (!began) return;
-    if (sf.phase != SF_NONE) sf_over("a new game began");
+    if (began) sf.player = 0;
+    else if (!sf_next_player(in)) return;
+    if (sf.phase != SF_NONE) sf_over(began ? "a new game began" : "the next player's first ball");
     list = pm_port_text("start_film_clips");
     sf.t0 = pm_ms();
     if (list && list[0] == '-' && (!list[1] || list[1] == ' ')) {
-        say("start film: a game began - this title's Start plays none over the HUD (its port says)");
+        if (began) say("start film: a game began - this title's Start plays none over the HUD (its port says)");
         return;
     }
     sf.phase = SF_DUE;
@@ -14194,6 +14206,9 @@ static void acc_tick(void);                 /* PAD-1589, below */
 static void acc_ball_end(void);             /* PAD-1589, below */
 static void rec_tick(void);                    /* PAD-1280: the records section */
 static void saved_tick(void);                  /* PAD-1402: saved progress, below */
+static void sv_ask_tick(void);                 /* PAD-2829: use it or not */
+static int sv_asking(void);
+static void sv_shot(uint64_t mask);
 static void hist_tick(void);                   /* PAD-1790: GAME HISTORY, below */
 static void quiet_tick(void);                  /* PAD-2339: QUIET HOURS, below */
 static void race_tick(void), race_arm(void);   /* PAD-2461: RACE YOUR BEST, below */
@@ -14244,6 +14259,7 @@ static void on_tick(pm_reg *r)
     sound_ducks_tick();                       /* PAD-678: a duck after the fades, which end it */
     mgain_tick();                             /* PAD-1909: the music modes' loudness rows, after both */
     sound_swaps_tick();                       /* item 163: swapped carrier keys come back */
+    sv_ask_tick();                            /* PAD-2829: before the events, which wait for a player's answer */
     events_deliver();
     rec_watch();                              /* PAD-1787: tilts, ball starts, the player up, to the recorder */
     trace_tick();                             /* PAD-1786: after the events, so a game_start is seen this tick */
@@ -14317,6 +14333,7 @@ static void deliver_shot(uint64_t mask)
     int n = 0, i, j;
     shot_claim = -1;
     shot_delivering = 1;
+    sv_shot(mask);                           /* PAD-2829: the ball is in play */
     ftq_shot(mask);                          /* Simon (2026-12-12): FLIPPER TECHNIQUES flashes a shot's inserts */
     if (!n_layers) {
         EACH_MODE(m) if (m->shot) HL_CB(m, m->shot(mask));
@@ -23074,7 +23091,7 @@ static const hook_fn site_event_hooks[N_SITE_EVENTS] = {
 static void events_deliver(void)
 {
     const struct pm_mode *m;
-    int i, j;
+    int i, j, asking = sv_asking();
     if (!(can & PM_CAN_EVENTS)) return;
     for (i = 0; i < n_event_names; i++) {
         unsigned id = event_names[i].id, now, n;
@@ -23082,6 +23099,8 @@ static void events_deliver(void)
         now = event_fired[id];
         n = now - event_delivered[id];
         if (!n) continue;
+        /* PAD-2829: a player asked about their saved progress: the modes' game and ball begin with the answer */
+        if (asking && (str_eq(event_names[i].name, "game_start") || str_eq(event_names[i].name, "ball_start"))) continue;
         /* two names for one id deliver once */
         for (j = 0; j < i && !(event_names[j].armed && event_names[j].id == id); j++) ;
         if (j < i) continue;
@@ -27653,19 +27672,18 @@ static int btn_hide_ids(uint64_t shots, unsigned *ids, int cap)
     return n;
 }
 
-int pm_button_hide(uint64_t shots)
+/* hold the `n` switches in `ids` back; `asked`: what was asked for, told in the log once for each */
+static int btn_hide_set(const unsigned *ids, int n, uint64_t asked)
 {
     static uint64_t said;
     static int said_no;
-    unsigned ids[N_BUTTON_IDS];
-    int n, k, can;
-    if (!shots) {
+    int k, can;
+    if (!asked) {
         if (btn_hide_n) say("button hide: off - the game sees the buttons again from their next press or release");
         btn_hide_n = 0;
         said = 0;
         return 0;
     }
-    n = btn_hide_ids(shots, ids, N_BUTTON_IDS);
 #if PM_A64
     can = edge_hooked;                       /* PAD-1673: the 64-bit edge point's hider */
 #else
@@ -27674,7 +27692,7 @@ int pm_button_hide(uint64_t shots)
     if (!n || !can || !pm_in_game()) {
         btn_hide_n = 0;
         if (!said_no++)
-            say("button hide: %s", !n ? "no button shot of this card's buttons.cfg in the mask"
+            say("button hide: %s", !n ? "no button of this card's buttons.cfg was asked for"
                 : !can ? "this framework generation's switch drain is not traced - the game sees the buttons too"
                 : "not in a game");
         return 0;
@@ -27682,13 +27700,29 @@ int pm_button_hide(uint64_t shots)
     for (k = 0; k < n; k++) btn_hide_id[k] = ids[k];
     btn_hide_at = pm_ms();
     btn_hide_n = n;
-    if (shots != said) {
-        said = shots;
+    if (asked != said) {
+        said = asked;
         say("button hide: switches %u %u %u %u (of %d) held back from the game while the mode asks", ids[0],
             n > 1 ? ids[1] : 0u, n > 2 ? ids[2] : 0u, n > 3 ? ids[3] : 0u, n);
     }
     for (k = 0; k < n; k++) edge_take_held(ids[k]);  /* one already held as the menu opened */
     return n;
+}
+
+int pm_button_hide(uint64_t shots)
+{
+    unsigned ids[N_BUTTON_IDS];
+    return btn_hide_set(ids, shots ? btn_hide_ids(shots, ids, N_BUTTON_IDS) : 0, shots);
+}
+
+/* PAD-2829: the same by the buttons pm_input reads, for a build whose buttons are no shots */
+int pm_input_hide(unsigned which)
+{
+    unsigned ids[PM_BTN_N];
+    int k, n = 0;
+    for (k = 0; k < PM_BTN_N; k++)
+        if ((which >> k & 1u) && in_id[k]) ids[n++] = in_id[k];
+    return btn_hide_set(ids, n, which ? 1ull << 63 | which : 0);
 }
 
 /* PAD-1656: the input block's step, before the modes' ticks (on_tick) */
@@ -45775,7 +45809,18 @@ static void mset_arm(void)
  *   on                          the card's modes keep saved progress
  *   clear <the row's value>     the SAVED PROGRESS row (an address, or MSET_BASE + 4k on the shared rows)
  *   users <manager> <A> <B>     where the game keeps its players' Insider logins (coop_play.insider_users)
- *   nvm <dir>                   the game's settings generations (/data/nv/<title>/NVM): see "the row put back to Keep" */
+ *   nvm <dir>                   the game's settings generations (/data/nv/<title>/NVM): see "the row put back to Keep"
+ *
+ * USE IT OR NOT (PAD-2829, PokeyCat: "select whether or not to use save progress when starting a game", as Dungeons and
+ * Dragons and Venom ask). A mode that asks (pm_saved_ask, every tick: the app's own saved_question.c, on the card when
+ * Play options has it ticked) gives each player with something saved a question at their first ball. Until the answer
+ * (SV_ASK) the values read are the saved ones and a change is kept aside in memory (sv_tmp). YES puts the changes in the
+ * store and the game goes on as it always did. NO (SV_FRESH): that player's values start over, their changes go to
+ * sv_tmp alone for the rest of the game, and the store - so the next game's YES - is untouched. Player 0's values are
+ * everyone's: no answer changes them. The game's start and the ball's start reach the modes after the answer
+ * (events_deliver), so a mode that begins on its saved chapter begins on the right one. Asked only while a ball is new
+ * (sv_ball: from its start to its first shot), never with a ball in play, whose flippers the question would take: a
+ * player who logs in during a ball is asked at their next one. */
 #define SAVED_MAX      16384
 #define SAVED_KEY_MAX  48
 #define SAVED_OWNER_MAX 40
@@ -45804,6 +45849,23 @@ static int sv_clear_boot;                         /* a value has settled since b
 static int sv_clear_own;                          /* the row reads the runtime's own Keep */
 static pm_addr sv_mgr;                            /* saved.cfg `users` */
 static unsigned sv_off;
+/* PAD-2829: each player's answer this game, and the values of a game that leaves the store alone */
+enum { SV_USE, SV_ASK, SV_FRESH };
+#define SAVED_TMP_MAX 4096
+#define SV_SERVE_MS 3000ul                        /* co-op's own steps come before its serve: waited for this long */
+#define SV_ASK_MOST_MS 90000ul                    /* in play this long with no answer: the saved progress is used */
+static char sv_tmp[SAVED_TMP_MAX + 1];            /* `x<player> key value` lines */
+static long sv_tmp_len;
+static unsigned char sv_st[5];
+static char sv_for[5][SAVED_OWNER_MAX];           /* whose progress the answer was about */
+static unsigned sv_fresh_n, sv_fresh_no[5];       /* a NO's number: part of that player's stamp */
+static int sv_asks;                               /* a mode asks the question */
+static unsigned sv_games, sv_overs;               /* the game's start and end events, as last counted */
+static int sv_over = 1;                           /* no game since the last one ended */
+static unsigned long sv_start_ms, sv_ask_ms;      /* the game's start; the time in play with a question open */
+static unsigned long sv_ask_at;
+static unsigned sv_balls, sv_up;                  /* the ball start events counted, the player up */
+static volatile int sv_ball;                      /* the ball up has made no shot yet */
 
 /* key: 1..SAVED_KEY_MAX-1 of letters, digits and _ . : - (tests lift it verbatim) */
 static int sv_key_ok(const char *k)
@@ -45884,6 +45946,43 @@ static long sv_put_in(char *b, long n, long cap, const char *owner, const char *
     return o;
 }
 
+/* 1 when owner has any value in the text b (tests lift it verbatim) */
+static int sv_has(const char *b, long n, const char *owner)
+{
+    long i = 0;
+    while (i < n) {
+        long e = i, j = i;
+        unsigned k;
+        while (e < n && b[e] != '\n') e++;
+        for (k = 0; owner[k] && j < e && b[j] == owner[k]; k++, j++) ;
+        if (!owner[k] && j < e && b[j] == ' ') return 1;
+        i = e + 1;
+    }
+    return 0;
+}
+
+/* owner's first line taken out of the text b: its key and value, 1; 0 when there is none (tests lift it verbatim) */
+static int sv_take_line(char *b, long *n, const char *owner, char *key, long long *v)
+{
+    long i = 0, j, e, k;
+    while (i < *n) {
+        unsigned o;
+        for (e = i; e < *n && b[e] != '\n'; e++) ;
+        for (o = 0, j = i; owner[o] && j < e && b[j] == owner[o]; o++, j++) ;
+        if (!owner[o] && j < e && b[j] == ' ') {
+            for (j++, k = 0; j < e && b[j] != ' ' && k < SAVED_KEY_MAX - 1; j++) key[k++] = b[j];
+            key[k] = 0;
+            if (!sv_get_in(b + i, e - i, owner, key, v)) *v = 0;
+            if (e < *n) e++;
+            for (k = e; k < *n; k++) b[i + k - e] = b[k];
+            *n -= e - i;
+            return 1;
+        }
+        i = e + 1;
+    }
+    return 0;
+}
+
 /* player p's owner: m (p 0), u<their Insider login> while they are logged in, else p<n> (tests lift it) */
 static void sv_owner_of(unsigned p, const unsigned char *login, char *out, unsigned cap)
 {
@@ -45940,24 +46039,10 @@ static void sv_flush(const char *why)
     say("saved progress: %s written (%ld bytes, %s)", SAVED_FILE, sv_len, why);
 }
 
-long long pm_saved_get(const char *key, unsigned player, long long dflt)
+/* a value into the store, written to the card soon: 1 kept */
+static int sv_store(const char *owner, const char *key, long long value)
 {
-    char owner[SAVED_OWNER_MAX];
-    long long v;
-    if (!sv_on || player > 4 || !sv_key_ok(key)) return dflt;
-    sv_owner(player, owner, sizeof owner);
-    return sv_get_in(sv_buf, sv_len, owner, key, &v) ? v : dflt;
-}
-
-int pm_saved_put(const char *key, unsigned player, long long value)
-{
-    char owner[SAVED_OWNER_MAX];
-    long long had;
-    long n;
-    if (!sv_on || player > 4 || !sv_key_ok(key)) return 0;
-    sv_owner(player, owner, sizeof owner);
-    if (sv_get_in(sv_buf, sv_len, owner, key, &had) && had == value) return 1;
-    n = sv_put_in(sv_buf, sv_len, SAVED_MAX, owner, key, value);
+    long n = sv_put_in(sv_buf, sv_len, SAVED_MAX, owner, key, value);
     if (n < 0) {
         say("saved progress: %s's %s cannot be kept", owner, key);
         return 0;
@@ -45970,6 +46055,200 @@ int pm_saved_put(const char *key, unsigned player, long long value)
     return 1;
 }
 
+/* PAD-2829: player p's answer: 1 the saved progress is used (what changed while they were asked is kept), 0 this game
+ * starts over and leaves the store alone */
+static void sv_use(unsigned p, int on, const char *why)
+{
+    char tmp[4], owner[SAVED_OWNER_MAX], key[SAVED_KEY_MAX];
+    long long v;
+    int was = sv_st[p];
+    if (was == (on ? SV_USE : SV_FRESH)) return;
+    pm_snprintf(tmp, sizeof tmp, "x%u", p);
+    sv_owner(p, owner, sizeof owner);
+    while (sv_take_line(sv_tmp, &sv_tmp_len, tmp, key, &v))
+        if (on && was == SV_ASK) sv_store(owner, key, v);
+    sv_st[p] = on ? SV_USE : SV_FRESH;
+    if (!on) sv_fresh_no[p] = ++sv_fresh_n;
+    str_copy(sv_for[p], sizeof sv_for[p], owner, sizeof owner);
+    say("saved progress: player %u (%s) %s (%s)", p, owner,
+        on ? "plays on from what is saved" : "starts over this game - what is saved stays as it is", why);
+}
+
+/* a game begins: every player with something saved is to be asked, when a mode asks */
+static void sv_game_begins(void)
+{
+    char owner[SAVED_OWNER_MAX];
+    unsigned p;
+    sv_tmp_len = 0;
+    sv_start_ms = pm_ms();
+    sv_ask_ms = 0;
+    for (p = 1; p <= 4; p++) {
+        sv_owner(p, owner, sizeof owner);
+        str_copy(sv_for[p], sizeof sv_for[p], owner, sizeof owner);
+        sv_st[p] = sv_asks && sv_has(sv_buf, sv_len, owner) ? SV_ASK : SV_USE;
+        if (sv_st[p] == SV_ASK) say("saved progress: player %u (%s) has some - asked at their first ball", p, owner);
+    }
+}
+
+/* what a player's answer is once the owner of their progress is another one (tests lift it verbatim): a login with
+ * something saved is asked; anyone else keeps the answer given, and a question with nothing saved is no question */
+static int sv_next(int st, int login, int changed, int has)
+{
+    if (changed && login && has) return SV_ASK;
+    if (st == SV_ASK && !has) return SV_USE;
+    return st;
+}
+
+/* a shot, before the modes hear it: a cabinet button's is not the ball (the button shots' names all say so) */
+static void sv_shot(uint64_t mask)
+{
+    uint64_t rest;
+    if (!sv_asks || !sv_ball) return;
+    for (rest = mask & ~(uint64_t)1; rest; rest &= rest - 1) {
+        const char *n = pm_shot_name(rest & (~rest + 1));
+        int i, button = 0;
+        for (i = 0; n && n[i] && !button; i++) button = str_starts(n + i, "button");
+        if (!button) { sv_ball = 0; return; }
+    }
+}
+
+/* each tick, before the events reach the modes: a game's start, a login, a question nobody answers */
+static void sv_ask_tick(void)
+{
+    static int gs = -2, go, bs;
+    static unsigned gen;
+    unsigned p, n, up = pm_player(), cleared = gen != sv_gen;
+    unsigned long now = pm_ms();
+    if (!sv_on || !sv_asks) return;
+    if (gs == -2) { gs = pm_event("game_start"); go = pm_event("game_over"); bs = pm_event("ball_start"); }
+    n = go >= 0 ? event_count(go) : 0;
+    if (n != sv_overs || (go < 0 && !up)) sv_over = 1;
+    sv_overs = n;
+    if (sv_over == 1 && !pm_in_game()) sv_over = 2;     /* (the player stays up past the game over on some titles: what a mode
+                                                           saves then is still that game's) */
+    n = gs >= 0 ? event_count(gs) : 0;
+    if (n != sv_games || (sv_over == 2 && up && pm_in_game())) {     /* (either may come first: nobody has answered yet) */
+        sv_game_begins();
+        if (up) sv_over = 0;
+    }
+    sv_games = n;
+    if (!up) return;
+    gen = sv_gen;
+    n = bs >= 0 ? event_count(bs) : 0;
+    if (n != sv_balls || up != sv_up) sv_ball = 1;
+    sv_balls = n;
+    sv_up = up;
+    for (p = 1; p <= 4; p++) {
+        char owner[SAVED_OWNER_MAX];
+        int st, changed;
+        sv_owner(p, owner, sizeof owner);
+        changed = !str_eq(owner, sv_for[p]);
+        if (!changed && !(cleared && sv_st[p] == SV_ASK)) continue;      /* (the store is read only when it matters) */
+        st = sv_next(sv_st[p], owner[0] == 'u', changed, sv_has(sv_buf, sv_len, owner));
+        if (st == SV_ASK && sv_st[p] != SV_ASK && p == up && !sv_ball) continue;      /* at their next ball */
+        if (st == SV_ASK && sv_st[p] != SV_ASK) {               /* logged in during the game */
+            char tmp[4], key[SAVED_KEY_MAX];
+            long long v;
+            pm_snprintf(tmp, sizeof tmp, "x%u", p);
+            while (sv_take_line(sv_tmp, &sv_tmp_len, tmp, key, &v)) ;
+            say("saved progress: player %u is %s now, with something saved - asked", p, owner);
+            sv_ask_ms = 0;
+        }
+        if (st == SV_USE && sv_st[p] == SV_ASK) { sv_use(p, 1, "nothing is saved for them"); continue; }
+        str_copy(sv_for[p], sizeof sv_for[p], owner, sizeof owner);
+        sv_st[p] = (unsigned char)st;
+    }
+    if (sv_st[up] == SV_ASK && !sv_ball) sv_use(up, 1, "the ball is in play");
+    if (sv_st[up] == SV_ASK && pm_in_game() && !ci.holding && !pm_start_film()) {
+        if (sv_ask_at && now - sv_ask_at < 1000ul) sv_ask_ms += now - sv_ask_at;
+        sv_ask_at = now | 1ul;
+        if (sv_ask_ms > SV_ASK_MOST_MS) { sv_ask_ms = 0; sv_use(up, 1, "no answer"); }
+    } else {
+        sv_ask_at = 0;
+        if (sv_st[up] != SV_ASK) sv_ask_ms = 0;
+    }
+}
+
+/* the player up is asked, or is about to be: the game's start and the ball's start wait for the answer */
+static int sv_asking(void)
+{
+    unsigned p = pm_player();
+    return sv_on && sv_asks && p && sv_st[p] == SV_ASK;
+}
+
+/* co-op's own steps at a ball's start (the style, the intro, the character) come first */
+static int sv_coop_busy(void)
+{
+    unsigned t = coop.turn;
+    if (ci.holding || sty.open || pk.open || ci.phase != CI_OFF) return 1;
+    if (coop_pick_due(coop_pick_on && !coop.plain, coop_ch_n, t, t >= 1 && t <= 4 ? coop_pick_of[t] : 0,
+                      coop_teammates(), 0)) return 1;
+    return ci_serve_coop && ci.clip[0] && pm_ms() - sv_start_ms < SV_SERVE_MS;
+}
+
+int pm_saved_ask(int on)
+{
+    if (!sv_on) return 0;
+    if (!!on != sv_asks) {
+        unsigned p;
+        sv_asks = !!on;
+        say("saved progress: a player with something saved is %s", on ? "asked whether to use it" : "not asked");
+        if (!on) for (p = 1; p <= 4; p++) if (sv_st[p] == SV_ASK) sv_use(p, 1, "not asked after all");
+    }
+    return sv_asking() && pm_in_game() && !sv_coop_busy();
+}
+
+int pm_saved_use(unsigned player, int on)
+{
+    if (!sv_on || player < 1 || player > 4) return 0;
+    sv_use(player, !!on, "picked");
+    return 1;
+}
+
+int pm_saved_using(unsigned player)
+{
+    if (!sv_on) return 0;
+    if (player < 1 || player > 4) return 1;
+    return sv_st[player] == SV_ASK ? 2 : sv_st[player] == SV_USE;
+}
+
+int pm_start_busy(void)
+{
+    return pm_start_film() || sv_asking();
+}
+
+long long pm_saved_get(const char *key, unsigned player, long long dflt)
+{
+    char owner[SAVED_OWNER_MAX];
+    long long v;
+    if (!sv_on || player > 4 || !sv_key_ok(key)) return dflt;
+    if (player && sv_st[player] != SV_USE) {                  /* PAD-2829: this game's own first */
+        pm_snprintf(owner, sizeof owner, "x%u", player);
+        if (sv_get_in(sv_tmp, sv_tmp_len, owner, key, &v)) return v;
+        if (sv_st[player] == SV_FRESH) return dflt;
+    }
+    sv_owner(player, owner, sizeof owner);
+    return sv_get_in(sv_buf, sv_len, owner, key, &v) ? v : dflt;
+}
+
+int pm_saved_put(const char *key, unsigned player, long long value)
+{
+    char owner[SAVED_OWNER_MAX];
+    long long had;
+    long n;
+    if (!sv_on || player > 4 || !sv_key_ok(key)) return 0;
+    if (player && sv_st[player] != SV_USE) {                  /* PAD-2829: not in the store (yet, or at all) */
+        pm_snprintf(owner, sizeof owner, "x%u", player);
+        n = sv_put_in(sv_tmp, sv_tmp_len, SAVED_TMP_MAX, owner, key, value);
+        if (n < 0) return 0;
+        sv_tmp_len = n;
+        return 1;
+    }
+    sv_owner(player, owner, sizeof owner);
+    if (sv_get_in(sv_buf, sv_len, owner, key, &had) && had == value) return 1;
+    return sv_store(owner, key, value);
+}
+
 unsigned pm_saved_stamp(unsigned player)
 {
     char owner[SAVED_OWNER_MAX];
@@ -45978,6 +46257,7 @@ unsigned pm_saved_stamp(unsigned player)
     sv_owner(player, owner, sizeof owner);
     for (k = 0; owner[k]; k++) h = (h ^ (unsigned char)owner[k]) * 16777619u;
     h ^= sv_gen * 0x9e3779b9u;
+    if (player && sv_st[player] == SV_FRESH) h ^= sv_fresh_no[player] * 0x85ebca6bu;   /* PAD-2829: starts over */
     return h ? h : 1;
 }
 
@@ -54364,13 +54644,8 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
 
 /* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), C, the caption's, and N, the turn banner's
    (PAD-2467), or 0; under them all P, a high score's photo (PAD-2466), or 0 */
-#if !PM_A64   /* parity: it plays along with the speaker, which Spike 3 has not got yet (PAD-2799) */
 static int mvz_take(void);                      /* PAD-2802: the music screen, with the speaker's section */
 static void mvz_draw(void);
-#else
-static int mvz_take(void) { return 0; }
-static void mvz_draw(void) { }
-#endif
 static int mvz_up;                              /* it is on the glass this frame */
 static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C,
                       struct gfx_list *N, struct gfx_list *P)
@@ -54706,9 +54981,10 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
     C = cap_take();
     N = nm_take();
     P = ph_take();
+    mvz_up = mvz_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || mvz_up || held)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
@@ -54718,7 +54994,7 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         flip_cur_fd = fd;
         flip_cur_fb = fb;
         gfx_frame(0, 0, L, mine, R, C, N, P);
-        if (mine || R || C || N || P) {
+        if (mine || R || C || N || P || mvz_up) {
             unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0)
                          + (P ? P->quads : 0);
             gfx_drawn++;
@@ -57872,25 +58148,23 @@ static struct {                                 /* PAD-2714: speaker.cfg, with t
     unsigned start;
     char fifo[64], state[64];
 } mspk;
-#if !PM_A64   /* parity: no speaker on Spike 3 yet, it has no receiver to play from */
 static void mspk_lock(void);                    /* PAD-2714 */
 static void mspk_unlock(void);
 static long mspk_write(void *pcm, const void *buf, unsigned long n);
-#endif
+static void mspk_room(void *pcm, unsigned long n);
 
 static long hl_writei(void *pcm, const void *buf, unsigned long n)
 {
     int voice = nm_snd == NM_SND_ASKED || nm_snd == NM_SND_PLAYS;
     long r;
-#if !PM_A64   /* parity: no speaker on Spike 3 yet, it has no receiver to play from */
     if (mspk.on) {                              /* PAD-2714: a phone's music under it, one call on a card at a time */
+        mspk_room(pcm, n);
         mspk_lock();
         r = voice ? nm_write(pcm, buf, n) : mspk_write(pcm, buf, n);
         mspk_unlock();
         hl_xrun_note(pcm, r);
         return r;
     }
-#endif
     r = voice ? nm_write(pcm, buf, n) : hl_next_writei(pcm, buf, n);
     hl_xrun_note(pcm, r);
     return r;
@@ -57899,7 +58173,6 @@ static long hl_writei(void *pcm, const void *buf, unsigned long n)
 static long hl_avail(void *pcm)
 {
     long r;
-#if !PM_A64   /* parity: no speaker on Spike 3 yet, it has no receiver to play from */
     if (mspk.on) {                              /* PAD-2714 */
         mspk_lock();
         r = hl_next_avail(pcm);
@@ -57907,7 +58180,6 @@ static long hl_avail(void *pcm)
         hl_xrun_note(pcm, r);
         return r;
     }
-#endif
     r = hl_next_avail(pcm);
     hl_xrun_note(pcm, r);
     return r;
@@ -59075,7 +59347,7 @@ static void nm_arm(void)
 
 /* ---- PAD-2714: the machine as a speaker ------------------------------------------------------------------------------
  * A receiver of its own (resources/speaker: AirPlay, run by speaker.sh, which this starts) writes a phone's music, 44100 Hz
- * S16 stereo, into a fifo. Here it goes to the cabinet, through the game's own two sound cards: they open without any
+ * S16 stereo, into a fifo. Here it goes to the cabinet, through the game's own two sound cards (Spike 3: one): they open without any
  * mixing, so while the game runs nobody else can open them, and the volume (and the quiet hours' cap on it) is the mixer's,
  * so the music follows it.
  *   - the game writes nothing while nothing of its sounds, which is most of attract: then the thread here writes;
@@ -59096,8 +59368,12 @@ static void nm_arm(void)
  * It scores nothing and touches no rule, so it arms before the score gate. */
 static int mspk_cfg_only(void) { return mspk.on && mspk.only; }
 
-#if !PM_A64   /* parity: the receiver is a 32-bit program for Spike 2; Spike 3 needs a 64-bit one and its sound calls checked */
 static const char *const MSPK_FILES[] = { "/usr/local/padmode/speaker.cfg", "/dump/speaker.cfg" };
+#if PM_A64      /* the shell that runs it is not this runtime: it needs the folder's own name (pm_card_open) */
+#define MSPK_SCRIPT  "/games/pad/padmode/speaker.sh"
+#else
+#define MSPK_SCRIPT  "/usr/local/padmode/speaker.sh"
+#endif
 #define MSPK_RING    32768u                     /* frames, a power of two: 743 ms */
 #define MSPK_START   8820u                      /* 200 ms are in before a note is played */
 #define MSPK_FILL    13230u                     /* 300 ms: what the ring is steered to */
@@ -59106,7 +59382,13 @@ static const char *const MSPK_FILES[] = { "/usr/local/padmode/speaker.cfg", "/du
 #define MSPK_FADE    2205u                      /* 50 ms, all the way down or up */
 #define MSPK_ONE     32768                      /* a gain of 1 */
 #define MSPK_DUCK    16384                      /* the music under a sound of the game's */
-#define MSPK_IDLE_MS 40ul                       /* the game has written nothing for so long: the thread writes */
+#if PM_A64      /* it writes 40 ms at a time without end, silence too: a card of 80 ms has 20 left here */
+#define MSPK_IDLE_MS 60ul                       /* the game has written nothing for so long: the thread writes */
+#else
+#define MSPK_IDLE_MS 40ul
+#endif
+#define MSPK_LOUD    32                         /* -60 dB: what the game writes is a sound from here on, not silence */
+#define MSPK_LOUD_MS 400ul                      /* and the music stays under it for so long after its end */
 #define MSPK_BACK_MS 5000ul                     /* attract for so long: the game is over */
 #define MSPK_HOLD_MS 30000ul                    /* a press of Start and still attract: a start menu is up, or no credit */
 #define MSPK_BLOCK   512u                       /* frames mixed at a time */
@@ -59116,9 +59398,11 @@ struct mspk_card {
     int ready;                                  /* the game has set it up and it is what we can write to; -1 it is not */
     int centre;
     unsigned pos, buf;                          /* the next frame of the ring; the card's own buffer, frames */
+    unsigned queue;                             /* frames on it at most: MSPK_QUEUE, and room for a write of the game's (PAD-2799) */
     unsigned steer;                             /* frames since one was left out or said twice */
     int gain, over;                             /* over: this card has played the music's last note */
-    unsigned long wrote_ms;                     /* the game's own last write */
+    unsigned long wrote_ms, loud_ms;            /* the game's own last write, and the last one with a sound in it */
+    int waits;                                  /* a write the card has no room for waits for it (PAD-2799: Spike 3) */
 };
 static struct mspk_card mspk_card[2];
 static short mspk_ring[MSPK_RING * 2];
@@ -59216,8 +59500,8 @@ static void mspk_top_up(struct mspk_card *c, const int *queued)
     if (c->centre && *queued >= 0)
         off = (int)(mspk_card[0].pos - (unsigned)*queued) - (int)(c->pos - (unsigned)q);
     if (off > 1323 || off < -1323) { c->pos += (unsigned)off; off = 0; }        /* 30 ms: it has just come back */
-    for (tries = 0; tries < 8 && !c->over && q < (int)MSPK_QUEUE && room > 0; tries++) {
-        unsigned n = MSPK_QUEUE - (unsigned)q;
+    for (tries = 0; tries < 8 && !c->over && q < (int)c->queue && room > 0; tries++) {
+        unsigned n = c->queue - (unsigned)q;
         if (n > (unsigned long)room) n = (unsigned)room;
         if (n > MSPK_BLOCK) n = MSPK_BLOCK;
         mspk_mix(c, b, 0, n, mspk_held ? 0 : MSPK_ONE, mspk_steer(c, n, off));
@@ -59229,7 +59513,39 @@ static void mspk_top_up(struct mspk_card *c, const int *queued)
     }
 }
 
-/* the game's own write. The lock is held. */
+/* how loud the music is while the game writes *g*: under a sound of it, full over its silence (PAD-2799) */
+static int mspk_goal(struct mspk_card *c, const short *g, unsigned long n)
+{
+    unsigned long i;
+    if (mspk_held) return 0;
+    for (i = 0; i < 2u * n && g[i] <= MSPK_LOUD && g[i] >= -MSPK_LOUD; i++) ;
+    if (i < 2u * n) c->loud_ms = c->wrote_ms;
+    return c->wrote_ms - c->loud_ms < MSPK_LOUD_MS ? MSPK_DUCK : MSPK_ONE;
+}
+
+static void mvz_follow(unsigned long ms);
+
+/* before a write of the game's: the wait for room in the card, with the lock free. A Spike 3 game's writes wait, one after
+ * the other; done inside the lock they kept the speaker's thread out for seconds: a song began late, and its picture
+ * stayed up long after its end (PAD-2799). A game that only writes what fits comes straight through. */
+static void mspk_room(void *pcm, unsigned long n)
+{
+    static const struct mset_ts nap = { 0, 2000000L };
+    int i;
+    for (i = 0; i < 150; i++) {
+        struct mspk_card *c;
+        long room;
+        mspk_lock();
+        c = mspk_of(pcm);
+        room = c && c->waits && c->ready > 0 && n <= c->buf ? hl_next_avail(pcm) : -1;
+        if (room >= 0) c->wrote_ms = pm_ms();   /* it is at it: the card is not the thread's to fill */
+        mspk_unlock();
+        if (room < 0 || (unsigned long)room >= n || !mset_nap) return;
+        mset_nap(&nap, 0);
+    }
+}
+
+/* the game's own write. The lock is held. Where the card is (the music screen hears by it) is noted here too */
 static long mspk_write(void *pcm, const void *buf, unsigned long n)
 {
     static short b[MSPK_BLOCK * 2];
@@ -59237,17 +59553,20 @@ static long mspk_write(void *pcm, const void *buf, unsigned long n)
     const short *g = (const short *)buf;
     unsigned long done = 0;
     long r;
+    int goal;
     if (c) c->wrote_ms = pm_ms();
     if (!c || c->ready <= 0 || !mspk_play || c->over || (mspk_held && !c->gain))
         return hl_next_writei(pcm, buf, n);
+    goal = mspk_goal(c, g, n);
     while (done < n) {
         unsigned m = n - done > MSPK_BLOCK ? MSPK_BLOCK : (unsigned)(n - done), pos = c->pos;
-        mspk_mix(c, b, g + 2u * done, m, mspk_held ? 0 : MSPK_DUCK, c->centre ? 0 : mspk_steer(c, m, 0));
+        mspk_mix(c, b, g + 2u * done, m, goal, c->centre ? 0 : mspk_steer(c, m, 0));
         r = hl_next_writei(pcm, b, m);
         if (r < 0) { c->pos = pos; return done ? (long)done : r; }
         done += (unsigned long)r;
         if ((unsigned long)r < m) { c->pos = pos + (unsigned)r; break; }
     }
+    mvz_follow(pm_ms());
     return (long)done;
 }
 
@@ -59257,10 +59576,10 @@ static void mspk_learn(void *pcm)
     static unsigned long params[256];
     int (*now)(void *, void *);
     int (*rate)(const void *, unsigned *, int *), (*ch)(const void *, unsigned *), (*form)(const void *, int *);
-    int (*size)(const void *, unsigned long *);
+    int (*size)(const void *, unsigned long *), (*period)(const void *, unsigned long *, int *);
     struct mspk_card *c = mspk_of(pcm);
     unsigned hz = 0, chans = 0;
-    unsigned long frames = 0;
+    unsigned long frames = 0, step = 0;
     int fmt = -1;
     if (!c || c->ready) return;
     now = (int (*)(void *, void *))nm_lib("snd_pcm_hw_params_current");
@@ -59268,13 +59587,16 @@ static void mspk_learn(void *pcm)
     ch = (int (*)(const void *, unsigned *))nm_lib("snd_pcm_hw_params_get_channels");
     form = (int (*)(const void *, int *))nm_lib("snd_pcm_hw_params_get_format");
     size = (int (*)(const void *, unsigned long *))nm_lib("snd_pcm_hw_params_get_buffer_size");
+    period = (int (*)(const void *, unsigned long *, int *))nm_lib("snd_pcm_hw_params_get_period_size");
     if (!now || !rate || !ch || !form || !size || now(pcm, params) < 0) return;      /* not set up yet: at its next call */
     if (rate(params, &hz, 0) < 0 || ch(params, &chans) < 0 || form(params, &fmt) < 0 || size(params, &frames) < 0) return;
     c->ready = hz == 44100u && chans == 2u && fmt == 2 && frames >= 1024u && frames <= 65536u ? 1 : -1;
     c->buf = (unsigned)frames;
+    if (!period || period(params, &step, 0) < 0 || step >= frames) step = 0;
+    c->queue = frames - step < MSPK_QUEUE ? (unsigned)(frames - step) : MSPK_QUEUE;
     c->pos = mspk_wr;
-    say("speaker: the game's %s card is %u Hz, %u channels, format %d, %lu frames%s", c->centre ? "centre" : "main", hz, chans,
-        fmt, frames, c->ready > 0 ? "" : " - not one the music can go to");
+    say("speaker: the game's %s card is %u Hz, %u channels, format %d, %lu frames, %u used%s", c->centre ? "centre" : "main", hz, chans,
+        fmt, frames, c->queue, c->ready > 0 ? "" : " - not one the music can go to");
 }
 
 static int mspk_open(void **pcm, const char *name, int stream, int mode)
@@ -59290,6 +59612,7 @@ static int mspk_open(void **pcm, const char *name, int stream, int mode)
         c = &mspk_card[centre];
         c->pcm = *pcm;
         c->centre = centre;
+        c->waits = !(mode & 1);                 /* SND_PCM_NONBLOCK */
         c->ready = 0;
         c->gain = 0;
         c->wrote_ms = pm_ms();
@@ -59329,11 +59652,15 @@ static int mspk_drain(void *pcm)
     return r;
 }
 
-/* 1 while the game shows its attract, by its own word for what it is doing (as lock_attract, the play times') */
+/* 1 while the game shows its attract, by its own word for what it is doing (as lock_attract, the play times'). The
+ * operator menu and Guided Setup keep the attract bit beside their own (cab_state_read): not attract for us, or the
+ * music screen would cover the menu and the music its sound tests */
 static int mspk_attract(void)
 {
     pm_addr a = data("mode_mask");
-    return a && (*(volatile const unsigned short *)(unsigned long)a & (unsigned)pm_port_value("mode_mask_attract", 0x10));
+    unsigned mask = a ? *(volatile const unsigned short *)(unsigned long)a : 0u;
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10))
+           && !(mask & (unsigned)pm_port_value("mode_mask_menu", 0x100));
 }
 
 /* a game is on, from the press of Start: 1. A boot, before its attract, counts as one */
@@ -59413,11 +59740,11 @@ static void mspk_tell(int offered)
 static volatile unsigned mvz_heard;             /* the ring's frame the card plays, at mvz_heard_ms */
 static volatile unsigned long mvz_heard_ms;
 static unsigned mvz_prog, mvz_tex, mvz_buf, mvz_vao;
-static int mvz_u_a, mvz_fresh, mvz_said, mvz_bad;
+static int mvz_u_a, mvz_u_y, mvz_fresh, mvz_said, mvz_bad;
 static unsigned mvz_drawn;                      /* frames it was really put on */
 static float mvz_a;                             /* how far it has come in, 0..1 */
 
-/* the speaker's thread, its lock held: where the card is */
+/* the speaker's lock held: where the card is */
 static void mvz_follow(unsigned long ms)
 {
     struct mspk_card *c = &mspk_card[mspk_card[0].over ? 1 : 0];
@@ -59459,8 +59786,8 @@ static int mvz_take(void)
 }
 
 static const char MVZ_VS[] =
-    "attribute vec2 a_pos; varying vec2 v_uv;\n"
-    "void main() { v_uv = vec2(a_pos.x * .5 + .5, .5 - a_pos.y * .5); gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
+    "attribute vec2 a_pos; uniform float u_y; varying vec2 v_uv;\n"
+    "void main() { v_uv = vec2(a_pos.x * .5 + .5, .5 - a_pos.y * .5 * u_y); gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
 static const char MVZ_FS[] =                    /* round dots: amber, white at their hottest */
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
     "uniform sampler2D u_tex; uniform float u_a; varying vec2 v_uv;\n"
@@ -59485,6 +59812,7 @@ static void mvz_draw(void)
         }
         if (!ok) { mvz_bad = 1; say("speaker: no music screen - its program did not build"); return; }
         mvz_u_a = gx.GetUniformLocation(mvz_prog, "u_a");
+        mvz_u_y = gx.GetUniformLocation(mvz_prog, "u_y");
         gx.GenBuffers(1, &mvz_buf);
         gx.GenVertexArrays(1, &mvz_vao);
         gx.BindVertexArray(mvz_vao);
@@ -59506,6 +59834,11 @@ static void mvz_draw(void)
         gx.TexImage2D(GX_TEXTURE_2D, 0, 0x1909 /* GL_LUMINANCE */, MVZ_W, MVZ_H, 0, 0x1909, GX_UNSIGNED_BYTE, mvz.px);
     mvz_fresh = 0;
     gx.Uniform1f(mvz_u_a, mvz_a);
+#if PM_A64
+    gx.Uniform1f(mvz_u_y, gfx_flip_y ? -1.f : 1.f);             /* a buffer the game flips has its row 0 at the top */
+#else
+    gx.Uniform1f(mvz_u_y, 1.f);
+#endif
     gx.DrawArrays(5 /* GL_TRIANGLE_STRIP */, 0, 4);
     mvz_drawn++;
 }
@@ -59616,7 +59949,7 @@ static void mspk_arm(void)
 {
     typedef int (*thread_fn)(unsigned long *, const void *, void *(*)(void *), void *);
     extern void *dlsym(void *, const char *);
-    static const char *const scripts[] = { "/usr/local/padmode/speaker.sh", "/dump/speaker.sh" };   /* as MSPK_FILES */
+    static const char *const scripts[] = { MSPK_SCRIPT, "/dump/speaker.sh" };   /* as MSPK_FILES */
     static char raw[1024];
     const char *why = 0, *p, *script = 0;
     thread_fn start;
@@ -59643,10 +59976,20 @@ static void mspk_arm(void)
         }
     }
     mspk.on = 1;                                /* it was asked for, whether or not it can be done: `only` still counts */
+#if PM_A64
+    if (mspk.start) {                           /* switch_held knows only the switches whose edges passed the hook */
+        struct site *e = site("switch_edge");
+        if (!e || !e->ok) why = "the port's switch_edge is not this build's";
+        else if (edge_arm(&why) && !edge_hook(e)) why = "switch_edge could not be hooked";
+    }
+    if (mspk.start && !edge_hooked) {
+#else
     if (mspk.start && !edge.records && !edge_arm(&why)) {
+#endif
         say("speaker: Start is not watched (%s) - the music stops when attract ends", why ? why : "?");
         mspk.start = 0;
     }
+    why = 0;
     start = (thread_fn)dlsym((void *)0, "pthread_create");
     mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");
     why = !mspk.fifo[0] || !mspk.state[0] ? "speaker.cfg names no fifo or no state file"
@@ -59656,6 +59999,7 @@ static void mspk_arm(void)
             hl_next_writei = (long (*)(void *, const void *, unsigned long))hl_slot("snd_pcm_writei", "libasound.so.2",
                                                                                     (void *)hl_writei);
         if (!hl_next_avail) hl_next_avail = (long (*)(void *))hl_slot("snd_pcm_avail", "libasound.so.2", (void *)hl_avail);
+        if (!hl_next_avail) hl_next_avail = (long (*)(void *))nm_lib("snd_pcm_avail");     /* a game that never asks (Spike 3) */
         mspk_next_prepare = (int (*)(void *))hl_slot("snd_pcm_prepare", "libasound.so.2", (void *)mspk_prepare);
         mspk_next_drain = (int (*)(void *))hl_slot("snd_pcm_drain", "libasound.so.2", (void *)mspk_drain);
         mspk_next_close = (int (*)(void *))hl_slot("snd_pcm_close", "libasound.so.2", (void *)mspk_close);
@@ -59673,9 +60017,6 @@ static void mspk_arm(void)
         mspk.start ? "watched" : "not watched");
     if (!mspk_launch(script)) say("speaker: %s could not be started - no phone will find the machine", script);
 }
-#else
-static void mspk_arm(void) { }
-#endif
 
 /* ---- PAD-2555: the vote in a streamer's chat ------------------------------------------------------------------------
  * The app reads the chat and counts; the machine asks it once a second (POST /chat, the live feed's address), draws the

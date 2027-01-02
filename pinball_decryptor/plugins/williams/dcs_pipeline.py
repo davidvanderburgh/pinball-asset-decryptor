@@ -9,23 +9,28 @@ set of chip files (PAD-2668).
   loudness of the sound it replaces and writes the game's zip again with the
   changed chips in it.  The changed sounds share their own places and the
   unused space on the chips (:mod:`.dcs_chips`), all at one quality.
+* The same Write puts changed pictures and words in the game ROM
+  (:mod:`.wpc_project`, PAD-2782).  Every game has those; a game from before
+  the DCS board has no sounds to change.
 """
 
 import os
+import zipfile
 
 from ...core.longpath import ext as _lp
 from ...core.pipeline_base import BasePipeline, PipelineError
 from ...core.progress_plan import WRITE_STEPS
 from ..pinball2000 import dcs95
 from ..pinball2000.pipeline import (_decode, _levels, _pooled, _write_wav,
-                                    changed_wavs, fitted, write_zip)
+                                    changed_wavs, fitted, replace_in_zip)
 from ..stern import spike1 as _wav      # its level matching
-from . import dcs_chips
-from .formats import detect_game
+from . import dcs_chips, wpc_images, wpc_project
+from .formats import detect_game, list_game_roms
 from .games import GAME_DB
 
 AUDIO_DIR = "audio"
-WRITE_PHASES = ("Detect", "Compare", "Encode audio", "Write file")
+WRITE_PHASES = ("Detect", "Compare", "Change the ROM", "Encode audio",
+                "Write file")
 REVERT_PHASES = ("Read source", "Restore")
 
 #: More seconds of sound than this are encoded over several processes.
@@ -215,12 +220,16 @@ def words(chip_set, plan, curves):
 # -- write and revert -------------------------------------------------------
 
 class _Pipeline(BasePipeline):
-    def _read(self, path, phase="Detect"):
-        """``(game, chips)`` of the zip *path*."""
+    def _game(self, path, phase="Detect"):
+        """Which game the zip *path* is."""
         key = detect_game(path)
         if key is None:
             raise PipelineError(phase, "Cannot tell which game %s is."
                                 % os.path.basename(path))
+        return key
+
+    def _chips(self, path, key, phase="Detect"):
+        """The sound chips of the zip *path*."""
         try:
             found = dcs_chips.read(path)
             found.sounds()
@@ -229,17 +238,38 @@ class _Pipeline(BasePipeline):
         self._log("%s: %d sound chips, %d sounds" % (
             GAME_DB[key]["display"], len(found.chips), len(found.sounds())),
             "success")
-        return key, found
+        return found
+
+    @staticmethod
+    def _rom(path, key, phase="Detect"):
+        """``(name, bytes)`` of the game ROM in the zip *path*."""
+        names = list_game_roms(path, key)[0]
+        if not names:
+            raise PipelineError(phase, "There is no game ROM in %s."
+                                % os.path.basename(path))
+        with zipfile.ZipFile(path) as z:
+            return names[0], z.read(names[0])
+
+
+def _size(data):
+    n = len(data)
+    return "1 MB" if n == 0x100000 else "%d KB" % (n >> 10)
+
+
+def _count(n, one, many):
+    return "%d %s" % (n, one if n == 1 else many)
 
 
 class WritePipeline(_Pipeline):
-    """The changed WAVs into a copy of the game's zip."""
+    """The changed sounds, pictures and words into a copy of the game's
+    zip."""
 
     PLAN_KIND = "williams-write"
     PLAN_BEFORE = WRITE_STEPS
     PLAN_PHASES = (
         ("Checking the game file", 3),
         ("Finding what you changed", 5),
+        ("Putting in your pictures and words", 5),
         ("Encoding your sounds", 30),
         ("Writing the chip files", 5),
     )
@@ -254,34 +284,50 @@ class WritePipeline(_Pipeline):
 
     def _run(self):
         self._set_phase(0)
-        key, found = self._read(self.original_path)
-        sounds = found.sounds()
-        ends, by_key = _ends(sounds), {s.key: s for s in sounds}
+        key = self._game(self.original_path)
+        rom_name, rom = self._rom(self.original_path, key)
         self._check_cancel()
 
         self._set_phase(1)
         folder = _folder_of(self.assets_dir, key)
-        if folder is None:
+        if folder is None and not os.path.isdir(_lp(os.path.join(
+                self.assets_dir, key))):
             raise PipelineError(
-                "Compare", "This project has no %s folder with the sounds of "
-                "%s. Extract the game again, then change its sounds."
-                % (AUDIO_DIR, GAME_DB[key]["display"]))
-        changed = changed_wavs(self.assets_dir, self._log, folder, key_of)
-        skipped = 0
-        self._log("Changed sounds: %d" % len(changed), "info")
-        for k in [k for k in changed if k not in by_key]:
-            self._log("%s is left out: this file has no such sound."
-                      % os.path.basename(changed.pop(k)), "warning")
-            skipped += 1
+                "Compare", "This project has nothing of %s in it. Extract "
+                "the game again, then change it." % GAME_DB[key]["display"])
+        if not os.path.isdir(_lp(os.path.join(self.assets_dir, key,
+                                              wpc_project.PICTURES_DIR))):
+            self._log("This project has no pictures to change. Extract the "
+                      "game again to get them.", "info")
+        changed, skipped, found = {}, 0, None
+        if folder is not None:
+            found = self._chips(self.original_path, key)
+            sounds = found.sounds()
+            ends, by_key = _ends(sounds), {s.key: s for s in sounds}
+            changed = changed_wavs(self.assets_dir, self._log, folder, key_of)
+            self._log("Changed sounds: %d" % len(changed), "info")
+            for k in [k for k in changed if k not in by_key]:
+                self._log("%s is left out: this file has no such sound."
+                          % os.path.basename(changed.pop(k)), "warning")
+                skipped += 1
 
         self._set_phase(2)
+        try:
+            new_rom, pictures, lines, left = wpc_project.new_rom(
+                self.assets_dir, key, rom, self._log)
+        except (ValueError, wpc_project.wpc_art.ArtError) as e:
+            raise PipelineError("Change the ROM", str(e))
+        skipped += left
+        self._check_cancel()
+
+        self._set_phase(3)
         packed, plan = {}, None
         if changed:
             packed, plan = self._encode(found, by_key, ends, changed)
             skipped += len(changed) - len(packed)
         self._check_cancel()
 
-        self._set_phase(3)
+        self._set_phase(4)
         edited = {}
         if packed:
             try:
@@ -289,23 +335,33 @@ class WritePipeline(_Pipeline):
                 self._verify(found, plan, packed, edited)
             except dcs_chips.ChipError as e:
                 raise PipelineError("Write file", str(e))
+        files = {found.chips[n].name: found.chips[n].file_bytes(d)
+                 for n, d in sorted(edited.items())}
+        burn = ["%s (%s)" % (os.path.basename(found.chips[n].name), _size(d))
+                for n, d in sorted(edited.items())]
+        if new_rom != rom:
+            files[rom_name] = new_rom
+            burn.insert(0, "%s (%s, the game ROM)" % (
+                os.path.basename(rom_name), _size(new_rom)))
         try:
-            write_zip(self.original_path, found, edited, self.output_path)
+            replace_in_zip(self.original_path, files, self.output_path)
         except OSError as e:
             raise PipelineError("Write file", str(e))
         left_out = "  %d left out (see the log)." % skipped if skipped else ""
-        if not packed:
-            self._done(True, "No changed sounds found. %s is a copy of the "
+        what = [_count(n, *words) for n, words in (
+            (len(packed), ("sound", "sounds")),
+            (pictures, ("picture", "pictures")),
+            (lines, ("line of text", "lines of text"))) if n]
+        if not what:
+            self._done(True, "No changes found. %s is a copy of the "
                        "original.%s" % (self.output_path, left_out))
             return
-        names = ", ".join("%s (%s)" % (
-            os.path.basename(found.chips[n].name),
-            "1 MB" if len(d) == 0x100000 else "%d KB" % (len(d) >> 10))
-            for n, d in sorted(edited.items()))
-        self._log("Chips that changed: %s" % (names or "none"), "success")
-        self._done(True, "Replaced %d sound(s) in %s.%s  Chips to burn: %s."
-                   % (len(packed), self.output_path, left_out,
-                      names or "none"))
+        names = ", ".join(burn) or "none"
+        self._log("Chips that changed: %s" % names, "success")
+        self._done(True, "Replaced %s in %s.%s  Chips to burn: %s."
+                   % (" and ".join([", ".join(what[:-1])] * (len(what) > 1)
+                                   + what[-1:]),
+                      self.output_path, left_out, names))
 
     def _encode(self, found, by_key, ends, changed):
         """``({sound key: its new bytes}, the plan they go by)``."""
@@ -383,7 +439,7 @@ class WritePipeline(_Pipeline):
 
 
 class RevertPipeline(_Pipeline):
-    """Decode the originals of some sounds again."""
+    """Decode the originals of some sounds and pictures again."""
 
     PHASES = REVERT_PHASES
 
@@ -395,12 +451,28 @@ class RevertPipeline(_Pipeline):
 
     def _run(self):
         self._set_phase(0)
-        _key, found = self._read(self.source, "Read source")
-        sounds = found.sounds()
-        ends, by_key = _ends(sounds), {s.key: s for s in sounds}
-        self._set_phase(1)
+        key = self._game(self.source, "Read source")
+        drawn = key + "/" + wpc_project.PICTURES_DIR
+        pictures = [r for r in self.rels if r.replace("\\", "/").startswith(
+            drawn + "/") and wpc_images.name_of(r)]
+        rest = [r for r in self.rels if r not in pictures]
         done = 0
-        for n, rel in enumerate(self.rels, 1):
+        if rest:
+            found = self._chips(self.source, key, "Read source")
+            sounds = found.sounds()
+            ends, by_key = _ends(sounds), {s.key: s for s in sounds}
+        self._set_phase(1)
+        if pictures:
+            try:
+                back = wpc_images.revert(
+                    self._rom(self.source, key, "Read source")[1],
+                    self.assets_dir, drawn, pictures)
+            except wpc_project.wpc_art.ArtError as e:
+                raise PipelineError("Restore", str(e))
+            for rel in set(pictures) - set(back):
+                self._log("%s is not in the source file." % rel, "warning")
+            done += len(back)
+        for n, rel in enumerate(rest, 1):
             self._check_cancel()
             sound = by_key.get(key_of(rel))
             if sound is None:
@@ -409,8 +481,8 @@ class RevertPipeline(_Pipeline):
             _write_wav(os.path.join(self.assets_dir, *rel.replace(
                 "\\", "/").split("/")), _decode(_tail(found, sound, ends))[0])
             done += 1
-            self._progress(n, len(self.rels), "Restoring")
-        text = "Restored %d original sound(s)." % done
+            self._progress(n, len(rest), "Restoring")
+        text = "Restored %d original file(s)." % done
         if done < len(self.rels):
             text += "  %d could not be restored." % (len(self.rels) - done)
         self._done(True, text)

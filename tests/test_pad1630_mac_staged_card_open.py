@@ -1,5 +1,5 @@
 """PAD-1630: on a Mac the multi-boot tools run from the copy of the rigs and
-the few package files ``multiboot_docker.stage_rig`` puts in the container,
+the app package ``multiboot_docker.stage_rig`` puts in the container,
 under a bare python3.  explorer.CardImage imports ``spike3`` inside a method
 (it asks every card whether it is a Spike 3 one as it opens it), so the
 module-level import check never saw it, and on v1.631.1 every Stern preview,
@@ -25,7 +25,7 @@ def staged(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "staged_repo", lambda: str(root))
     D.stage_rig(REPO)
     # not a checkout: nothing outside what was staged can be imported
-    assert not (root / "pinball_decryptor" / "plugins" / "stern" / "mode_write.py").exists()
+    assert not (root / "tests").exists() and not (root / "pinball_decryptor" / "webui" / "static").exists()
     card = tmp_path / "card.raw"
     with open(card, "wb") as fh:
         fh.truncate(4 << 20)
@@ -52,10 +52,22 @@ def _no_import_error(done):
     assert "ImportError" not in out and "ModuleNotFoundError" not in out, out
 
 
-def test_spike3_modules_are_staged():
-    for rel in ("pinball_decryptor/plugins/stern/spike3.py",
-                "pinball_decryptor/plugins/stern/spike3_keys.py"):
-        assert rel in D._PACKAGE_FILES
+def test_the_card_tool_finds_every_app_module_it_asks_for(staged):
+    """PAD-2842: used_copy.py was not staged, so every Spike 2 build on a Mac
+    stopped with "the card tools need the app's pinball_decryptor package";
+    nor was auto_update.py, which the tool goes without and does not say."""
+    root, _card = staged
+    done = _run(root, (
+        "import sys\n"
+        "sys.path.insert(0, 'tools/spike2_emu')\n"
+        "import mkmulticard as mk\n"
+        "print(mk._used_copy().__name__)\n"
+        "mk._stern_plugins()\n"
+        "from pinball_decryptor.plugins.stern import auto_update, editions, factory_volume, shader_profile\n"
+        "print('all there')\n"))
+    _no_import_error(done)
+    assert done.returncode == 0 and "all there" in done.stdout, done.stderr
+    assert "pinball_decryptor.core.used_copy" in done.stdout
 
 
 def test_selectmedia_opens_a_card_from_the_staged_tree(staged):

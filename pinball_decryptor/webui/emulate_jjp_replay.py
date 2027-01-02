@@ -82,6 +82,9 @@ class JJPReplayMixin(ClipMixin):
     """The card's RPCs on the Emulate JJP tab. Needs its ``set``, ``window``, ``_post``, ``_log``, ``_busy``,
     ``_last_up``, ``iso_path``, ``_attach_dongle``, ``_set_go`` and ``_release``."""
 
+    #: Guns N' Roses takes 60 ms for a picture at any speed, and is filmed at normal speed then (PAD-2803)
+    _CLIP_PACE = 1.3
+
     def _mr_init(self):
         self._mr = dict(zip="", games=[], sel=None, why="", isos=[], iso="", run=None, report=None, busy=False)
         self._mr_logs = None
@@ -274,6 +277,8 @@ class JJPReplayMixin(ClipMixin):
             line = raw.decode("utf-8", "replace").rstrip()
             if line:
                 self._log("JJP replay: " + line)
+            if "making the video again at normal speed" in line:
+                self._post(self._clip_again)
 
     def _mr_poll(self, paths):
         try:

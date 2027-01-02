@@ -24,6 +24,7 @@
 # (run_game.sh's SPK_GAME_SETTINGS), and the record goes to the P-ROC board through sppctl.py's socket.
 set -u
 T=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ASKED=("$@")
 REC=${1:?usage: spkreplayrun.sh <recording> [--slot N] [--after S] [--out DIR]}
 shift
 REC=${REC%/}
@@ -154,7 +155,8 @@ if [ -n "$CLIP" ]; then
     NS=()
     [ -n "$PROC" ] && NS=(--netns "$(cat "$PRIG/game.pid")")
     SPK_LAMPS_RIG=$RIG SPK_LAMPS_PROC=$PROC SPP_ROOT=$PROOT python3 -u "$S2/clipcap.py" --out "$SPOOL" \
-        --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump --from "${CLIP%%:*}" --to "${CLIP##*:}" \
+        --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump \
+        --speed "${PAD_CLIP_SPEED:-4}" --block "$RIG/padspeed" --from "${CLIP%%:*}" --to "${CLIP##*:}" \
         --x11 "$(cat "$RIG/display")" --x11-size "$(cat "$RIG/window")" ${NS[@]+"${NS[@]}"} \
         --pcm "$SPOOL/sound.*.wav" --pcm-fmt "$SPOOL/sound.fmt" --lamps "$T/spkcliplamps" > "$OUT/clip.log" 2>&1 &
     CLIPPER=$!
@@ -176,7 +178,8 @@ ts "$(tail -1 "$OUT/replay.txt")"
 if [ -n "$CLIPPER" ]; then
     # clipcap stops the replay itself once it has the stretch; a replay that failed leaves it nothing to wait for
     [ "$RC" = 0 ] || { sleep 2; kill "$CLIPPER" 2>/dev/null; }
-    if wait "$CLIPPER"; then RC=0; elif [ "$RC" = 0 ]; then RC=1; fi
+    wait "$CLIPPER"; CRC=$?
+    if [ "$CRC" = 0 ]; then RC=0; elif [ "$RC" = 0 ]; then RC=1; fi
     CLIPPER=""
     cat "$OUT/clip.log"
     cp "$SPOOL"/clip* "$OUT/" 2>/dev/null || { echo "spkreplayrun: the video's files could not be copied to $OUT" >&2; [ "$RC" = 0 ] && RC=1; }
@@ -195,5 +198,12 @@ else
 fi
 cp "$GLOG" "$OUT/mode.log" 2>/dev/null
 finish
+# PAD-2709: a PC that fell behind inside the stretch (clipcap.py BEHIND) gets the video the slow way, from the start
+if [ "${CRC:-0}" = 7 ] && [ "${PAD_CLIP_SPEED:-4}" != 1 ]; then
+    ts "this PC did not keep up; making the video again at normal speed"
+    rm -f "$OUT"/clip*
+    trap - INT TERM HUP
+    PAD_CLIP_SPEED=1 PAD_LABEL=$WHO exec bash "$T/spkreplayrun.sh" "${ASKED[@]}"
+fi
 ts "done (rig $SLOT given back); everything is in $OUT"
 exit $RC

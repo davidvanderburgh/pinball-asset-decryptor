@@ -21,6 +21,8 @@ import time
 import zipfile
 from dataclasses import dataclass
 
+from . import ext4_journal
+from .ext4_reader import Ext4Reader
 from .partition_image import PartitionImage
 
 FILE_MAX = 2 * 1024 * 1024
@@ -59,7 +61,9 @@ _GODOT = "/home/pinball/.local/share/godot/app_userdata/*"
 #: In step with the logs core.machine_care gets over the network (tests/test_pad2734_machine_logs.py), without those kept
 #: in memory only.  Never a login log, a shell history or a Wi-Fi settings file.
 PLACES = {
-    "spike3": Place(("/dump/**", "/connectivity/dump/**"), ("/connectivity",), ("/connectivity",)),
+    # /data: the multi-boot menu's own log (PAD-2793), the last start's and the one before
+    "spike3": Place(("/dump/**", "/connectivity/dump/**", "/data/padselect.log", "/data/padselect.log.1"),
+                    ("/connectivity",), ("/connectivity", "/data")),
     "jjp": Place(("/jjpe/temp/*.log*", "/jjpe/gen1/padmodes/build.json", "/jjpe/gen1/padmodes/version.txt",
                   "/var/log/syslog", "/var/log/syslog.1", "/var/log/kern.log", "/var/log/Xorg.0.log", "/var/log/dmesg"),
                  ("/jjpe",), ("/jjpe/temp", "/jjpe/perm"), True),
@@ -308,6 +312,9 @@ def save(source, zip_path, *, maker="", keyfile=None, log=None, progress=None, c
     try:
         img, label = _open(source, maker, keyfile)
         with img:
+            for reader in getattr(img, "_readers", {}).values():
+                if isinstance(reader, Ext4Reader):      # switched off at the wall: the newest lines are in its journal
+                    ext4_journal.replay(reader)
             files, lines, ours = collect(img, cancel, maker, label)
             looked = PLACES[maker].paths if maker in PLACES else ("/dump/**",)
     except CardLogsError as e:

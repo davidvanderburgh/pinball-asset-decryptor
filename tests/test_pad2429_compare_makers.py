@@ -45,6 +45,8 @@ def _places(maker):
     caps, top = registry.get_manufacturer(maker).capabilities, TOPS.get(maker, "game")
     clip = ".ogv" if maker == "bof" else ".mp4"
     pics = top + "/pics"
+    if maker == "williams":                             # PAD-2782: the folder its Images tab lists
+        pics = top + "/pictures"
     if maker == "spooky":
         from pinball_decryptor.plugins.spooky.unity import TEXTURES_DIR
         pics = "_extracted_assets/" + TEXTURES_DIR

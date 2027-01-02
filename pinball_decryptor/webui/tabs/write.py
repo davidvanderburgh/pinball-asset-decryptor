@@ -47,6 +47,13 @@ SEND_TIP = (
     "your network and restart its game: no SD card out. A game being "
     "played on it ends, and its screen shows PAD updating it. Needs "
     "remote access set up (Network tab) on the card the machine runs.")
+#: PAD-2784: a Stern machine's game picks new clips and same-size sounds up while it runs
+STERN_SEND_TIP = (
+    "Build the image, then copy only what changed onto the machine over "
+    "your network: no SD card out. New video clips, and new sounds that fit "
+    "where the old ones were, go in while the game runs. Any other change "
+    "ends a game being played and restarts the game. Needs remote access "
+    "set up (Network tab) on the card the machine runs.")
 EXPORT_TIP = (
     "Save this list — every file the next build will write, with its "
     "type and whether it already differs from the extract or is "
@@ -807,7 +814,7 @@ class WriteTab(QueueMixin, UsbMixin, TabService):
                         or medium),
             revert_cap=bool(has_replace
                             and self.window.cb.get("on_revert_all")),
-            send_tip=SEND_TIP,
+            send_tip=STERN_SEND_TIP if mfr.key == "stern" else SEND_TIP,  # parity: PAD-2784 each maker's game needs its own proof of what it reads again
             editable_hint=(EDITABLE_HINT if mfr.key == "bof" and g("write")
                            else ""),
             text_grow_cap=bool(g("replace_text") and g("write")

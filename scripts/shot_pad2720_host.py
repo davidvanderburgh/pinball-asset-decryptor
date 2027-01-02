@@ -10,6 +10,9 @@ from pinball_decryptor.webui.rpc import rpc  # noqa: E402
 from pinball_decryptor.webui.voices import VoicesMixin  # noqa: E402
 
 compat.messagebox.askyesno = lambda *a, **k: True
+for _kind in ("showinfo", "showwarning", "showerror"):          # nobody is there to close it: say it and go on
+    if not os.environ.get("PAD_SHOT_DIALOGS"):
+        setattr(compat.messagebox, _kind, lambda *a, **k: print("the app says:", *a, file=sys.stderr, flush=True))
 compat.simpledialog.askstring = lambda *a, **k: os.environ.get("PAD_SHOT_NAME", "Radio reporter")
 TAPE = []
 held = [False]

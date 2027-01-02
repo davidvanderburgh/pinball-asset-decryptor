@@ -4,10 +4,11 @@
  * the first version's program with this library in LD_PRELOAD. The program brings the boards and the screen up as
  * always, but its game stands still (the 6809 of Medieval Madness, Attack From Mars and Monster Bash through the
  * program's own "need override", Cactus Canyon's engine through its game loop hooks), so no coil fires and nothing
- * plays. The menu is drawn over the dot-matrix picture. When a version is chosen the settings chip is handed over
+ * plays; the sounds of the menu take the place of the program's (PAD-2794: what it hands SDL to play is ours while the
+ * menu is up). The menu is drawn over the dot-matrix picture. When a version is chosen the settings chip is handed over
  * (pad_boot_fram.h) and the program ends; start.sh then starts the version the chip belongs to.
  *
- *   $PAD_BOOT              the pad_boot folder: images.conf, first, nv/, log.txt
+ *   $PAD_BOOT              the pad_boot folder: images.conf, first, media/, nv/, log.txt
  *   PAD_BOOT_FINISH=1      no menu: only a change of settings that was cut short is carried through
  *
  * With no list, one version, or a program without the functions this needs, it ends at once: start.sh goes on.
@@ -25,6 +26,7 @@
 #include "vm_total.h"
 #include "vm_words.h"
 #include "pb_menu.h"
+#include "pb_sound.h"
 #include "pad_boot_fram.h"
 
 #define SETTLE_MS 500                /* the boards' first answers: what they read before this is not a press */
@@ -39,6 +41,7 @@ typedef void (*fn_v)(void);
 
 static char home[PF_PATH - 80], nvdir[PF_PATH - 70], first[PB_SLUG];
 static pb_t menu;
+static pbs_t sound;
 static int on, z5, finish_only;
 static int running;                  /* the program is in its main loop: before that the boards are not set up yet */
 static fn_ii get_sys;                /* emumm: a cabinet switch, bank and bit */
@@ -125,14 +128,16 @@ static int z5_loop(void) { running = 1; return 0; }
 /* ---- the settings chip, as the program's own sam_fram_load / sam_fram_write talk to it ---- */
 static void chip_open(void) { spi_cs(1); spi_setup(12000000); }
 
-static void chip_rd(uint8_t *buf, int n)
+static void chip_rd_at(int at, uint8_t *buf, int n)
 {
     int i;
     chip_open();
-    cs_on(); spi_x(3); spi_x(0); spi_x(0);
+    cs_on(); spi_x(3); spi_x(at >> 8 & 0xff); spi_x(at & 0xff);
     for (i = 0; i < n; i++) buf[i] = (uint8_t)spi_x(0);
     cs_off(); spi_done();
 }
+
+static void chip_rd(uint8_t *buf, int n) { chip_rd_at(0, buf, n); }
 
 static void chip_wr(int at, const uint8_t *p, int n)
 {
@@ -145,6 +150,65 @@ static void chip_wr(int at, const uint8_t *p, int n)
 }
 
 static const pf_chip chip = {chip_rd, chip_wr, say};
+
+/* ---- the sounds ---- */
+/* The programs mix their ROM's sounds far below full scale, each by its own amount, and scale them by the volume the
+ * operator set: 0 to 31, kept in the settings chip (12 from the factory). `top`: the loudest sample the menu may reach
+ * with the list's volume at 100 and the machine's at 12, so it sits beside the game's own sounds (measured, PAD-2794:
+ * tools/cgc_emu/MULTIBOOT.md). */
+static const struct { const char *data; int at, top, check; } LOUD[] = {
+    {"appdata", 0x1d5d, 1300, 1}, {"afmdata", 0x1d24, 1800, 1}, {"mbdata", 0x1ccf, 2400, 1}, {"ccdata", 0x016c, 480, 0}};
+#define LEVEL 12
+
+static void sounds(const char *conf, int n)
+{
+    int i;
+    pbs_load(&sound, &menu, conf, n);
+    for (i = 0; i < sound.n; i++) {
+        char path[PF_PATH];
+        int fd = pf_path(path, home, "media/", sound.clip[i].name) ? open(path, O_RDONLY) : -1, ok = 0;
+        if (fd >= 0) {
+            off_t size = lseek(fd, 0, SEEK_END);
+            void *p = size > 0 ? mmap(NULL, (size_t)size, PROT_READ, MAP_SHARED, fd, 0) : MAP_FAILED;
+            close(fd);
+            ok = p != MAP_FAILED && pbs_wav(&sound.clip[i], p, (uint32_t)size);
+        }
+        if (!ok) say("no sound from", sound.clip[i].name);
+    }
+}
+
+static void loudness(void)                                  /* on the main thread: it reads the settings chip */
+{
+    unsigned i, k = z5 ? 3 : 0;
+    uint8_t v[3];
+    int level = LEVEL;
+    for (i = 0; !z5 && i < 3; i++) if (!access(LOUD[i].data, F_OK)) k = i;
+    chip_rd_at(LOUD[k].at, v, 3);
+    if (!v[0] && !v[1] && !v[2]) level = LEVEL;              /* a blank chip: no game has written its settings yet */
+    else if (v[0] <= 31 && (!LOUD[k].check || v[0] + v[2] == 255)) level = v[0];
+    sound.gain = (int32_t)((int64_t)sound.vol * LOUD[k].top * level * 65536 / (100 * LEVEL * 32767));
+}
+
+typedef struct { int freq; uint16_t format; uint8_t channels, silence; uint16_t samples, pad; uint32_t size;
+                 void (*callback)(void *, uint8_t *, int); void *userdata; } sdl_spec;       /* SDL 1.2's */
+static int out_rate, out_ch;                                /* 0 channels: a form the menu does not play */
+
+static void play(void *user, uint8_t *b, int n)             /* SDL asks for the next piece, on its own thread */
+{
+    int i, frames = out_ch ? n / 2 / out_ch : 0;
+    (void)user;
+    memset(b, 0, (size_t)n);
+    while (frames > 0) {
+        int16_t lr[512], *o = (int16_t *)b;
+        int k = frames < 256 ? frames : 256;
+        pbs_mix(&sound, lr, k, out_rate);
+        for (i = 0; i < k; i++)
+            if (out_ch == 2) { o[2 * i] = lr[2 * i]; o[2 * i + 1] = lr[2 * i + 1]; }
+            else o[i] = (int16_t)((lr[2 * i] + lr[2 * i + 1]) / 2);
+        b += k * 2 * out_ch;
+        frames -= k;
+    }
+}
 
 /* ---- the buttons ---- */
 static int z5_switch(int linear)                            /* 1 = closed */
@@ -217,7 +281,8 @@ static void frame(uint32_t fb)
 {
     static uint8_t shade[VMD_W * VMD_H];
     static int64_t t0;
-    static int was, ready;
+    static int was, ready, sel, picked = -1;
+    static unsigned moves;
     int64_t now = now_ms();
     int b, i;
     if (!running) {
@@ -233,6 +298,8 @@ static void frame(uint32_t fb)
         menu.wait = 1;
         pb_open(&menu, owner[0] ? owner : "", now);
         if (!owner[0]) menu.sel = menu.from = menu.def;
+        sel = menu.sel;
+        loudness();
         say("menu", "up");
     }
     b = buttons();
@@ -241,11 +308,14 @@ static void frame(uint32_t fb)
         for (i = 0; i < 3; i++) if ((b & ~was) >> i & 1) pb_press(&menu, i, now);
         was = b;
         i = pb_step(&menu, now);
-        if (i >= 0) {
-            say("chosen:", menu.slug[i]);
-            if (!pf_swap(&chip, nvdir, first, menu.slug[i])) say("not started:", menu.slug[i]);
-            _exit(0);                                       /* start.sh starts whoever the settings chip belongs to */
-        }
+        if (i >= 0) picked = i;
+    }
+    if (menu.sel != sel) { sel = menu.sel; moves++; }
+    pbs_show(&sound, menu.sel, moves, picked >= 0);
+    if (picked >= 0 && pbs_done(&sound, now)) {             /* once its sound has played out */
+        say("chosen:", menu.slug[picked]);
+        if (!pf_swap(&chip, nvdir, first, menu.slug[picked])) say("not started:", menu.slug[picked]);
+        _exit(0);                                           /* start.sh starts whoever the settings chip belongs to */
     }
     pb_draw(&menu, shade, now);
     paint(fb, shade);
@@ -332,6 +402,28 @@ int drmModeSetCrtc(int fd, uint32_t crtc, uint32_t fb, uint32_t x, uint32_t y, u
     return real ? real(fd, crtc, fb, x, y, conns, n, mode) : -1;
 }
 
+/* the program's sound: what it would play is left out, ours goes to the speakers in the form it asked for */
+int SDL_OpenAudio(sdl_spec *want, sdl_spec *got)
+{
+    sdl_spec ours, *is;
+    int rc;
+    REAL(int, SDL_OpenAudio, sdl_spec *, sdl_spec *);
+    if (!real) return -1;
+    if (!on || !want) return real(want, got);
+    ours = *want;
+    ours.callback = play;
+    out_ch = 0;
+    rc = real(&ours, got);
+    if (rc) return rc;
+    want->size = ours.size;
+    want->silence = ours.silence;
+    is = got ? got : &ours;
+    out_rate = is->freq;
+    if (is->format == 0x8010 && is->freq >= 8000 && (is->channels == 1 || is->channels == 2)) out_ch = is->channels;
+    if (got) { got->callback = want->callback; got->userdata = want->userdata; }
+    return 0;
+}
+
 /* ---- at load ---- */
 static void stop(const char *why)
 {
@@ -382,5 +474,6 @@ __attribute__((constructor)) static void pad_boot_init(void)
               send_to("sam_fram_update", (void *)nothing);
     if (!ok) stop("a program this cannot hold still");
     mkdir(nvdir, 0755);
+    if (!finish_only) sounds(conf, n);
     on = 1;
 }

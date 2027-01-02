@@ -6723,6 +6723,8 @@ menu skips it, so this is the mode's own, on every title that takes a mode's scr
   the one highlighted. When its seconds run out the one highlighted is taken: it opens on the default, so a player who
   does nothing gets the default. A title with no Action button (The Beatles, Jurassic Park The Pin, Star Wars ELG) picks
   with Start.
+- **No button shots.** A game that names no flipper button shots (most Spike 3 builds) is read with `pm_input()`
+  instead, and `pm_input_hide` holds the buttons back. The menu works the same (PAD-2829).
 - **Its buttons are its own.** While it is open the runtime holds the menu's switches back from the game
   (`pm_button_hide`, PAD-1051's hider: the level byte reads released, the handler bits are held back), so Start adds no
   player on ball 1, Action launches no ball, a flipper press changes no lanes; the button shots (PAD-1403) still come.
@@ -8327,6 +8329,23 @@ mode's chapter, New Game Plus, a character unlocked for good. The runtime keeps 
       users <manager> <A> <B>          where the game keeps its players' Insider logins
 
   With the store off, `pm_saved_get` answers `dflt` and `pm_saved_put` does nothing (0).
+
+**Use it or start over (PAD-2829).** Play options' "Ask about saved progress" (`plugins/stern/saved_question.py`, the
+project's `saved_ask`) puts a small mode of the app's on the card, `saved_question.c`: the kit's flipper menu, YES / NO,
+for each player who has something saved, at their first ball with the ball still in the lane. The launch takes the
+answer shown (YES first); nobody answering for 15 s is YES. A player with nothing saved is not asked. A mode needs nothing for it:
+
+- Until the answer, `pm_saved_get` answers the saved values, a put is held in memory, and the modes' `game_start` and
+  `ball_start` events wait. The kit's menus wait too; one of your own asks `pm_start_busy()`.
+- YES: the held puts are kept and everything goes on as ever.
+- NO: that player starts over for this game. `pm_saved_get` answers `dflt` (then what this game puts),
+  `pm_saved_stamp(p)` changes, and nothing they put is written: the store stays as it was, and the next game asks again.
+- Player 0's values (`saved_all`) are everyone's: never asked about, never started over.
+- A login with something saved during a ball is asked at that player's next ball. Co-op's own picks come first.
+
+A mode can ask in its own look instead: call `pm_saved_ask(1)` every tick from the first (1 while the player up is to be
+asked now), answer with `pm_saved_use(player, 1 or 0)`; `pm_saved_using(player)` is 1 used, 0 started over, 2 not
+answered yet. mode.log has each step as `saved progress: ...`.
 
 **Blocks**: a variable's reset **never: saved, each player's** (`"saved"`) or **never: saved, for everyone**
 (`"saved_all"`) keeps it between games. It is read when the game starts (and again when a player logs in, or the

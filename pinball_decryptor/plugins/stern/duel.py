@@ -47,7 +47,8 @@ WHERE = ("Lets two machines of the same game race each other, over your network 
 
 def offered(mfr):
     """Whether *mfr*'s current platform can duel."""
-    # parity: Spike 2 first (PAD-2600). Another platform needs duel.h in its own runtime and a way to draw the lead
+    # parity: Spike 2 first (PAD-2600). Another platform needs duel.h in its own runtime and a way to draw the lead, and
+    # the duel in its live score posts for the race in the app (PAD-2806)
     return getattr(mfr, "key", "") == "stern" and getattr(mfr, "_era", "") == "spike2"
 
 

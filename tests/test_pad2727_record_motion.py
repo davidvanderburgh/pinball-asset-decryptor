@@ -9,7 +9,7 @@ import time
 import pytest
 
 from pinball_decryptor.core import video, video_record as vr, voice_record
-from tests.test_pad2344_clip_cut import _real_project, _tab
+from tests.test_pad2344_clip_cut import _makers, _real_project, _tab
 from tests.test_pad2602_video_record import _Mic, _drawn, _phase, drawn  # noqa: F401 (drawn is a fixture)
 from tests.test_webui_video import _rels, _scan, _wait
 from tests.webui_harness import web_app
@@ -60,10 +60,13 @@ def test_a_film_is_cut_at_its_length_and_the_live_picture_goes_on(drawn, tmp_pat
     assert _pictures(vr.finish(cap.film, str(tmp_path))) == 21
 
 
-@pytest.mark.parametrize("sound", [None, "Mic One"])
-def test_a_webcam_take_ends_by_itself_at_the_slots_length(tmp_path, drawn, mic, sound):  # noqa: F811
-    folder = _real_project(tmp_path)
-    with web_app(tmp_path, mfr="stern", era="spike2") as w:
+@pytest.mark.parametrize("mfr,era,sound", [("stern", "spike2", None), ("stern", "spike2", "Mic One"), ("stern", "spike3", "Mic One")]
+                         + [(m, None, "Mic One") for m in _makers() if m != "stern"])
+def test_a_webcam_take_ends_by_itself_at_the_slots_length(tmp_path, drawn, mic, mfr, era, sound):  # noqa: F811
+    """Every maker with Replace Video (PAD-2807), in the clips its games have."""
+    where = {"pedretti": "update/pinball/assets/fh2/videos/%s.mp4", "bof": "video/%s.ogv"}.get(mfr, "video/%s.mp4")
+    folder = _real_project(tmp_path, [where % n for n in "ab"])
+    with web_app(tmp_path, mfr=mfr, era=era) as w:
         rel = _rels(_scan(w, folder))[0]
         levels, kept = _heard(w, "video_mic_level"), _heard(w, "clip_kept")
         assert w.call("video.record_open", rel) is True

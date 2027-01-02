@@ -37,7 +37,7 @@ def godzilla(tmp_path):
 
 @pytest.mark.parametrize("mfr,pages", [
     ("stern", ["feed", "lights", "speaker", "wifi", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]),
-    ("jjp", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]), ("spooky", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]), ("bof", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]),
+    ("jjp", ["lights", "speaker", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]), ("spooky", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]), ("bof", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]),
     ("pb", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]), ("ap", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]), ("dp", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]),
     ("cgc", ["lights", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]), ("williams", [])])
 def test_each_maker_lists_the_pages_it_has(tmp_path, mfr, pages):
@@ -55,7 +55,7 @@ def test_a_spike_3_card_has_no_card_settings(tmp_path):
     with web_app(tmp_path, mfr="stern", era="spike3") as w:
         w.call("network.open_sub", "")
         w.drain()
-        assert [k for k in _keys(w) if k not in ("feed", "lights")] == ["remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]
+        assert [k for k in _keys(w) if k not in ("feed", "lights")] == ["speaker", "remote", "screen", "phone", "league", "live", "trophies", "twitch", "care"]
 
 
 def test_a_dot_follows_its_option(godzilla):

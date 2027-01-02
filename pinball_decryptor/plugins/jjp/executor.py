@@ -337,6 +337,14 @@ class WslExecutor(CommandExecutor):
         return False, wsl_unavailable_text(err)
 
 
+class RigExecutor(WslExecutor):
+    """The Linux the JJP emulator runs in (webui/rig.py ``rig_cmd_root``): the computer's own default one, which is
+    not always the one the app builds in.  Its kept games and its laid-over files are there (PAD-2785)."""
+
+    def _head(self):
+        return ["wsl.exe", "-u", "root", "--", "bash", "-c"]
+
+
 class NativeExecutor(CommandExecutor):
     """Native Linux, every command as ROOT: a JJP run loop-mounts the .iso and
     the game image and chroots into it, so nothing here works as the user.

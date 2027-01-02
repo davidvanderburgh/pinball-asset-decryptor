@@ -55,10 +55,10 @@ def _sha1_file(path):
     return h.hexdigest()
 
 
-def write_send_record(out, folder, game_key, changed, config, pad_modes, source, log):
+def write_send_record(out, folder, game_key, changed, config, pad_modes, source, log, package_modes=None):
     """The Send record beside the built update *out*, from the extract at *folder*: its *changed* files (rels,
     ``/``-separated), what *pad_modes* (formats' custom modes) put in the update, and PAD's own files.  Only with
-    remote access on: a Send needs it."""
+    remote access on: a Send needs it.  *package_modes*: {name: file mode} in a zip update."""
     d = remote_send_jjp.set_dir(out)
     shutil.rmtree(d, ignore_errors=True)
     if not (config and config.get('enabled')) or game_key not in ssh_spooky.TAKES:
@@ -75,10 +75,11 @@ def write_send_record(out, folder, game_key, changed, config, pad_modes, source,
         # PAD-2157: Rick and Morty's own update leaves every file of its game folder 750 (config/ 770)
         if game_key == 'rick_and_morty' and path.startswith(rm):
             return 0o770 if path.startswith(rm + 'config/') else 0o750
-        # Alice Cooper's sets none: a file keeps the mode PAD's package gave it, which is the file's own here
-        # (formats.create_zip stores each file as this computer reports it; 666 on Windows)
+        # Alice Cooper's sets none: a file keeps the mode it has in PAD's package, the maker's own (666) for a file
+        # of the game and this computer's for a new one (formats.plan_tree)
         if game_key == 'alice_cooper' and full is not None:
-            return os.stat(full).st_mode & 0o777
+            rel = os.path.relpath(full, folder).replace('\\', '/')
+            return (package_modes or {}).get(rel) or os.stat(full).st_mode & 0o777
         return mode
 
     def put(path, data, mode):

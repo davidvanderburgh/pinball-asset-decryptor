@@ -33,7 +33,13 @@ last=${!#}
 name=$(basename "$last" .upd | sed -e 's/^pbpp_//' -e 's/_game_/_/' | tr -c 'A-Za-z0-9_\n-' '_')
 key=$(for f in "$@"; do stat -c '%s-%Y' "$f"; done | md5sum | cut -c1-8)
 DEST=$PB_CACHE/$name-$key
-if [ -f "$DEST/.complete" ]; then
+# One start unpacks at a time; a second one of the same update waits and finds it done.  Two at once shared the .tmp
+# folder and left a copy with files missing that every later start trusted (PAD-2805).
+mkdir -p "$PB_CACHE"
+exec 9<"$PB_CACHE"
+flock -w 3600 9 || { echo "prepare.sh: another start is still unpacking" >&2; exit 3; }
+# (a .tmp inside it: one of those copies, so it is unpacked again)
+if [ -f "$DEST/.complete" ] && [ ! -e "$DEST/$name-$key.tmp" ]; then
     touch "$DEST/.complete"
     echo "build=$DEST"
     exit 0
@@ -64,7 +70,6 @@ esac
 
 need=0
 for f in "$@"; do need=$((need + $(stat -c %s "$f") / 1024 + 1)); done
-mkdir -p "$PB_CACHE"
 free=$(df -Pk "$PB_CACHE" | awk 'NR==2 {print $4}')
 if [ "$free" -lt "$need" ]; then
     echo "prepare.sh: need about $((need / 1024 / 1024)) GB free in $PB_CACHE, have $((free / 1024 / 1024)) GB" >&2
@@ -118,6 +123,7 @@ pb_loader "$DEST.tmp" || { rm -rf "$DEST.tmp"; exit 5; }
 echo "$title" > "$DEST.tmp/.pad_title"
 printf '%s\n' "$@" > "$DEST.tmp/.pad_sources"
 chmod -R a+rX "$DEST.tmp"
-mv "$DEST.tmp" "$DEST"
-touch "$DEST/.complete"
+touch "$DEST.tmp/.complete"
+rm -rf "$DEST"
+mv "$DEST.tmp" "$DEST" || exit 5
 echo "build=$DEST"

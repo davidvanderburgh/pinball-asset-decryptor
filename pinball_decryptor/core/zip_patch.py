@@ -1,4 +1,4 @@
-"""A zip written again with a few members changed, in one pass (PAD-2768).
+"""A zip written again with a few members changed, in one pass (PAD-2768, PAD-2811).
 
 An update that is a zip (American Pinball's .pkg, other makers' game code)
 mostly goes back as it came: one sound changed out of 5000 files.
@@ -38,6 +38,8 @@ _QUEUE = 16                     # ... and how many of those wait at most
 _READ = 1 << 20
 _SPOOL = 8 << 20                # a compressed file larger than this waits on disk, not in memory
 _WAIT = 0.2
+_CHECKERS = 4                   # threads that unpack the copied members to check them
+_UNCHECKED = 64 << 20           # ... and how many of their bytes may wait for that
 ZIP64_LIMIT = zipfile.ZIP64_LIMIT
 COUNT_LIMIT = zipfile.ZIP_FILECOUNT_LIMIT
 
@@ -95,6 +97,72 @@ def _from_source(info):
     m.date, m.attr, m.system = info.date_time, info.external_attr, info.create_system
     m.extra, m.comment = _unicode_path(info.extra), info.comment
     return m
+
+
+class PartialFile:
+    """The file *path*, made as ``<path>.partial`` and given its name once it is whole (PAD-2811): a build that stops
+    leaves the one that was there alone, which may be the original it is made from.  As a context manager: an
+    exception throws the partial away, a clean exit puts it in place (close every reader of *path* before that)."""
+
+    def __init__(self, path):
+        self.path, self.partial = path, path + ".partial"
+        if os.path.exists(path):                        # one that cannot be replaced says so now, not at the end
+            open(path, "r+b").close()
+        self._f = open(self.partial, "wb")
+        self.write, self.tell = self._f.write, self._f.tell
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, *_exc):
+        whole = False
+        try:
+            self._f.close()
+            if exc_type is None:
+                os.replace(self.partial, self.path)
+                whole = True
+        finally:
+            if not whole:
+                try:
+                    os.remove(self.partial)
+                except OSError:
+                    pass
+
+
+def case_twins(names, files):
+    """{name: the name in *files* it is the same file as}, for the zip *names* that differ from it only in case.
+
+    Rick and Morty's update holds ``E_close.mp4`` and ``e_close.mp4``, and the game asks for both.  A disk that
+    ignores case keeps one file of the two, which then is not one the person took out (PAD-2811).  *files*:
+    {name: full path} of what the folder lists; whether the disk ignores case is asked of those paths."""
+    low = {}
+    for name in files:
+        low.setdefault(name.casefold(), name)
+    twins = {}
+    for name in names:
+        listed = low.get(name.casefold())
+        if listed is None or name in files:
+            continue
+        full = files[listed]
+        try:
+            if os.path.samefile(full, full[:len(full) - len(name)] + name.replace("/", os.sep)):
+                twins[name] = listed
+        except OSError:
+            pass                                        # a disk that minds case: that file is gone
+    return twins
+
+
+def with_twins(names, files, same, replace):
+    """*files* ({name: path}), *same* (a set) and *replace* ({name: bytes}) with the :func:`case_twins` of *names* in
+    them: what becomes of the one file becomes of both names."""
+    files, same, replace = dict(files), set(same), dict(replace)
+    for name, listed in case_twins(names, files).items():
+        files[name] = files[listed]
+        if name in same or listed in same:              # as it was unpacked, so neither has been changed
+            same |= {name, listed}
+        if listed in replace:
+            replace.setdefault(name, replace[listed])
+    return files, same, replace
 
 
 class ZipPlan:
@@ -174,6 +242,12 @@ class ZipPlan:
         is None."""
         self._new(name, mode, date, stored).data = bytes(data)
 
+    def put_folder(self, name):
+        """A folder entry of its own; *name* without the slash at the end."""
+        name += "/"
+        self._new(name, 0, None, True).data = b""
+        self._members[name].attr = (0o40755 << 16) | 0x10
+
     def put_file(self, name, path, mode=None, date=None, stored=False):
         """The file *path* as the member *name*; it is read only as the zip is written."""
         st = os.stat(path)
@@ -205,7 +279,7 @@ class ZipPlan:
         todo = collections.deque(m for m in order if m.info is None)
         ahead = collections.deque()                 # the futures of the next members to pack, in order
         stop, fed = threading.Event(), queue.Queue(_QUEUE)
-        threads = threads or min(8, os.cpu_count() or 1)
+        threads = threads or min(16, os.cpu_count() or 1)
         reader = pool = None
 
         def go_on():
@@ -258,6 +332,8 @@ class ZipPlan:
                     done += m.size()
                     told(m.name)
                 directory.append((m, method, crc, csize, size, at))
+            if raws and isinstance(b := _next(fed, go_on), BaseException):      # the reader's last word
+                raise b
             where = out.tell() - start
             for e in directory:
                 out.write(_central(*e))
@@ -285,7 +361,9 @@ class ZipPlan:
                     pass
             return False
 
-        name = ""
+        from concurrent.futures import ThreadPoolExecutor
+        name, held, checks = "", 0, collections.deque()
+        pool = ThreadPoolExecutor(_CHECKERS, thread_name_prefix="zip-check") if check else None
         try:
             fp = self.src.fp
             for m in raws:
@@ -295,6 +373,7 @@ class ZipPlan:
                     raise ValueError("it is password protected")
                 left = info.compress_size
                 crc = _Crc(info) if check and info.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) else None
+                apart = [] if crc and left <= _UNCHECKED else None      # checked on the pool; a huge one as it goes
                 fp.seek(info.header_offset)
                 head = fp.read(30)
                 if len(head) < 30 or head[:4] != b"PK\x03\x04":
@@ -305,17 +384,33 @@ class ZipPlan:
                     b = fp.read(min(_CHUNK, left))
                     if not b:
                         raise ValueError("the file ends inside it")
-                    if crc:
+                    if apart is not None:
+                        apart.append(b)
+                    elif crc:
                         crc.add(b)
-                        if len(b) == left:          # before its last bytes go: no one waits for word after them
+                        if len(b) == left:
                             crc.done()
                     if not give(b):
                         return
                     left -= len(b)
+                if apart is not None:
+                    checks.append((name, info.compress_size, pool.submit(crc.all, apart)))
+                    held += info.compress_size
+                    while held > _UNCHECKED:
+                        name, n, f = checks.popleft()
+                        f.result()
+                        held -= n
+            while checks:
+                name, n, f = checks.popleft()
+                f.result()
+            give(b"")
         except Exception as e:                      # noqa: BLE001 - told to the writing thread, which raises it
             err = SourceError("%s: %s" % (name, e))
             err.__cause__ = e
             give(err)
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
 
 
 class _Crc:
@@ -334,6 +429,11 @@ class _Crc:
         while b:
             self._count(self.z.decompress(b, _CHUNK))
             b = self.z.unconsumed_tail
+
+    def all(self, chunks):
+        for b in chunks:
+            self.add(b)
+        self.done()
 
     def done(self):
         if self.z is not None:

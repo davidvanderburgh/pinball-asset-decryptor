@@ -187,7 +187,8 @@ class AesPkgWriter:
     throws the partial away, a clean exit puts it in place (close every reader
     of *path* before that)."""
 
-    def __init__(self, path, key=AP_AES_KEY):
+    def __init__(self, path, key=AP_AES_KEY, pad=b" "):
+        self._pad = pad                                 # a space, as pkgprocess does; Spooky's packages take a zero
         self.path, self.partial = path, path + ".partial"
         if os.path.exists(path):                        # one that cannot be replaced says so now, not at the end
             open(path, "r+b").close()
@@ -212,8 +213,8 @@ class AesPkgWriter:
         data = b"".join(self._buf)
         whole = len(data) - len(data) % 16
         rest = data[whole:]
-        if last and rest:                               # space-padded, as pkgprocess does
-            data, whole, rest = data + b" " * (16 - len(rest)), whole + 16, b""
+        if last and rest:
+            data, whole, rest = data + self._pad * (16 - len(rest)), whole + 16, b""
         self._buf, self._held = [rest] if rest else [], len(rest)
         if whole:
             self._f.write(self._aes.encrypt(memoryview(data)[:whole]))

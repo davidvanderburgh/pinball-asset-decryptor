@@ -74,8 +74,8 @@ The **?** in the top bar opens the tips for the tab you are on.
   Set how many plays or months each job lasts. When one is up, the row says what is due, and **Phone alerts** can tell your phone.
 - **Done** in the service log logs a job and starts its count again. Removing a machine deletes its log.
 - **Plays for the service log:** PAD reads them by itself where **Plays and coins** works. For any other machine, or one with no network, type the number the machine shows now and then.
-- **High scores** (Stern Spike 2 with remote access, on My machines and under **Machine care**): **Read the scores** lists them, to change the initials on one or remove it.
-  The machine is backed up first, and **Undo the last change** puts its scores, settings and audits back. The game's own scores can't be removed.
+- **High scores** (American Pinball, Barrels of Fun, Dutch Pinball, Jersey Jack, Pinball Brothers, Spooky and Stern Spike 2 and 3, with remote access, on My machines and under **Machine care**): **Read the scores** lists them, to change the initials on one or remove it.
+  The machine is backed up first, and **Undo the last change** puts it back. Some of the game's own scores can't be removed.
 - **Adding a machine:** add one by the card image it runs (a machine remote access found on
   your network is offered there), and tick "Check for new game code once a
   day" to hear when a newer build is out. **Check now** looks right away,
@@ -211,6 +211,7 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
   - **Pinball Brothers, Spooky, American Pinball, Barrels of Fun, Pedretti:**
     it is beside the file box on the **Select card** tab.
   - A Stern Spike 3 card is locked, so add its OTP key first.
+  - On a Spike 3 multi-boot card the zip also has the boot menu's log of its last two starts.
   - Rob Zombie, America's Most Haunted, Domino's and Jetsons keep no logs on
     their cards.
   - A Chicago Gaming machine that runs from the storage on its board keeps
@@ -1138,6 +1139,17 @@ Every player gets the same minutes of play, however often they drain.
 - **Change the minutes at the machine** with TIMED GAME in the service menu.
 - **Scores** of a timed game stay off the game's high scores and off Insider Connected. The score feed calls it a timed game, so League night and the mode leaderboards leave it out.
 
+### Ask about saved progress (Stern Spike 2 and 3)
+
+Custom modes can keep a player's progress between games, such as a story's
+chapter. This asks each player whether to use theirs.
+
+- **Make a mode that saves.** On the Modes tab, give a variable the reset **never: saved, each player's**. A player logged in to Insider Connected keeps their own progress. Everyone else's belongs to their player number.
+- **Switch the question on.** Tick **Ask about saved progress** on the Play options tab, then Write. It is off by default, and the option shows only when one of your modes saves progress.
+- **At the machine,** the question comes up at each player's first ball if they have something saved. Step with a flipper button, then press the Action button. Launching the ball also picks the answer shown, and Start still adds players.
+- **YES** carries on from what is saved. It is the answer shown first, and the one taken after 15 seconds.
+- **NO** starts that player from the beginning for this game. What was saved stays, and the next game asks again.
+
 ### Captions (Stern Spike 2 and 3)
 
 **Captions**, on the Play options tab, puts each callout's words on the game's
@@ -1174,6 +1186,11 @@ Pro 1.17; other games may differ a little from the machine.
 On Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and
 Dutch Pinball games, **Play** shows your own
 attract items.
+
+On Stern and Jersey Jack games each item can have a sound. Press the button
+that says **Silent** on its row and pick the clip's own sound or a sound file
+of yours. The sound stops when the item leaves the screen. On Jersey Jack
+games **Play** lets you hear it too.
 
 For a whole new game of your own, **Replace the game's attract** takes off
 every screen of the game's except its high score and champion screens, and
@@ -1358,7 +1375,11 @@ card image with every change since the extract, from every session.
 - **Card picture:** while a card is flashed or saved, a picture of it beside the progress bar fills in. It shows skipped parts and the check apart from the write.
 - **Send picture:** while a card is sent to a machine, a picture of the machine beside the progress bar fills in. Amber dots were sent, blue ones were already on the machine. A send that stops leaves the picture as it was, so you can see how far it got.
 - **Card images in Windows:** a tip under the progress bar offers **Turn on**, which adds Compact, Move and Copy with PAD to a right-click on a card image. Close it to hide it for good.
-- **Send to machine** (Stern Spike 2 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed. When that is only video clips, and sounds that fit where the old ones were, they go in while the game runs: it is not stopped or restarted, and each new clip or sound is there the next time it plays. A clip the game has loaded at that moment shows its new picture once another clip has played in its place. Any other change ends a game being played and restarts the game, and the log says which change it was. Any other image of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
+- **Send to machine** (Stern Spike 2 and Spike 3 cards built with Remote access on; also a card on the Network tab) sends the changes to a machine over remote access, without taking the card out. A PAD build goes up as just what changed.
+- **Send while the game runs:** when a build changes only video clips, and sounds that fit where the old ones were, they go in while the game runs: it is not stopped or restarted, and each new clip or sound is there the next time it plays.
+- **What you see after a live Send:** a clip the game has loaded at that moment shows its new picture once another clip has played in its place.
+- **Any other change** ends a game being played and restarts the game, and the log says which change it was.
+- **Any other image** of the same layout is sent in full and the machine reboots. The machine's own data, dump and connectivity folders are never touched, and system files are replaced by copy and rename, never in place.
 - **Wi-Fi start-up** (Network tab, Stern Spike 2) makes a machine on a USB Wi-Fi adapter join your Wi-Fi at the first attempt when it starts, in place of the minutes of failed tries the shipped set-up can take. It is one settings file on the card; the network, password and band stay as they are.
 - **Machine health** (Network tab, under **Machine care**, every machine with Remote access) shows the machine's switches, coils and how busy it is.
   It changes nothing on the machine. Some games send fewer readings, and the page says so.
@@ -1465,9 +1486,11 @@ card image with every change since the extract, from every session.
   The machine offers the week's mode, and shows its leader and last week's winner between games.
 - **Speaker** (Network tab) plays music from your phone through the machine while nobody is playing it.
   Tick it, Write the card, then pick the machine in the AirPlay list, or on Android in an app that plays to
-  DLNA speakers, such as BubbleUPnP. It works on Stern Spike 2 games, and the music stops at Start.
+  DLNA speakers, such as BubbleUPnP. It works on Stern Spike 2 and Spike 3
+  games and on most Jersey Jack games, and the music stops at Start.
 - **Also play over Bluetooth** (Speaker page) plays any app on the phone, Spotify too, with no home network.
-  The machine needs a USB Bluetooth adapter, such as a TP-Link UB500.
+  A Spike 2 machine needs a USB Bluetooth adapter, such as a TP-Link UB500. A Spike 3 or Jersey Jack machine can use
+  its own Bluetooth, or an adapter.
 - **Show a light show on the screen while music plays** (Speaker page) moves bars and a pinball to the beat.
 - **Room lights** (Network tab) makes smart lights in the room follow the game.
   They dim at the start, pulse in multiball, flash on a jackpot and go back to how they were after the game.

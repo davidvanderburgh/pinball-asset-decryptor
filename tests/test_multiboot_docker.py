@@ -869,6 +869,7 @@ def test_staging_includes_stern_multiboot_leaf_modules(mac, monkeypatch):
     modules = D._package_modules(repo_root)
     assert "pinball_decryptor/core/used_copy.py" in modules
     assert "pinball_decryptor/plugins/stern/auto_update.py" in modules
+    assert "pinball_decryptor/core/zip_patch.py" in modules      # PAD-2811: Spooky's formats.py writes with it
     for rel in modules + ["tools/spike2_emu/modes/sdk/room_lights.h"]:
         assert os.path.isfile(os.path.join(staged, rel)), rel
     copied = []

@@ -198,7 +198,7 @@ encryption. The app opens all three; you get the game's asset tree.
   copies** replaces them all.
 - **Decode DMD scenes to PNG/MP4** (MM / AFM / MB, experimental) renders
   the WPC ROM's stills, animations and fonts as big pictures. They are for
-  viewing only. To change a picture, use the ones in `dmd_pictures/`. Cactus Canyon's art animations render through a
+  viewing only, so change the ones in `dmd_pictures/` instead. Cactus Canyon's art animations render through a
   colour dot-matrix shader.
 
 ### Building and flashing a card

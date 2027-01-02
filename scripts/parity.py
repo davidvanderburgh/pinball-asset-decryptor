@@ -471,11 +471,23 @@ def _mac_emulator(mfr):
 
 
 
+def _high_scores(mfr):
+    if mfr.key == "stern":                      # parity: dispatch, the reader takes Spike 2 and Spike 3's tables
+        return _on(mfr, "spike2", "spike3")
+    from pinball_decryptor.core import machine_scores
+    return machine_scores.offered(mfr.key)
+
+
 def _audits(mfr):
     from pinball_decryptor.core import machine_audits
     if mfr.key == "stern":                      # parity: dispatch, Stern's reader is Spike 2 and Spike 3's
         return _on(mfr, "spike2", "spike3")
     return machine_audits.offered(mfr.key)
+
+
+def _attract_sounds(mfr):
+    """PAD-2836: Stern's items carry a sound (PAD-1747); of the shared page's makers, JJP's do."""
+    return _on(mfr, "spike2", "spike3") or mfr.key == "jjp"     # parity: PAD-2836 the other runtimes play silent items
 
 
 CORE_ROWS = [
@@ -484,12 +496,13 @@ CORE_ROWS = [
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Plays and coins report", _audits),       # PAD-2603 Spike 2, PAD-2628 Spike 3 and six makers
-    ("Change or remove a high score", lambda m: _on(m, "spike2")),       # PAD-2715
+    ("Change or remove a high score", _high_scores),       # PAD-2715 Spike 2, PAD-2798 the others
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Attract items with sound", _attract_sounds),        # PAD-1747 Stern, PAD-2836 JJP
     ("Mode boards", _mode_boards),
     ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF
@@ -572,6 +585,7 @@ CORE_ROWS = [
     ("Translite", _core("translite")),           # PAD-2713 the same
     ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Timed game", _timed_game),                 # PAD-2778 Stern Spike 2 first
+    ("Ask about saved progress", lambda m: _on(m, "spike2", "spike3")),     # PAD-2829
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -618,6 +632,7 @@ CORE_ROWS = [
     ("Own high scores for a game on a multi-boot",                              # PAD-2500
      lambda m: _boot_menu(m, lambda be: be.keeps_apart or be.own_stores)),
     ("Boot menu on the network", lambda m: _boot_menu(m, lambda be: be.menu_network)),      # PAD-2500
+    ("Boot menu with music and sounds", lambda m: _boot_menu(m, lambda be: be.sound)),      # PAD-2793, PAD-2794 CGC and Spike 1
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
@@ -734,6 +749,8 @@ CANT = [
      "these games have no Replace Images, so there is no animation to pick"),
     ("Timed game", {"CGC", "Pedretti", "Spike 1"},
      "a mode there is made of rules beside the game's own program, which keeps the start of a game and the end of a ball"),
+    ("Ask about saved progress", {"CGC", "Pedretti", "Spike 1"},
+     "our modes can't tell which player is signed in there, so there is no saved progress to ask about"),
     ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
     ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
     ("Ball save with its light, grace and limit in a mode", {"CGC", "Pedretti", "Spike 1"},
@@ -751,7 +768,6 @@ CANT = [
     ("Emulator starts without a boot after an edit", {"JJP"},
      "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
      "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
-    ("Emulate your changes without a Write", {"JJP"}, "its game runs from the install ISO with its USB key"),
     ("Emulate your changes without a Write", {"CGC", "Spike 1"},
      "a Write there changes the card image in place, so there is no update to build and unpack again"),
     ("Rewind in the emulator", {"JJP"},
@@ -761,6 +777,10 @@ CANT = [
      "the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628)"),
     ("Plays and coins report", {"Spike 1"},
      "the machine has no network, so its counts can't be read over remote access (PAD-2628)"),
+    ("Change or remove a high score", {"CGC"},
+     "the game keeps its scores in a memory chip on its own board, not in a file (PAD-2798)"),
+    ("Change or remove a high score", {"Spike 1", "Pedretti"},
+     "the machines have no remote access, so nothing can read or change their scores (PAD-2798)"),
     ("Plays and coins report", {"Pedretti"},
      "the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628)"),
     ("Remote buttons", {"Pedretti"},
@@ -799,7 +819,7 @@ CANT = [
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
       for row in ("Recover the games off a multi-boot", "Multi-boot games named on My machines", "Multi-boot updated from My machines",
                   "Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot",
-                  "Boot menu on the network", "Boot menu shown on Select card",
+                  "Boot menu on the network", "Boot menu with music and sounds", "Boot menu shown on Select card",
                   "A multi-boot picked on Extract opens in Multi-boot")),
     *((row, {"DP"}, "The Big Lebowski hands its one database from version to version, so settings and scores follow "
                     "the player to every build (PAD-2500)")
@@ -921,7 +941,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Record a clip", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie", "Music from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

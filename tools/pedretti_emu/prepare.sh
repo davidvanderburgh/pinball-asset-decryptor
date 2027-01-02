@@ -15,12 +15,16 @@ ZIP=${1:-}
 name=$(basename "$ZIP" .zip | tr -c 'A-Za-z0-9_\n-' '_')
 key=$(stat -c '%s-%Y' "$ZIP" | md5sum | cut -c1-8)
 DEST=$PED_CACHE/$name-$key
+# One start unpacks at a time; a second one of the same update waits and finds it done.  Two at once shared the .tmp
+# folder and left a copy with files missing that every later start trusted (PAD-2805).
+mkdir -p "$PED_CACHE"
+exec 9<"$PED_CACHE"
+flock -w 3600 9 || { echo "prepare.sh: another start is still unpacking" >&2; exit 3; }
 if [ -f "$DEST/.complete" ]; then
     touch "$DEST/.complete"
     echo "build=$DEST"
     exit 0
 fi
-mkdir -p "$PED_CACHE"
 need=$(python3 "$PED_TOOLS/totan.py" size "$ZIP") || exit 4
 free=$(df -Pk "$PED_CACHE" | awk 'NR==2 {print $4}')
 if [ "$free" -lt $((need / 1024 + 65536)) ]; then

@@ -2119,6 +2119,8 @@
 "these {} lines": "diese {} Sätze",
 "this line": "diesen Satz",
 "This project has no callouts to listen to yet.": "Dieses Projekt hat noch keine Ansagen zum Anhören.",
+"None of the callouts could be listened to. Their original sounds are missing from this project folder. Extract the game again to get them back.": "Keine der Ansagen konnte angehört werden. Ihre Originalklänge fehlen in diesem Projektordner. Extrahieren Sie das Spiel erneut, um sie zurückzubekommen.",
+"None of the callouts could be listened to. They hold no sound the app can read.": "Keine der Ansagen konnte angehört werden. Sie enthalten keinen Ton, den die App lesen kann.",
 "Type what it says": "Eingeben, was gesagt wird",
 "Unsorted": "Nicht zugeordnet",
 "Unsorted ({})": "Nicht zugeordnet ({})",
@@ -19344,5 +19346,14 @@
 "**New video mode**, then **Describe it**: type what happens, like \"a speedboat chases smugglers through a stormy harbor for {} seconds, dodging mines\", and click **Plan it**. PAD picks the kind of game (chase, aim and fire, boss fight, button mash, tug of war, rhythm or dodge), sets its numbers, and says who and what is in it. Words it has no use for are marked before anything is painted.": "**Neuer Videomodus**, dann **Beschreiben**: Schreiben Sie, was passiert, zum Beispiel \"ein Schnellboot jagt {} Sekunden lang Schmuggler durch einen stürmischen Hafen und weicht Minen aus\", und klicken Sie auf **Planen**. PAD wählt die Art des Spiels (Verfolgung, Zielen und Schießen, Bosskampf, Tastenhämmern, Tauziehen, Rhythmus oder Ausweichen), stellt die Zahlen ein und sagt, wer und was darin vorkommt. Wörter, mit denen PAD nichts anfangen kann, sind markiert, bevor etwas gemalt wird.",
 "Change any line of the plan, then click **Make it**. PAD paints each picture, cuts it out, makes the sounds, and opens the game in the editor. Press **Play** to try it with the keyboard.": "Ändern Sie jede Zeile des Plans, wie Sie möchten, und klicken Sie auf **Erstellen**. PAD malt jedes Bild, schneidet es aus, macht die Töne und öffnet das Spiel im Editor. Mit **Abspielen** probieren Sie es mit der Tastatur aus.",
 "**Stop** ends it early and keeps the game with what is done: the other pictures stay drawn shapes. It all runs on this PC. The first time, it downloads the models it needs and says how large they are.": "**Stopp** beendet es vorzeitig und behält das Spiel mit dem, was fertig ist: Die anderen Bilder bleiben gezeichnete Formen. Alles läuft auf diesem PC. Beim ersten Mal lädt PAD die nötigen Modelle herunter und sagt, wie groß sie sind.",
-"New video mode": "Neuer Videomodus"
+"New video mode": "Neuer Videomodus",
+"A Spike {} machine needs a USB Bluetooth adapter, such as a TP-Link UB{}. A Spike {} or Jersey Jack machine can use its own Bluetooth, or an adapter. Tick the box and Write the card.": "Ein Spike-{}-Flipper braucht einen USB-Bluetooth-Adapter, etwa einen TP-Link UB{}. Ein Spike-{}- oder Jersey-Jack-Flipper kann sein eigenes Bluetooth oder einen Adapter nutzen. Setze den Haken und schreibe die Karte.",
+"Extract the game or open its project folder first: the speaker is set up for that project.": "Extrahiere zuerst das Spiel oder öffne seinen Projektordner: Der Lautsprecher wird für dieses Projekt eingerichtet.",
+"Pick a Jersey Jack game's card first: the speaker goes on the machine with that game's modes.": "Wähle zuerst die Karte eines Jersey-Jack-Spiels: Der Lautsprecher kommt mit den Modi dieses Spiels auf den Flipper.",
+"Plays any app on the phone, Spotify too, with no home network.": "Spielt jede App auf dem Handy, auch Spotify, ganz ohne Heimnetz.",
+"The machine needs Bluetooth: its own, or a USB Bluetooth adapter.": "Der Flipper braucht Bluetooth: sein eigenes oder einen USB-Bluetooth-Adapter.",
+"The machine needs a USB Bluetooth adapter, such as a TP-Link UB{}.": "Der Flipper braucht einen USB-Bluetooth-Adapter, etwa einen TP-Link UB{}.",
+"The speaker could not be set up: {}": "Der Lautsprecher konnte nicht eingerichtet werden: {}",
+"The speaker does not work on {}: the app cannot see when its games end.": "Der Lautsprecher funktioniert nicht bei {}: Die App erkennt nicht, wann die Spiele dort enden.",
+"The speaker is not in this build: the app does not know this version of the game.": "Der Lautsprecher ist nicht in diesem Build: Die App kennt diese Version des Spiels nicht."
 }

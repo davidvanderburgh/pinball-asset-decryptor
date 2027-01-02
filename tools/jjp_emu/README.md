@@ -211,6 +211,24 @@ be re-run from a known state forever, and a bad run cannot corrupt it.
 The upper is also free instrumentation: `find $JJP_OVL/up -newer <stamp>` is an
 exact list of everything a run touched.
 
+## The open project over the original game (PAD-2785)
+
+Start on the Emulate tab plays the app's open project with no Write.  The changed
+files are made the way a Write makes them, then kept as one more read-only folder
+between the restored game and the jail's scratch layer:
+
+    <kept game>/edits<slot>/tree         the changed files, where the game has them
+    <kept game>/edits<slot>/index.json   what each was made from
+
+1. `project.sh <ISO> <out.json>` restores the game if it has to, and says what the
+   layer holds.  The app then makes only the files that are missing or changed.
+2. `PAD_PROJECT=<folder> watch.sh <ISO>` checks that folder's list against the
+   layer, lays over what differs (`layer.py`), and hands `jail.sh` the layer as
+   `JJP_LAYER`.  Exit 16: it could not.
+
+The kept game and the ISO are never written.  Settings and scores stay from one
+start to the next.  A start with no `PAD_PROJECT` has no layer.
+
 ## Traps already paid for
 
 * **`pgrep -f /jjpe/gen1/Wonka/game` matches nothing.** The game runs as

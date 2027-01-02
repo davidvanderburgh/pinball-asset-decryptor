@@ -2200,9 +2200,10 @@ HELP_CONTENT = {
             "choice in the lead. On a tie, PAD draws the winner at random. The machine needs its score feed set to this computer and "
             "sending during the game. A Chicago Gaming card also needs at least one of your custom modes. Stern Spike 1 "
             "machines, Pedretti machines and Alice's Adventures in Wonderland can't take votes.",
-            "- **Machine care** has the machine's health, logs, recorded games and backups. On a Stern Spike 2 machine, "
-            "**Read the scores** lists its high scores: change the initials on one, or remove it. The machine is "
-            "backed up first, and **Undo the last change** puts it back.",
+            "- **Machine care** has the machine's health, logs, recorded games and backups. **Read the scores** "
+            "lists the machine's high scores: change the initials on one, or remove it. The machine is backed up first, and "
+            "**Undo the last change** puts it back. Chicago Gaming machines keep their scores in a chip on the game board, so "
+            "theirs can't be changed.",
             "Set up what you want on the first four, then Write the card. None of them changes a score: a card with "
             "only these stays on Insider Connected.",
         ]),
@@ -2368,7 +2369,8 @@ HELP_CONTENT = {
             "free version stops that after 15 minutes. Spotify can't be sent this way.",
             "**Also play over Bluetooth** lets a phone connect to the machine directly. It plays any app on the phone, "
             "Spotify too, and needs no home network. Off by default.\n\n"
-            "- Plug a USB Bluetooth adapter into the machine, such as a TP-Link UB500. Tick the box and Write the card.\n"
+            "- A Spike 2 machine needs a USB Bluetooth adapter, such as a TP-Link UB500. A Spike 3 or Jersey Jack machine can "
+            "use its own Bluetooth, or an adapter. Tick the box and Write the card.\n"
             "- Open the phone's Bluetooth settings, pick the machine, then play music in any app.\n"
             "- When a game starts the machine lets go of the phone. After the game it connects to the same phone again.",
             "**Show a light show on the screen while music plays** puts bars and a pinball on the machine's screen that "
@@ -2861,7 +2863,8 @@ HELP_CONTENT = {
     "Attract": [
         ("Play",
          "**Play** shows the attract mode screen by screen and lights the row on show. The arrows step one "
-         "screen back or on. The preview has no sound."),
+         "screen back or on. The preview has no sound, except on Jersey Jack games, where it plays the sounds you "
+         "picked."),
         ("What it's for",
          "Stern Spike 2. Put your own photos, clips and text cards between the screens the game shows in "
          "attract mode, each for as long as you like. The page lists the game's own attract screens in "
@@ -2876,7 +2879,7 @@ HELP_CONTENT = {
          "- **seconds**: how long it stays up. A clip at 0 plays to its end.\n"
          "- **Sound**: what plays while it is up. **Silent**, a clip's **own sound**, or **a sound file** "
          "of yours (music under a photo or a text card). The sound stops when the item ends. The attract "
-         "flipper sounds stay quiet while it plays.\n"
+         "flipper sounds stay quiet while it plays. Works on Jersey Jack games too.\n"
          "- A screen marked **at times** shows only now and then (after a game, or with one of the game's "
          "settings on); your items next to it show every time round.\n"
          "- Photos and clips are made into the game's clip format when the card is built, with your color "
@@ -5415,7 +5418,8 @@ _PLAY_PROJECT = (
     "- The first Start of a game unpacks the original, which can take a few minutes. The original is never "
     "changed.\n"
     "- Another file picked in the field plays as it is. **Play the project** goes back to your project's game.")
-for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti"):
+for _tab in ("Emulate AP", "Emulate BoF", "Emulate Spooky", "Emulate PB", "Emulate DP", "Emulate Pedretti",
+             "Emulate JJP"):
     HELP_CONTENT[_tab].insert(2, _PLAY_PROJECT)
 
 # The Image Info WINDOW (the "Info" button beside the Extract / Write image
@@ -6504,7 +6508,8 @@ JJP_MODES_HELP = [
         "machine. The first time for an ISO, the mode runtime is built for it in the app's "
         "Linux first (as administrator); after that Try it starts at once. Changed a mode? "
         "Press Try it again: a running game is stopped and started again with the change. The "
-        "Emulate tab's own Start button runs the stock game, without your modes. The purple "
+        "Emulate tab's own Start button plays your open project: every change a Write would "
+        "put in, your modes too. The purple "
         "key is needed, as for any JJP game in the emulator.",
         WATCH_TIP,
         BOT_HELP,

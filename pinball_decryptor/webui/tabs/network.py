@@ -140,6 +140,12 @@ def _game_name(game):
     """``deadpool_le`` -> ``Deadpool LE`` (PAD-1427: the card's game folder, said as a title)."""
     if not game:
         return ''
+    from ...core import net_look, trace_record
+    # PAD-2798: the other makers' machines name their game in one word ("GunsNRoses", "lab", "tbl")
+    known = (trace_record.TITLE_NAMES.get({'tbl': 'big_lebowski', 'lab': 'labyrinth'}.get(game, game))
+             or net_look.JJP_TITLES.get(game.lower()))
+    if known:
+        return known
     words = game.replace('-', '_').split('_')
     return ' '.join(w.upper() if w.lower() in ('le', 'pro', 'prem', 'se', 'ce') else w.capitalize()
                     for w in words if w)
@@ -731,6 +737,7 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             self._publish_online(project)
             self._publish_boards()
             self._publish_lights()
+            self._publish_speaker()
             self._publish_subs()
 
     def _title_online(self):
@@ -2379,9 +2386,15 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             view, back = machine_scores.change(m, stamp, table, line, initials,
                                                keep=machine_backups.keep_of(
                                                    getattr(getattr(self.window, 'app', None), '_settings', None) or {}))
-            self._scores_back.setdefault(address, []).append(back)
+            # PAD-2798: only so many backups are kept; a change whose backup is gone can't be undone
+            self._scores_back[address] = [b for b in self._scores_back.get(address) or [] if os.path.isfile(b['path'])] + [back]
             return view
         return self._scores_job('Changing the scores', work, done)
+
+    @staticmethod
+    def _score_words(row):
+        """A line's players and score as the list shows them."""
+        return '/'.join(row['initials']).strip() or 'No name', row.get('shown') or format(row['score'], ',')
 
     @rpc
     def scores_read(self):
@@ -2396,22 +2409,22 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             return False
         name, row = got
         now, team = '/'.join(row['initials']), len(row['initials']) > 1
-        ask = '%s, %s, %s.\n\n%s\n\n%s' % (
-            name, now, format(row['score'], ','),
-            'Type the %d players with / between them, 1 to 3 letters or digits each.' % len(row['initials']) if team
-            else 'Type 1 to 3 letters or digits.', SCORES_RESTART)
+        rule, says = self.get('scores')['names'], self.get('scores')['says']
+        ask = '\n\n'.join(filter(None, (
+            '%s, %s, %s.' % (name, *self._score_words(row)),
+            rule['team'] % len(row['initials']) if team else rule['said'], says.get('rename'), SCORES_RESTART)))
         text = now
         while True:
             text = compat.simpledialog.askstring('Change the initials', ask, initialvalue=text)
             if text is None:
                 return False
-            initials = machine_scores.typed(text, len(row['initials']))
+            initials = machine_scores.typed(text, len(row['initials']), rule)
             if initials:
                 break
         if initials == row['initials']:
             return False
         return self._change_score(stamp, table, line, initials, 'Changed %s to %s. The game has started again.'
-                                  % (now, '/'.join(initials)))
+                                  % (self._score_words(row)[0], '/'.join(initials)))
 
     @rpc
     def score_remove(self, stamp, table, line):
@@ -2420,15 +2433,17 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         if not got:
             return False
         name, row = got
-        who, more = '/'.join(row['initials']), len(self.get('scores')['tables'][table]['lines']) > 1
+        (who, score), says = self._score_words(row), self.get('scores')['says']
+        more = len(self.get('scores')['tables'][table]['lines']) > 1
         if not compat.messagebox.askyesno(
                 'Remove the score', '%s, %s, %s.\n\nRemove it from the machine? %s\n\n%s' % (
-                    name, who, format(row['score'], ','),
-                    "The scores below it move up and the game's own score fills the last place." if more
-                    else "The game's own score takes its place.", SCORES_RESTART), icon='warning'):
+                    name, who, score,
+                    says.get('remove') or "The scores below it move up and the game's own score fills the last place."
+                    if more else says.get('remove_one') or "The game's own score takes its place.", SCORES_RESTART),
+                icon='warning'):
             return False
         return self._change_score(stamp, table, line, None, 'Removed %s, %s. The game has started again.'
-                                  % (who, format(row['score'], ',')))
+                                  % (who, score))
 
     @rpc
     def scores_undo(self):
@@ -2442,8 +2457,8 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             return False
 
         def work(m, _address):
-            view = machine_scores.undo(m, backs[-1])
-            backs.pop()
+            view = machine_scores.undo(m, backs[-1], backs[:-1])
+            backs[:] = [b for b in backs[:-1] if os.path.isfile(b['path'])]
             return view
         return self._scores_job('Undoing the change', work, 'The scores are as they were before the change.')
 

@@ -384,9 +384,8 @@ def test_ap_package_leaves_out_the_apps_own_files(tmp_path):
         assert zf.read("assets/dmd/ACK.png") == b"new"
 
 
-@pytest.mark.parametrize("key", ["williams"])
-def test_rom_drawn_makers_have_no_images_tab(key):
-    assert not _mfr(key).capabilities.replace_image
+def test_williams_pictures_go_back_into_the_game_rom():
+    assert _mfr("williams").capabilities.replace_image      # PAD-2782
 
 
 def test_cgc_decoded_pictures_are_not_strays(tmp_path, monkeypatch):

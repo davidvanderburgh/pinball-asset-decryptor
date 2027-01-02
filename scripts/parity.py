@@ -702,7 +702,7 @@ NATIVE = [
 #: that lists its platforms by hand (_on) does not: the ticket that ships it adds
 #: them to the row. Either way the ticket takes its entry off here and off PARTLY;
 #: stale() finds the ones that did not, and a test fails on them.
-PORTS = {"A clip as a dot-matrix animation": [("PAD-2782", ["WPC"])]}
+PORTS = {}
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
 NOT_YET = [("Room lights", ["Spike 1", "SAM", "Whitestar"])]     # PAD-2529: Stern's adapter is Spike 2 and Spike 3's

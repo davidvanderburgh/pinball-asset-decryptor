@@ -73,7 +73,7 @@ class DotClipMixin:
             last = min(last, first + int(round(3 * pace)) - 1)
         self._dc = {"name": fr.name, "rel": rel, "rels": rels, "project": self._scan_dir, "size": size, "n": 0,
                     "ask": 0, "source": "", "greys": None, "made": None, "saving": False,
-                    "shades": self.mfr.dot_shades()}
+                    "shades": self.mfr.dot_shades_of(self._scan_dir, fr.name)}
         self.set(dot_clip={"rel": rel, "name": fr.name, "sw": size[0], "sh": size[1], "count": len(rels),
                            "shades": self._dc["shades"], "first": first, "last": last, "many": len(rels) > MANY,
                            "pace": round(pace, 2), "known": bool(known), "busy": False, "error": "", "file": "",
@@ -309,9 +309,9 @@ class DotClipMixin:
                  % (job["name"], len(rels), job["source"], opts["start"], opts["end"], opts["pace"],
                     ", the whole part fitted in" if opts["how"] == dot_clip.FIT else ""), "info")
         if room:
-            self.log("Replace Images: %s: %d of %d picture(s) fit the card as they are, in %d shades%s."
+            self.log("Replace Images: %s: %d of %d picture(s) fit the game as they are, in %d shades%s."
                      % (job["name"], room["exact"], len(rels), say["levels"],
-                        "; %d go to the card's free page (%d KB of it left)" % (room["away"], room["left"] // 1024)
+                        "; %d go to the game's free space (%d KB of it left)" % (room["away"], room["left"] // 1024)
                         if room["away"] else ""), "info" if room["exact"] >= len(rels) else "warning")
         rel = job["rel"] if job["rel"] in rels else rels[0]
         self.dotclip_close()

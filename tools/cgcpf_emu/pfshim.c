@@ -241,7 +241,7 @@ static void *pru_main(void *arg)
             *(volatile uint32_t *)rx = 0x0102;
         } else {
             int len = v & 0xffff;
-            if (len > 316) len = 316;
+            if (len > 320) len = 320;       /* tx ends where rx starts; the game reads its chip 320 at a time */
             memcpy(txc, tx, len);
             memset(rxc, 0, len);
             if (txc[0] == 0x13) board_xfer(txc, rxc, len);

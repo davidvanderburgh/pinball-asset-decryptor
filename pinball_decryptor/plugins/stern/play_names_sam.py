@@ -1,7 +1,7 @@
 """Which project file a sound a Stern SAM or Whitestar game played is, for the Emulate tab's Sound and video log (PAD-2754).
 
 Extract names a recording by its place in the game file, ``idx0021``, with words or a length beside it: the number is
-what counts. A song the game keeps in pieces is ``song03 - sound0012``, by its sound number. A Whitestar file (PAD-2809) is named for its chip and place,
+what counts. A song the game keeps in pieces is ``song03 - sound0012``, by its sound number. A Whitestar, Sega or Data East file (PAD-2809, PAD-2812) is named for its chip and place,
 ``u17_0a0000``, or for the command that plays a song, ``song_002``."""
 import os
 

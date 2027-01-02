@@ -1,8 +1,9 @@
-"""What a Stern Whitestar game plays, for the Emulate tab's Sound and video log (PAD-2809).
+"""What a Whitestar or Data East game plays, for the Emulate tab's Sound and video log (PAD-2809, PAD-2812).
 
 The game asks its sound board for sounds by number, and PinMAME hands the bytes over.  A
 byte of 0xFC and up picks the table the numbers after it are in: 0xFE the second one,
 0xFC and 0xFD the first (measured by playing a board whose tables held one sound each).
+The older board of Data East's games has one table, and every byte is a number in it.
 The names are the ones Extract gives the files.
 """
 
@@ -30,7 +31,8 @@ class Commands:
 class Heard:
     """Makes the log's lines of the bytes the game sends."""
 
-    def __init__(self, zip_path):
+    def __init__(self, zip_path, one_table=False):
+        self._one_table = one_table
         board = sound_chips.read_board(zip_path)
         self._table = 0
         self._play = {}                     # (table, number) -> its lines
@@ -54,7 +56,7 @@ class Heard:
     def feed(self, data):
         out = []
         for byte in data:
-            if byte >= 0xFC:
+            if byte >= 0xFC and not self._one_table:
                 self._table = 1 if byte & 2 else 0
             else:
                 out += [dict(line, ch=self._table) for line in self._play.get((self._table, byte), ())]

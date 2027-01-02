@@ -26,9 +26,11 @@ RUNS = [
     ("cgc", "", "AttackFromMars100Installer.img", "emulate_cgc", "file_path"),
     ("stern", "sam", "sam.bin", "emulate_sam", "file_path"),
     ("stern", "whitestar", "lotr.zip", "emulate_sam", "file_path"),
+    ("sega", "", "xfiles.zip", "emulate_sam", "file_path"),
+    ("data_east", "", "stwr.zip", "emulate_sam", "file_path"),
 ]
 #: no emulator runs these, so they get no button
-NOT = [("stern", "sam", "a.bin"), ("stern", "whitestar", "a.zip"), ("williams", "", "a.zip"),
+NOT = [("stern", "sam", "a.bin"), ("stern", "whitestar", "a.zip"), ("sega", "", "a.zip"), ("data_east", "", "a.zip"), ("williams", "", "a.zip"),
        ("pedretti", "", "a.zip"), ("spooky", "", "tna-gamecode.pkg"),
        ("pb", "", "renamed.upd"), ("jjp", "", "a.raw"), ("cgc", "", "a.zip"), ("ap", "", "a.zip")]
 
@@ -46,11 +48,13 @@ def put(folder, n, maker, era, name):
 def test_every_makers_game_opens_on_its_own_tab(tmp_path, monkeypatch):
     from pinball_decryptor.core import mod_library as ML
     monkeypatch.setattr(ML, "due", lambda *a, **k: False)
-    from pinball_decryptor.plugins.pinmame_classic import sam, whitestar
+    from pinball_decryptor.plugins.pinmame_classic import data_east, sam, whitestar
     monkeypatch.setattr(sam, "identify", lambda path: types.SimpleNamespace(runnable=True, romset="x")
                         if os.path.basename(path) == "sam.bin" else None)
     monkeypatch.setattr(whitestar, "identify", lambda path: types.SimpleNamespace(runnable=True, romset="x")
-                        if os.path.basename(path) == "lotr.zip" else None)
+                        if os.path.basename(path) in ("lotr.zip", "xfiles.zip") else None)
+    monkeypatch.setattr(data_east, "identify", lambda path: types.SimpleNamespace(runnable=True, romset="x")
+                        if os.path.basename(path) == "stwr.zip" else None)
     with web_app(tmp_path) as w:
         good = [put(tmp_path, n, m, e, f) + (m, e, ns, read) for n, (m, e, f, ns, read) in enumerate(RUNS)]
         bad = [put(tmp_path, 50 + n, *x)[0] for n, x in enumerate(NOT)]

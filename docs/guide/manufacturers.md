@@ -221,7 +221,8 @@ encryption. The app opens all three; you get the game's asset tree.
 
 - **Games:** 16 (Lethal Weapon 3, Jurassic Park, Tales from the Crypt, Star Trek 25th Anniversary, Hook, Teenage Mutant Ninja Turtles, Batman, The Who's Tommy, Guns N' Roses, WWF Royal Rumble, etc.)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
+  Emulate
 - **Inside the tabs:** PinMAME capture
 
 Basic extract reads the sound chips (U7, U17, U21, U36, U37):
@@ -445,7 +446,8 @@ from their restore `.iso`. On a Mac it runs in a container: see
 
 - **Games:** 19 (Apollo 13, GoldenEye, Twister, Independence Day, Space Jam, The Lost World, The X-Files, Starship Troopers, Godzilla, South Park, Star Wars Trilogy, plus the Sega-on-Data-East-hardware titles Maverick, Frankenstein, Baywatch, Batman Forever)
 - **Reads:** `.zip` (MAME ROM dumps)
-- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare
+- **Tabs:** Extract, Replace Audio, Retheme Map, Write, Mod Pack, Compare,
+  Emulate
 - **Inside the tabs:** PinMAME capture
 
 Songs, callouts and effects are read from the sound chips and written back

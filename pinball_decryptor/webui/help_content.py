@@ -4103,12 +4103,14 @@ HELP_CONTENT = {
     ],
     "Emulate SAM": [
         ("What it runs",
-         "Plays a Stern game from 1999 to 2014 on this PC. The display is on the tab, the "
+         "Plays a Stern (1999 to 2014), Sega or Data East game on this PC. The display is on the tab, the "
          "sound comes from your speakers.\n\n"
          "| Games | File |\n"
          "|---|---|\n"
-         "| SAM (2006 to 2014) | the code file (`.bin`) |\n"
-         "| Whitestar (1999 to 2006) | the ROM zip |\n\n"
+         "| Stern SAM (2006 to 2014) | the code file (`.bin`) |\n"
+         "| Stern Whitestar (1999 to 2006) | the ROM zip |\n"
+         "| Sega | the ROM zip |\n"
+         "| Data East with a dot matrix display | the ROM zip |\n\n"
          "The games run in PinMAME. If it isn't on this computer, the tab says how to "
          "get it."),
         ("Getting started", [
@@ -4120,7 +4122,7 @@ HELP_CONTENT = {
                  "text": "the display lights up in a few seconds"}]},
             "- A file you built plays with your changes in it.\n"
             "- A ROM zip needs all of the game's ROM files in it, as they came.\n"
-            "- Some games check themselves first, The Avengers for about 40 seconds. You can press Start "
+            "- Some games check themselves first, The Avengers and Jurassic Park for up to 40 seconds. You can press Start "
             "early: the app presses it again until the game takes it.",
         ]),
         ("Playing", [
@@ -4141,14 +4143,15 @@ HELP_CONTENT = {
             "| F / B | launch / drain |\n"
             "| T | tilt |\n"
             "| C | open or shut the coin door (SAM) |\n"
-            "| Enter | service menu, and pick a line |\n"
-            "| - / + | move in the service menu. On Whitestar these are the Red and Green buttons, "
-            "which set the volume outside the menu |\n"
+            "| Enter | service menu, and pick a line (Data East: move one line) |\n"
+            "| - / + | move in the service menu. On Whitestar and Sega these are the Red and Green buttons, "
+            "which set the volume outside the menu. On Data East + is the Green button, which turns "
+            "around which way Enter moves |\n"
             "| Backspace | back out of it (SAM) |",
         ]),
         ("Good to know",
          "- **Volume** and **Mute** set the game's sound live. The game's own volume is "
-         "in its service menu, or on the Red and Green buttons of a Whitestar game.\n"
+         "in its service menu, or on the Red and Green buttons of a Whitestar or Sega game.\n"
          "- The game keeps its settings and high scores between runs, as a machine does."),
     ],
     "Emulate CGC": [

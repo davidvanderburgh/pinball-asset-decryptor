@@ -17662,11 +17662,63 @@ static int who_login(unsigned p, char *out, unsigned cap);
 static int lock_holds_add(void);
 static unsigned seats_add(void);              /* with co-op's wrap */
 
+/* PAD-2844 (DoomWalrus666: "the icon appears in the middle of the username space" on the Match). The score panel keeps
+ * each player's Insider icon place in a table, re-read from the scene when a byte of the panel (+24) says it is stale.
+ * Its update does `if (stale) re-read;` and then goes to the Match layout (four plates of one width) where the game is
+ * in the Match, which marks the table stale - and jumps back BEHIND that `if`, and the panel is not updated again:
+ * the icons stay where they sat in play, player 2's over the middle of the name. In Godzilla, King Kong and Jaws
+ * (every version read); the other titles re-read after the switch. The jump, the word before the re-read, is made to go
+ * to the `if`. Found by its own shape, which every program read has once or not at all:
+ *     k:  ldrb rA, [rP, #24] ; cmp rA, #0 ; bne L ; k+12: ...        L-4:  b k+12        L:  ldr r0, [rP, #32]
+ * The re-read clears the byte, so the `if` is passed the second time. */
+#if !PM_A64
+static unsigned match_icon_jump(const unsigned *w, unsigned n, unsigned *to)   /* the jump's index, `to` the if's; 0 none */
+{
+    unsigned k, l, at = 0;
+    for (k = 0; k + 8 < n; k++) {
+        if ((w[k] & 0xFFF00FFFu) != 0xE5D00018u || w[k + 1] != (0xE3500000u | (w[k] & 0xF000u) << 4)
+            || (w[k + 2] & 0xFFFFFF00u) != 0x1A000000u) continue;
+        l = k + 4u + (w[k + 2] & 0xFFu);
+        if (l >= n || w[l] != (0xE5900020u | (w[k] & 0xF0000u))) continue;
+        if (w[l - 1] != (0xEA000000u | ((k + 3u - (l - 1u) - 2u) & 0xFFFFFFu))) continue;
+        if (at) return 0;                                     /* two: not sure which */
+        at = l - 1;
+        *to = k;
+    }
+    return at;
+}
+#endif
+
+static void match_icons_arm(void)
+{
+#if !PM_A64
+    static int tried;
+    struct near_code c;
+    unsigned long base = 0;
+    unsigned *w, at, to = 0;
+    int i;
+    if (tried || !fn("coop_icon_draw")) return;
+    tried = 1;
+    for (i = 0; i < n_maps; i++)
+        if ((maps[i].how & (MAP_R | MAP_GAME)) == (MAP_R | MAP_GAME) && (!base || maps[i].lo < base)) base = maps[i].lo;
+    if (!base || !near_segment(base, fn("coop_icon_draw"), &c) || !maps_has(c.lo, c.end - c.lo, MAP_R)) return;
+    w = (unsigned *)c.lo;
+    at = match_icon_jump(w, (unsigned)((c.end - c.lo) / 4ul), &to);
+    if (!at) return;                                          /* this title re-reads them itself */
+    mprotect((void *)((unsigned long)(w + at) & ~0xffful), 0x1000, 7);
+    w[at] = 0xEA000000u | ((to - at - 2u) & 0xFFFFFFu);
+    __builtin___clear_cache((char *)(w + at), (char *)(w + at + 1));
+    say("the Match: the players' icons take their places on its name plates (jump at 0x%08x)",
+        (unsigned)(unsigned long)(w + at));
+#endif
+}
+
 int pm_challenge_seats(unsigned slot, unsigned n)
 {
     unsigned k = slot - CHALLENGE_OWN;
     if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current) return 0;
     seats.want[k] = (unsigned char)(n > 4 ? 4 : n);
+    match_icons_arm();
     return site("coop_add_player") && site("coop_add_player")->ok && data("coop_players") != 0;
 }
 
@@ -34964,6 +35016,7 @@ static void coop_users_arm(void)
         say("co-op insider: the teammate up has the game's player's Insider login (manager 0x%08" PMA ", +0x%x +0x%x)",
             cu_mgr, cu_off[0], cu_off[1]);
         coop_name_arm();                                      /* PAD-1267 */
+        match_icons_arm();                                    /* PAD-2844 */
     }
 }
 

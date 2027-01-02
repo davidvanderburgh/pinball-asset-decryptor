@@ -682,13 +682,14 @@ def main():
                     seen.add(shown)
                 elif re.search(r"challenge menu: .+ no longer picked", ln):
                     shown = None
-            if shown and shown.upper() == entry:
+            if shown and (shown.upper() == entry or TOUR and shown.upper() == "SPLIT FLIPPER TOURNAMENT"):
+                entry = shown.upper()                    # (the folder, or on some games an entry of its own)
                 break
         result["menu_seen"] = sorted(seen)
         shot("menu")
         if (shown or "").upper() != entry:
             return 1
-        if TOUR:                                         # the tournament: Action opens, a flipper moves, Action takes it
+        if entry == "SPLIT FLIPPER":                     # the tournament: Action opens, a flipper moves, Action takes it
             for sw in (b["action"], R, b["action"]):
                 rig("press", sw, 150)
                 time.sleep(1.2)

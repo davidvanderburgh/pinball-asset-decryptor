@@ -11,6 +11,7 @@ from pinball_decryptor.plugins.stern import code_modes as cm
 from pinball_decryptor.plugins.stern import split_battle as sb
 
 from tests.test_pad2078_split_battle import _fn, _mode_src, gz_project      # noqa: F401 - the Godzilla project fixture
+from tests.test_pad1329_spike3_spare_io import _host_run
 from tests.test_pad2078_round26 import PORT, _masks, _port
 
 SDK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes", "sdk")
@@ -22,6 +23,11 @@ def _cfg(project):
 
 def _lines(cfg, **kw):
     return sb.cfg_text(cfg, _masks(_port(PORT)), **kw).splitlines()
+
+
+def _mode_src_runtime():
+    with open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8") as f:
+        return f.read()
 
 
 def _np(raw):
@@ -140,3 +146,36 @@ def test_the_kept_balls_end_runs_in_a_game_process():
     import re
     ids = re.findall(r"#define \w+_PROC (\d+)u", rt)
     assert len(ids) == len(set(ids)), "two game processes with one number"
+
+
+JUMP_MAIN = r"""
+#include <stdio.h>
+@FN@
+#define N 64
+static unsigned w[N];
+static void base(unsigned at, unsigned reg) {          /* the panel's update, as Godzilla Pro 1.17 has it at 0x1ab76c */
+    w[at] = 0xe5d03018u | reg << 16; w[at + 1] = 0xe3530000u; w[at + 2] = 0x1a000004u;
+    w[at + 7] = 0xea000000u | ((unsigned)(3 - 7 - 2) & 0xffffffu);       /* the Match's jump, behind the if */
+    w[at + 8] = 0xe5900020u | reg << 16;
+}
+static void show(const char *t) { unsigned to = 0, at = match_icon_jump(w, N, &to); printf("%s %u %u\n", t, at, to); }
+int main(void) {
+    show("none"); base(10, 4); show("found"); base(40, 5); show("two");
+    w[48] = 0; show("no re-read"); w[17] = 0xea000000u | ((unsigned)(0 - 7 - 2) & 0xffffffu); show("already at the if");
+    return 0;
+}
+"""
+
+
+def test_the_match_rereads_the_icons_places(tmp_path):
+    src = _mode_src_runtime()
+    i = src.index("static unsigned match_icon_jump(")
+    out = _host_run(tmp_path, JUMP_MAIN.replace("@FN@", src[i:src.index("\n}\n", i) + 3])).splitlines()
+    assert out == ["none 0 0", "found 17 10", "two 0 10", "no re-read 17 10", "already at the if 0 0"]
+
+
+def test_the_match_icons_are_armed_by_a_battle_and_by_co_op():
+    src = _mode_src_runtime()
+    for head in ("int pm_challenge_seats(unsigned slot, unsigned n)\n{", "static void coop_users_arm(void)\n{"):
+        i = src.index(head)
+        assert "match_icons_arm();" in src[i:src.index("\n}\n", i)]

@@ -4,7 +4,8 @@
 
 Writes, through /proc/<pid>/mem of the slot's own game, what the game's login leaves: the account's id in both of the
 player's login tables (saved.cfg's `users` line names them), and a record of the account (its name, its initials) in the
-user manager's list. Kept up for <seconds>, as the game empties the tables between games. Spike 2 only.
+user manager's list, with
+the game's own stock picture on a green box. Kept up for <seconds>, as the game empties the tables between games. Spike 2 only.
 """
 import os
 import re
@@ -73,18 +74,60 @@ def main(root, player, username, secs):
         body[o:o + 4] = struct.pack("<I", empty)
     body[0x30:0x34] = struct.pack("<I", name)
     body[0x40:0x44] = struct.pack("<I", ini)
+    url, pic = string(spare + 0xC0, "picture"), string(spare + 0x380, "Connectivity/Avatars/Default")
+    body[0x48:0x50] = struct.pack("<II", url, pic)
+    body[0x54:0x58] = struct.pack("<I", 2)                # the picture is here, by its name among the game's own
+    body[0x60:0x63] = b"\x10\xd0\x40"
+    body[0x70:0x74] = struct.pack("<I", empty)            # (the one loaded so far: none)
     wr(rec, bytes(body))
+    # a login in attract brings the game's own lobby up over the start menu, so it is made as the battle is picked
+    log, t0 = os.path.join(root, "dump", "mode.log"), time.time()
+    while "battle: picked" not in open(log, errors="replace").read():
+        if time.time() - t0 > 900 or not os.path.exists("/proc/%s" % pid):
+            sys.exit("the battle was not picked")
+        time.sleep(0.05)
     print("manager %#x, tables %s, list %#x-%#x, spare %#x" % (mgr, [hex(word(mgr + o)) for o in offs], word(mgr),
                                                                word(mgr + 4), spare), flush=True)
     wr(vec, struct.pack("<I", rec))
     wr(mgr, struct.pack("<III", vec, vec + 4, vec + 4))
     end, n = time.time() + secs, 0
+    said = 0
+
+    def online():
+        """The Match draws the icons only while the game is signed in: the state its server login leaves, kept up because
+        the game clears it every tick here (Godzilla Pro 1.17's own addresses)."""
+        nonlocal said
+        o, c = word(mgr + 0x170), word(0x78c430)
+        if not said:
+            said = 1
+            print("login object %#x state %d, client %#x state %s" % (o, word(o), c, c and word(c + 8)), flush=True)
+        if word(o) != 3:
+            wr(o, struct.pack("<I", 3))
+        if not c:
+            c = spare + 0x600
+            wr(c, bytes(64))
+            wr(0x78c430, struct.pack("<I", c))
+        if word(c + 8) != 4:
+            wr(c + 8, struct.pack("<I", 4))
+        if rd(c + 25, 1) != b"\1":
+            wr(c + 25, b"\1")
     while time.time() < end and os.path.exists("/proc/%s" % pid):
         for o in offs:
-            t = word(mgr + o)
+            try:
+                t = word(mgr + o)
+            except (OSError, struct.error):              # the game is gone
+                return print("planted %d times" % n)
             if 0x10000 <= t < 0xBF000000 and rd(t + 20 * player + 4, 16) != ID:
                 wr(t + 20 * player + 4, ID)
                 n += 1
+        try:
+            if said or "the building picture" in open(log, errors="replace").read():
+                for _ in range(60):
+                    online()
+                    time.sleep(0.004)
+                continue
+        except (OSError, struct.error):
+            return print("gone")
         time.sleep(0.25)
     print("planted %d times" % n)
 

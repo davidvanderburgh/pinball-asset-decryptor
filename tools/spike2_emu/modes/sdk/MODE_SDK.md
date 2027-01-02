@@ -7155,6 +7155,13 @@ the game's end. With the team swap, player 3's turns had player 3's login in pla
 place 3, player 1's put back there (box 1 named player 1's, box 3 player 3's); player 4's turns the same on the game's
 player 2; every login back as made after the game.
 
+PAD-2844 (DoomWalrus666, Split Flipper Battle: at the Match "the icon appears in the middle of the username space").
+The score panel re-reads its four icon places when a byte of it (+24) says they are stale. In Godzilla, King Kong and
+Jaws the switch to the Match's layout marks them stale and then jumps behind the test, so the icons stayed where they
+sat in play. The runtime finds that one jump by its shape (`match_icon_jump`, once in each of those programs, in none
+of the other 48 latest) and makes it go to the test. Armed by a mode of its own with seats (`pm_challenge_seats`) and by
+co-op; the log says "the Match: the players' icons take their places on its name plates".
+
 PAD-1315 (DoomWalrus666: "In co-op mode, Player 1's user icon moves to the scoreboard position of the active player
 next to their username"). The boxes' Insider icons are not drawn with the names but by the score frame's Insider
 overlay (NetScoreFrameOverlay, every Spike 2 build), whose loop over the four boxes calls its drawer once a box as

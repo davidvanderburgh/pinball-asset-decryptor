@@ -863,7 +863,7 @@ _DOT_CARD = dict(
     selector_src=_SPIKE2 + "/codeselect",
     selector_default="", selector_suffix="", selector_binary="", preview_native=True, conf_font="",
     root_steps=frozenset(("build", "inject", "update", "extract")),
-    sound=False, scores_column=False, own_settings=False, emulate=True, flash=True,
+    sound=True, scores_column=False, own_settings=False, emulate=True, flash=True,     # PAD-2794
     add_choices=frozenset({"_add_image"}))
 _S1 = "tools/spike1_emu"
 S1 = MultibootBackend(

@@ -12,6 +12,7 @@ Nothing here knows a maker. A maker hands in its card's shot names and what its 
 turns the plan (:mod:`.mode_words` has its shape) into its own program."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -409,6 +410,11 @@ def _release():
             _lock.release()
 
 
+def release():
+    """Let the model's memory go now, unless a sentence is being written."""
+    _release()
+
+
 def _load():
     if _held["timer"]:
         _held["timer"].cancel()
@@ -460,6 +466,20 @@ def judge(said, sentence, default_start, can):
 UNSURE = "It could not work out "
 
 
+@contextlib.contextmanager
+def held(run=None):
+    """The model for one sentence, as ``ask(static, asked, on_text, cancel)``: nobody else has it meanwhile, and it is
+    let go :data:`IDLE` seconds after. *run* stands in for it in tests."""
+    with _lock:
+        try:
+            yield run or _run
+        finally:
+            if _held["model"] is not None:
+                _held["timer"] = threading.Timer(IDLE, _release)
+                _held["timer"].daemon = True
+                _held["timer"].start()
+
+
 def write(text, names, default_start, can, on_text=None, cancel=None, run=None):
     """The mode *text* asks for, as a :class:`mode_words.Result`. *names*: the card's playfield shots, as the port has
     them; the plan's shots come back under those names. *default_start*: a shot no other mode starts on. *can*: which
@@ -478,26 +498,19 @@ def write(text, names, default_start, can, on_text=None, cancel=None, run=None):
     default_start = next((k for k, v in shots.real.items() if v == default_start), shots.aimed()[:1] or shots.labels[:1])
     if isinstance(default_start, list):
         default_start = default_start[0]
-    run = run or _run
     static = prompt(shots, can)
-    with _lock:
-        try:
-            ask = _turn("user", text) + "<|im_start|>assistant\n"
-            said = run(static, ask, on_text, cancel)
-            result, bad = judge(said, sentence, default_start, can)
-            unsure = [m for m in result.missing if m.startswith(UNSURE)]
-            if unsure and len(unsure) == len(result.missing):       # the sentence is fine, its lines are not
-                again = "Those lines are wrong. %s Write all the lines again for: %s" % (" ".join(unsure + bad), text)
-                said = run(static, _turn("user", text) + _turn("assistant", said) + _turn("user", again)
-                           + "<|im_start|>assistant\n", on_text, cancel)
-                second, _bad = judge(said, sentence, default_start, can)
-                if len(second.missing) <= len(result.missing):
-                    result = second
-        finally:
-            if _held["model"] is not None:
-                _held["timer"] = threading.Timer(IDLE, _release)
-                _held["timer"].daemon = True
-                _held["timer"].start()
+    with held(run) as ask:
+        asked = _turn("user", text) + "<|im_start|>assistant\n"
+        said = ask(static, asked, on_text, cancel)
+        result, bad = judge(said, sentence, default_start, can)
+        unsure = [m for m in result.missing if m.startswith(UNSURE)]
+        if unsure and len(unsure) == len(result.missing):           # the sentence is fine, its lines are not
+            again = "Those lines are wrong. %s Write all the lines again for: %s" % (" ".join(unsure + bad), text)
+            said = ask(static, _turn("user", text) + _turn("assistant", said) + _turn("user", again)
+                       + "<|im_start|>assistant\n", on_text, cancel)
+            second, _bad = judge(said, sentence, default_start, can)
+            if len(second.missing) <= len(result.missing):
+                result = second
     result.said = said
     result.mark(sentence)
     plan = result.plan

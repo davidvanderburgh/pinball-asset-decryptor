@@ -411,6 +411,10 @@ def decode_full_frame_image(rom: WpcRom, source: int,
     elif enc == 0x02:
         plane.data = _decode_01or02(rom, source, WRITE_ROWS)
         plane.status = PLANE_VALID
+    elif enc == 0x03:
+        data = _decode_03(rom, source)
+        plane.data = data or b""
+        plane.status = PLANE_VALID if data else PLANE_INVALID
     elif enc == 0x04:
         plane.data = _decode_04or05(rom, source, WRITE_COLUMNS)
         plane.status = PLANE_VALID
@@ -649,6 +653,41 @@ def _decode_04or05(rom: WpcRom, source: int, mode: int) -> bytes:
 # Encodings 0x06 / 0x07 — XOR-Repeat (columns/rows)
 # ---------------------------------------------------------------------------
 
+#: encoding 0x03: the code of a run of so many dots
+RUN_CODES = {1: "01", 2: "1001", 3: "1011", 4: "1101", 5: "1000", 6: "1010", 7: "1100", 8: "111001", 9: "111011",
+             10: "111101", 11: "111111", 12: "111000", 13: "111010", 14: "111100", 15: "111110"}
+#: 15 dots and the run goes on
+RUN_MORE = "00"
+#: after the last dot it means the end, and 14 dots before that
+RUN_END = RUN_CODES[14]
+
+
+def _decode_03(rom: WpcRom, source: int) -> Optional[bytes]:
+    """Encoding 0x03, Black Rose's alone: runs of dark and lit dots in turn along the rows, each a code of 2 to 6 bits
+    (:data:`RUN_CODES`), the high bit of a byte first.  The first dot, a dark one, is not part of the picture.  None
+    when it does not end as it should."""
+    runs = {code: n for n, code in RUN_CODES.items()}
+    dots, lit, code, total = bytearray(), 0, "", DMD_PAGE_BYTES * 8 + 1
+    while source < rom.size:
+        byte = rom.byte_at(source)
+        source += 1
+        for n in range(7, -1, -1):
+            code += str(byte >> n & 1)
+            if code == RUN_MORE:
+                dots += bytes([lit]) * 15
+            elif code == RUN_END and len(dots) == total:
+                return bytes(sum(dots[i + b] << b for b in range(8)) for i in range(1, total, 8))
+            elif code in runs:
+                dots += bytes([lit]) * runs[code]
+                lit ^= 1
+            else:
+                continue
+            code = ""
+            if len(dots) > total:
+                return None
+    return None
+
+
 def _decode_06or07(rom: WpcRom, source: int, mode: int):
     """XOR variant of 01/02.  Literal bytes go straight to ``data``;
     matches against SpecialFlag emit zeros into ``data`` plus an XOR
@@ -838,7 +877,7 @@ class VsiFrame:
     ``data_high`` is the HIGH plane *if* this frame came from a
     BicolorDirect (0xFF) header — in that case both planes are
     stored inline immediately after the 5-byte header, and the
-    pair forms one 4-shade displayable frame (``low + 2*high`` per
+    pair forms one 4-shade displayable frame (``2*low + high`` per
     pixel gives brightness levels 0..3).  For Monochrome (0x00)
     frames ``data_high`` is ``None``.
 
@@ -875,12 +914,25 @@ def _vsi_sub_table_addr(rom: WpcRom, master_table_rom: int,
     # peek at the dereferenced bytes for the in-page fixup
     if rom_off + 2 < rom.size:
         temp_addr = rom.word_at_be(rom_off)
-        if BASE_CODE_ADDR_PAGED <= temp_addr < BASE_CODE_ADDR_PAGED + PAGE_LENGTH:
+        if (BASE_CODE_ADDR_PAGED <= temp_addr < BASE_CODE_ADDR_PAGED + PAGE_LENGTH
+                and not _vsi_is_header(rom, rom_off)):
             wpc_addr = temp_addr
             rom_off = rom_addr_from_wpc(rom, wpc_addr, page)
             if rom_off is None or rom_off >= rom.size:
                 return None, None
     return rom_off, page
+
+
+def _vsi_is_header(rom: WpcRom, off: int) -> bool:
+    """Is *off* a sub-table whose first characters only look like a pointer?  ``41 43 00``, a font of A to C, reads as
+    $4143.  Its ranges go up, and a pointer into the same page follows them."""
+    last = -1
+    while off + 4 < rom.size and rom.byte_at(off):
+        low, high = rom.byte_at(off), rom.byte_at(off + 1)
+        if not last < low <= high:
+            return False
+        last, off = high, off + 2
+    return off + 4 < rom.size and 0x40 <= rom.byte_at(off + 3) < 0x80 and rom.byte_at(off + 1) <= DMD_ROWS
 
 
 def _vsi_walk_sub_table(rom: WpcRom, sub_table_rom: int):

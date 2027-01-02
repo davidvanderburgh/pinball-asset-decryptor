@@ -36,7 +36,7 @@ running in WSL and starts it fresh. Your files and settings are untouched.
 ## Play your project without a Write
 
 *American Pinball, Barrels of Fun, Spooky, Pinball Brothers, Dutch Pinball,
-Pedretti Gaming*
+Pedretti Gaming, Jersey Jack Pinball (Windows)*
 
 With a project open, Start plays the game with your changes in it. You don't
 have to Write an update first.
@@ -498,6 +498,9 @@ emulation. Pick the game ISO, plug in the key and press Start.
   seconds, with no window or sound, and picks the one the key opens, even
   for a key on another PC. Press it again to stop after the image it is
   trying.
+- **Your project plays without a Write.** With a project open, Start plays the
+  original ISO with your changed files over it. The ISO is not changed and no
+  new one is built. Later starts prepare only the files you changed since.
 - **The app remembers each key.** Every key has an ID of its own, so when
   a game gets past its key check, the app notes which game that key opens.
   Next time Find tries that game first, and a wrong-key message names the

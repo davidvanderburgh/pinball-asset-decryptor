@@ -71,6 +71,31 @@ fi
 # title runs on another slot; otherwise recorded in this rig's lock.
 bash "$HERE/jjplock.sh" title "$(jjp_own_label)" "$(jjp_title)" || exit 75
 
+# The app's open project (PAD-2785): its changed files, kept as a layer over this rig's game.  Only what
+# changed since the last start is put in it; nothing goes into the ISO or the kept game.
+export JJP_LAYER=""
+if [ -n "${PAD_PROJECT:-}" ]; then
+    step "project"
+    EDITS=$JJP_BASE/edits$JJP_SLOT
+    python3 "$HERE/layer.py" check --layer "$EDITS" "$PAD_PROJECT"
+    case $? in
+        0) echo "project: the same edited files as last time" ;;
+        10) echo "project: laying your changes over the game"
+            if [ "$(jjp_game_count)" != 0 ]; then
+                echo "watch.sh: a game is running on this rig; stop it first" >&2; exit 16
+            fi
+            # a folder below a mounted overlay must not change
+            if findmnt -n -o OPTIONS "$JJP_JAIL" 2>/dev/null | grep -q "lowerdir=$EDITS/tree:"; then
+                bash "$HERE/unjail.sh" --keep-upper >/dev/null 2>&1
+            fi
+            [ -d "$JJP_OVL/up" ] && python3 "$HERE/layer.py" clear --layer "$EDITS" --up "$JJP_OVL/up"
+            python3 "$HERE/layer.py" apply --layer "$EDITS" --root "$JJP_ROOT" "$PAD_PROJECT" || exit 16 ;;
+        *) exit 16 ;;
+    esac
+    export JJP_LAYER="$EDITS/tree"
+    unset PAD_PROJECT
+fi
+
 step "jail"
 # A probe gets a fresh jail: the licence daemon keeps its state inside the
 # jail's overlay, and a reused one can refuse the right key (see the heal

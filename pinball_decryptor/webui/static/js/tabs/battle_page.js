@@ -247,7 +247,7 @@ function HarmRows({ b, pre }) {
 
 // PAD-2801: what of the battle decides how much health it needs. The healths themselves do not, so typing one asks nothing.
 const healthKey = (c, pre) => JSON.stringify([pre, c.n_rounds, c.min_rounds, c.rounds, c.sides, c.damage, c.harm_var, c.shot_harm, c.power_fill,
-  c.combo, c.allies_on, c.allies, c.fighters.map((s) => s.map((f) => [f.ability, f.power_own, f.power_fill]))]);
+  c.combo, c.allies_on, c.allies, c.fighters.map((s) => s.map((f) => [f.ability, f.power_own, f.power_fill, pre ? f.tour : null]))]);
 
 // -> null while it is being worked out, {none} with nothing to work it out from, else {rounds, single, ko, capped}
 function useHealth(c, pre) {
@@ -459,9 +459,10 @@ function MusicCard({ b }) {
 // round 10 (DoomWalrus666: "a PREVIEW button next to each fighter"): the fight screen with this fighter and a rival.
 // Round 11 ("I need to be able to preview the portrait"): or the select screen with this fighter chosen, the portrait's
 // zoom and place beside it, drawn again on each change.
-function PreviewDialog({ b, side, index, start = "fight", onClose }) {
-  const other = b.cfg.fighters[1 - side] || [];
-  const mine = b.cfg.fighters[side] || [];
+function PreviewDialog({ b, side, index, start = "fight", tour = false, onClose }) {
+  const fighters = tour ? b.tour_fighters : b.cfg.fighters;       // round 28: as the picked version plays them
+  const other = fighters[1 - side] || [];
+  const mine = fighters[side] || [];
   const [screen, setScreen] = useState(start);
   const [rival, setRival] = useState(0);
   const [place, setPlace] = useState(0);
@@ -472,9 +473,9 @@ function PreviewDialog({ b, side, index, start = "fight", onClose }) {
   useEffect(() => {
     let live = true;
     setGot(null);
-    call("playopts.battle_preview", side, index, rival, place, screen).then((r) => { if (live) setGot(r || {}); });
+    call("playopts.battle_preview", side, index, rival, place, screen, tour ? "tour" : "normal").then((r) => { if (live) setGot(r || {}); });
     return () => { live = false; };
-  }, [side, index, rival, place, screen, key]);
+  }, [side, index, rival, place, screen, tour, key]);
   return html`<${Modal} xwide title=${"Preview: " + (f.name || "")} icon="image" onClose=${onClose}
       footer=${html`<${Button} onClick=${onClose}>Close<//>`}>
     <div class="row" style="gap:8px;margin-bottom:6px">
@@ -502,7 +503,7 @@ function PreviewDialog({ b, side, index, start = "fight", onClose }) {
       <${Select} sm width=${180} value=${String(place)} options=${b.cfg.locations.map((l, i) => ({ value: String(i), label: l.name }))}
         onChange=${(v) => setPlace(parseInt(v, 10))} title="The place shown behind the fighters." />
       <span class="small muted">Size</span>
-      <${NumField} value=${f.size} path=${`fighters.${side}.${index}.size`} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
+      <${NumField} value=${f.size} path=${`${tour ? "tour." : ""}fighters.${side}.${index}.size`} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
         title="Makes this fighter bigger or smaller than the others. 100 by default." />
       <span class="small muted">%</span>
     </div>`}
@@ -522,14 +523,78 @@ function ColorWord({ b, value, auto, path, title }) {
       title=${title} onCommit=${(v) => { if (v !== value) set(path, v); }} />`;
 }
 
-export function FightersDialog({ b, onClose }) {
+// round 28 (DoomWalrus666: "change elements of the fighters based on whether it is normal version or tournament version"):
+// the fields a fighter can have a value of its own of in the tournament; `at` names the field of the version shown
+function AbilityFields({ b, f, at }) {
+  const ab = b.abilities || [];
+  const a = ab.find((x) => x.key === f.ability.kind) || {};
+  return html`
+    <${Field} sm width=${150} value=${f.ability.name} maxLength=${16} title="The ability's name, as the screen shows it."
+      onCommit=${(v) => { if (v !== f.ability.name) set(at("ability.name"), v); }} />
+    <${Select} sm width=${160} value=${f.ability.kind} options=${ab.map((x) => ({ value: x.key, label: x.label }))} title=${a.does ? a.does.replace("{v}", f.ability.value) : ""}
+      onChange=${(v) => set(at("ability.kind"), v)} />
+    ${a.hi ? html`<${NumField} value=${f.ability.value} path=${at("ability.value")} min=${a.lo} max=${a.hi} title=${"How strong: " + a.unit + "."} />
+      <span class="small muted">${a.unit}</span>` : null}
+    <span class="small muted bt-does">${a.does ? a.does.replace("{v}", f.ability.value) : ""}</span>`;
+}
+
+function PowerFields({ b, f, at }) {
+  return html`
+    <${Check} checked=${!!f.power_own} label="Own power bar damage to fill" title="Gives this fighter its own number for filling the power bar. A higher number means its ability fires less often. Off by default: it uses the default from The fight card."
+      onChange=${(v) => set(at("power_own"), v)} />
+    ${f.power_own ? html`<${DecField} value=${f.power_fill} path=${at("power_fill")} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
+      title="How much damage this fighter's lit shots must do to fill its power bar." />` : null}`;
+}
+
+function SizeFields({ b, f, at }) {
+  return html`
+    <span class="small muted">Size</span>
+    <${NumField} value=${f.size} path=${at("size")} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
+      title="Makes this fighter bigger or smaller than the others during the battle, so Ghidorah can stand taller than Godzilla. 100 is the battle's Fighter size. The biggest fighter is kept to the screen's height and the others shrink with it. 100 by default." />
+    <span class="small muted">%</span>`;
+}
+
+function HoldFields({ b, f, at }) {
+  return html`
+    <span class="small muted">Hold</span>
+    <${NumField} value=${f.sprite.hold} path=${at("sprite.hold")} width=${52} min=${b.hold_min || 1} max=${b.hold_max || 6}
+      title="How many seconds the special move stays on screen. A longer animation still plays to its end. 2 by default." />
+    <span class="small muted">s</span>
+    <${Check} checked=${f.sprite.shake} label="Shake" title="Makes the fighter shake while its special move is on screen. On by default."
+      onChange=${(v) => set(at("sprite.shake"), v)} />`;
+}
+
+// round 28: a fighter as the tournament plays it; what is the same for both versions is not shown to change here
+function TourFighter({ b, f, side, index, own, onPreview }) {
+  const at = (rest) => `tour.fighters.${side}.${index}.${rest}`;
+  return html`<div class="bt-fighter" style=${`border-left:6px solid ${f.color}`}>
+    <div class="row" style="gap:6px">
+      <b>${f.name}</b>
+      <span class="small muted">${f.sub}</span>
+      <span class="grow"></span>
+      ${own ? html`<${Button} size="xs" kind="ghost" icon="undo" cls="bt-fsame" onClick=${() => set(`tour.fighters.${side}.${index}`, null)}
+        title="Makes this fighter play the tournament as it plays the normal battle again.">Same as the normal battle<//>` : null}
+      <${Button} size="xs" kind="ghost" icon="eye" title="Shows the fight screen with this fighter and a rival at their sizes in the tournament."
+        onClick=${onPreview}>Preview<//>
+    </div>
+    <div class="row" style="gap:6px;margin-top:4px"><${AbilityFields} b=${b} f=${f} at=${at} /></div>
+    <div class="row bt-ownpower" style="gap:6px;margin-top:4px"><${PowerFields} b=${b} f=${f} at=${at} /></div>
+    <div class="row" style="gap:6px;margin-top:4px">
+      <${SizeFields} b=${b} f=${f} at=${at} />
+      <span class="small muted" style="margin-left:12px">Special move</span>
+      <${HoldFields} b=${b} f=${f} at=${at} />
+    </div>
+  </div>`;
+}
+
+export function FightersDialog({ b, version = "normal", onClose }) {
+  const [shown, setShown] = useState(version);
+  const tour = !!(b.cfg.tournament && b.tour_fighters && shown === "tour");
   const [side, setSide] = useState(0);
   const [preview, setPreview] = useState(-1);
   const [previewOn, setPreviewOn] = useState("fight");
   const open = (i, screen) => { setPreviewOn(screen); setPreview(i); };
   const list = b.cfg.fighters[side] || [];
-  const ab = b.abilities || [];
-  const kindOpts = ab.map((a) => ({ value: a.key, label: a.label }));
   const at = (i, rest) => `fighters.${side}.${i}.${rest}`;
   return html`<${Modal} xwide title="Fighters" icon="star" onClose=${onClose}
       footer=${html`<${Button} onClick=${onClose}>Close<//>`}>
@@ -537,16 +602,24 @@ export function FightersDialog({ b, onClose }) {
       ${[0, 1].map((k) => html`<${Button} key=${k} size="sm" kind=${side === k ? "primary" : ""} onClick=${() => setSide(k)}>
         Player ${k + 1}: ${b.cfg.sides[k].title}<//>`)}
       <span class="grow"></span>
-      ${list.length < b.max_fighters ? html`<${Button} size="sm" icon="plus"
+      ${list.length < b.max_fighters && !tour ? html`<${Button} size="sm" icon="plus"
         onClick=${() => set(`fighters.${side}.${list.length}`, { name: "NEW FIGHTER", color: side ? "#ff4040" : "#40a0ff" })}>Add fighter<//>` : null}
     </div>
-    <div class="row" style="gap:8px;margin:6px 0">
+    ${b.cfg.tournament ? html`<div class="row bt-fversion" style="gap:8px;margin:6px 0">
+      <span class="small muted">Settings for</span>
+      <${Select} sm width=${200} value=${tour ? "tour" : "normal"} onChange=${setShown}
+        options=${[{ value: "normal", label: "Normal battle" }, { value: "tour", label: "Battle Tournament" }]}
+        title="Picks which version of the battle the fighters' values below are for." />
+    </div>` : null}
+    ${tour ? html`<p class="po-does">Each fighter plays the tournament as it plays the normal battle until you change a value here.
+      Names, colors, pictures, sounds and bios are the same for both.</p>` : html`<div class="row" style="gap:8px;margin:6px 0">
       <span class="small muted">Title on the select screen</span>
       <${Field} sm width=${260} value=${b.cfg.sides[side].title} maxLength=${28}
         onCommit=${(v) => { if (v !== b.cfg.sides[side].title) set(`sides.${side}.title`, v); }} />
-    </div>
+    </div>`}
     <div class="bt-fighters">${list.map((f, i) => {
-      const a = ab.find((x) => x.key === f.ability.kind) || {};
+      if (tour) return html`<${TourFighter} key=${`t${side}-${i}`} b=${b} f=${b.tour_fighters[side][i]} side=${side} index=${i}
+        own=${Object.keys(f.tour || {}).length > 0} onPreview=${() => open(i, "fight")} />`;
       return html`<div class="bt-fighter" key=${side + "-" + i} style=${`border-left:6px solid ${f.color}`}>
         <div class="row" style="gap:6px">
           <input type="color" class="bt-color" value=${f.color} title="The fighter's color: its frame, its health and power bars, and its player's inserts."
@@ -571,25 +644,13 @@ export function FightersDialog({ b, onClose }) {
             title="The word the helper text uses for this fighter's color. Leave it empty to use the name shown." />
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
-          <${Field} sm width=${150} value=${f.ability.name} maxLength=${16} title="The ability's name, as the screen shows it."
-            onCommit=${(v) => { if (v !== f.ability.name) set(at(i, "ability.name"), v); }} />
-          <${Select} sm width=${160} value=${f.ability.kind} options=${kindOpts} title=${a.does ? a.does.replace("{v}", f.ability.value) : ""}
-            onChange=${(v) => set(at(i, "ability.kind"), v)} />
-          ${a.hi ? html`<${NumField} value=${f.ability.value} path=${at(i, "ability.value")} min=${a.lo} max=${a.hi} title=${"How strong: " + a.unit + "."} />
-            <span class="small muted">${a.unit}</span>` : null}
-          <span class="small muted bt-does">${a.does ? a.does.replace("{v}", f.ability.value) : ""}</span>
+          <${AbilityFields} b=${b} f=${f} at=${(rest) => at(i, rest)} />
         </div>
         <div class="row bt-ownpower" style="gap:6px;margin-top:4px">
-          <${Check} checked=${!!f.power_own} label="Own power bar damage to fill" title="Gives this fighter its own number for filling the power bar, in the normal battle and the tournament. A higher number means its ability fires less often. Off by default: it uses the default from The fight card."
-            onChange=${(v) => set(at(i, "power_own"), v)} />
-          ${f.power_own ? html`<${DecField} value=${f.power_fill} path=${at(i, "power_fill")} min=${b.fill_min || 0.5} max=${b.fill_max || 1000}
-            title="How much damage this fighter's lit shots must do to fill its power bar." />` : null}
+          <${PowerFields} b=${b} f=${f} at=${(rest) => at(i, rest)} />
         </div>
         <div class="row" style="gap:6px;margin-top:4px">
-          <span class="small muted">Size</span>
-          <${NumField} value=${f.size} path=${at(i, "size")} width=${64} min=${b.fsize_min || 50} max=${b.fsize_max || 150}
-            title="Makes this fighter bigger or smaller than the others during the battle, so Ghidorah can stand taller than Godzilla. 100 is the battle's Fighter size. The biggest fighter is kept to the screen's height and the others shrink with it. 100 by default." />
-          <span class="small muted">%</span>
+          <${SizeFields} b=${b} f=${f} at=${(rest) => at(i, rest)} />
           ${f.picture && f.frame ? html`
           <span class="small muted" style="margin-left:12px">Portrait zoom</span>
           <${NumField} value=${f.frame.zoom} path=${at(i, "frame.zoom")} width=${64} min=${b.zoom_min || 100} max=${b.zoom_max || 300}
@@ -611,12 +672,7 @@ export function FightersDialog({ b, onClose }) {
             tip="Pick what the fighter does when it hits a lit shot: a picture, an animated GIF or a short video clip. It plays once." />
           <${FileBtn} path=${at(i, "sprite.special")} kind="sprite" file=${f.sprite.special} label="Special…"
             tip="Pick what the fighter does when it uses its ability: a picture, an animated GIF or a short video clip. It plays once." />
-          <span class="small muted">Hold</span>
-          <${NumField} value=${f.sprite.hold} path=${at(i, "sprite.hold")} width=${52} min=${b.hold_min || 1} max=${b.hold_max || 6}
-            title="How many seconds the special move stays on screen. A longer animation still plays to its end. 2 by default." />
-          <span class="small muted">s</span>
-          <${Check} checked=${f.sprite.shake} label="Shake" title="Makes the fighter shake while its special move is on screen. On by default."
-            onChange=${(v) => set(at(i, "sprite.shake"), v)} />
+          <${HoldFields} b=${b} f=${f} at=${(rest) => at(i, rest)} />
           <${FileBtn} path=${at(i, "sprite.hurt")} kind="sprite" file=${f.sprite.hurt} label="Hurt…"
             tip="Pick how the fighter looks when the rival hits it: a picture, an animated GIF or a short video clip. It shows for about a second. With none, the fighter flashes red." />
           <${NumField} value=${f.sprite.fps} path=${at(i, "sprite.fps")} width=${56} min=${0} max=${30}
@@ -641,7 +697,7 @@ export function FightersDialog({ b, onClose }) {
         </div>
       </div>`;
     })}</div>
-    ${preview >= 0 && preview < list.length ? html`<${PreviewDialog} b=${b} side=${side} index=${preview} start=${previewOn} onClose=${() => setPreview(-1)} />` : null}
+    ${preview >= 0 && preview < list.length ? html`<${PreviewDialog} b=${b} side=${side} index=${preview} start=${previewOn} tour=${tour} onClose=${() => setPreview(-1)} />` : null}
   <//>`;
 }
 
@@ -660,8 +716,9 @@ function SetPicker({ b, view, onView }) {
         title="Gives the tournament the normal battle's health, rounds and other fight settings again.">Same as the normal battle<//>` : null}
     </div>
     <p class="po-does">The Battle Tournament can have its own number of rounds, health, round lengths, combo phase and other fight
-      settings. Until you change one, it plays by the normal battle's. Auto quit, fighter size, the end of the round, the
-      tiebreaker, fighters, allies, places, fonts and music are the same for both.</p>
+      settings. Until you change one, it plays by the normal battle's. The fighters can have their own abilities, power bars
+      and sizes too: click Fighters… and pick Battle Tournament there. Auto quit, the overall fighter size, the end of the round, the
+      tiebreaker, allies, places, fonts and music are the same for both.</p>
   <//>`;
 }
 
@@ -868,7 +925,7 @@ export function BattlePage({ p }) {
       <${PlacesCard} b=${b} />
       <${MusicCard} b=${b} />
     </div>
-    ${fighters ? html`<${FightersDialog} b=${b} onClose=${() => setFighters(false)} />` : null}
+    ${fighters ? html`<${FightersDialog} b=${b} version=${tour ? "tour" : "normal"} onClose=${() => setFighters(false)} />` : null}
     ${allies ? html`<${AlliesDialog} b=${b} onClose=${() => setAllies(false)} />` : null}
   </div>`;
 }

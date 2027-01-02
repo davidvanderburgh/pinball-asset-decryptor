@@ -32,13 +32,13 @@ export function unpack(text, dots) {
   });
 }
 
-// what the card does with the pictures, as [kind, sentence]
+// what the game does with the pictures, as [kind, sentence]
 export function roomNote(made, shades) {
   const { room, count, levels, dithered, smooth } = made;
-  if (!room) return ["warn", "PAD can't check the space because the card file this project came from is not there. Pictures that don't fit get fewer shades when you build."];
+  if (!room) return ["warn", "PAD can't check the space because the game file this project came from is not there. Pictures that don't fit get fewer shades when you build."];
   const off = count - room.exact;
-  if (off > 0) return ["warn", `${off} of ${count} pictures don't fit this animation's space on the card, even with few shades. They may stay the game's own. Try a calmer part of the clip, or a bigger box.`];
-  if (levels < shades || smooth) return ["info", `This animation has little space on the card, so the clip is drawn in ${levels} shades. A plain or still clip keeps more of them.`];
+  if (off > 0) return ["warn", `${off} of ${count} pictures don't fit in the game's space for this animation, even with few shades. They may stay the game's own. Try a calmer part of the clip, or a bigger box.`];
+  if (levels < shades || smooth) return ["info", `The game has little space for this animation, so the clip is drawn in ${levels} shades. A plain or still clip keeps more of them.`];
   return ["ok", dithered ? `All ${count} pictures fit, in ${levels} shades.` : `All ${count} pictures fit, in ${levels} shades without dither.`];
 }
 
@@ -158,7 +158,7 @@ export function DotClipModal({ v }) {
           <${Check} checked=${set.dither} onChange=${(dither) => change({ dither })} label="Dither" title=${T.dither} />
           <${Check} checked=${set.stretch} onChange=${(stretch) => change({ stretch })} label="More contrast" title=${T.stretch} />
         </div>
-        ${v.known ? null : html`<div class="small muted">${`PAD can't tell how fast the game shows this animation, so it starts at the speed the game uses most. Change it if the clip runs too fast or too slow on the machine.`}</div>`}
+        ${v.known ? null : html`<div class="small muted">${`PAD can't tell how fast the game shows this animation, so it starts at a usual speed. Change it if the clip runs too fast or too slow on the machine.`}</div>`}
       </div>` : null}
     ${error ? html`<${Note} kind="err">${error}<//>` : null}<//>`;
 }

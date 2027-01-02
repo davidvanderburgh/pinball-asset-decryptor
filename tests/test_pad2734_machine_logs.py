@@ -165,6 +165,16 @@ def test_a_spike_3_card_gives_its_dump_named_as_on_the_machine(monkeypatch, tmp_
     assert "score feed" not in said
 
 
+def test_a_spike3_multiboot_card_gives_the_boot_menus_log(monkeypatch, tmp_path):
+    """PAD-2793: the menu logs on the machine's own /data partition, with the start before kept beside it."""
+    got, _c, _s = _save(monkeypatch, tmp_path, "stern", [
+        None, dict(ROOT, **{"/dump": "/connectivity/dump/", "/connectivity": None}),
+        {"/padselect.log": b"s3bus: no board answers", "/padselect.log.1": b"before", "/nv/settings": b"own"},
+        {"/dump/mode.log": b"mode"}], spike3=True)
+    assert got == {"data/padselect.log": b"s3bus: no board answers", "data/padselect.log.1": b"before",
+                   "dump/mode.log": b"mode"}
+
+
 def test_a_locked_spike_3_card_says_to_add_the_key(monkeypatch, tmp_path):
     with pytest.raises(FlashError, match="locked: no Spike 3 key for this card .add it on the Extract tab"):
         _save(monkeypatch, tmp_path, "stern", [None, None], spike3=True,

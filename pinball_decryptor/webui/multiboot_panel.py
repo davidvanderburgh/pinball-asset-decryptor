@@ -940,7 +940,7 @@ class WebMultibootPanel(_Base):
             "from_card_tip": self.FROM_CARD_TIP,
             "recover_tip": be.recover_tip or self.RECOVER_TIP,
             "preview_tip": self.PREVIEW_TIP,
-            "select_tip": self.SELECT_TIP,
+            "select_tip": self.SELECT_TIP_WORDS if be.words_only else self.SELECT_TIP,
             "flipper_tip": self.FLIPPER_TIP,
             # the preview's two move buttons, named for the machine's own
             "flip_left": "◂ Left flipper",
@@ -1067,13 +1067,16 @@ class WebMultibootPanel(_Base):
 
     def _pub_summary(self, out):
         form = self.form()
-        if self._backend.words_only:            # PAD-2514: no theme, sounds or card styles to list
+        if self._backend.words_only:            # PAD-2514: no theme or card styles to list
             secs, d = int(form.timeout), int(form.default)
             groups = [["Heading", (form.heading or "").strip() or "PICK A GAME"],
                       ["Countdown", "%d seconds" % secs if secs else "none, it waits for START"]]
             if 0 <= d < len(self._rows):
                 groups.append(["Starts on", mt.plain_title(self._rows[d], d)
                                + ", then whatever was played last"])
+            if self._backend.sound:             # PAD-2794: the sounds, the volume and the music
+                parts = mt.menu_summary(form).split("  ·  ")
+                groups.append(["Sounds", " · ".join(parts[:2] + [p for p in parts[6:] if p.startswith("music ")])])
             out.update(summary="  ·  ".join("%s: %s" % (a, b) for a, b in groups), summary_groups=groups)
             return
         text = mt.menu_summary(form)
@@ -1490,6 +1493,13 @@ class WebMultibootPanel(_Base):
                 "Each list also offers every sound file this menu already uses. " + mt.PLAY_NAME +
                 " hears either one now, here. The volume is how loud the menu plays on the machine."
                 if self._backend.key == "s3" else
+                # PAD-2794: a menu on a dot display
+                "auto and synth are both generated tones: a short click and a chime. The move sound plays on a flipper "
+                "press. The confirm sound plays to the end after START, before the game loads. A move sound file is "
+                "cut to 3 s. Each list also offers every sound file this menu already uses. " + mt.PLAY_NAME +
+                " hears either one now, here. On the machine the menu follows the game's own volume setting, and the "
+                "number above makes it louder or softer than the game."
+                if self._backend.words_only else
                 "auto = a click and a stinger pulled from the primary "
                 "image; synth = generated tones. The move sound plays "
                 "on a flipper press, never over itself, and a file is "

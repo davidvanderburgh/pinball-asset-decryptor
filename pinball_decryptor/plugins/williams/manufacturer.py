@@ -7,7 +7,7 @@ from ...core.registry import (Capabilities, Game, InputSpec, Manufacturer,
 from ...core.transcribe import TranscribePipeline
 from .capture_pipeline import (
     COMBINED_PHASES, CapturePipeline, StaticPlusCapturePipeline)
-from . import dcs_chips, dcs_pipeline
+from . import dcs_chips, dcs_pipeline, wpc_art, wpc_images, wpc_project
 from .capture_pipeline import PHASES as CAPTURE_PHASES
 from .formats import detect_game, is_williams_zip
 from .games import GAME_DB
@@ -26,20 +26,17 @@ class WilliamsManufacturer(Manufacturer):
     display = "Williams"
     games = _GAMES
     capabilities = Capabilities(
-        # Write (PAD-2668) puts sounds back on the DCS sound chips.  The game
-        # ROM is copied as it is: nothing here writes to it.
+        # Write puts sounds back on the DCS sound chips (PAD-2668), and
+        # pictures and words in the game ROM (PAD-2782).
         # parity: the game with an older sound board (up to 1993) plays its
         # music on a synthesizer chip, so it has no sound files to replace.
         extract=True, write=True, modpack=True,
         apply_delta=False, iso=False,
         replace_audio=True, audio_level_offset=True,
-        # parity: nothing here writes the game ROM, where the settings are,
-        # so there is no Default Settings tab (PAD-2424)
-        # No Text tab (PAD-2159) for the same reason: the lines are in the
-        # game ROM.
-        # No Images tab (PAD-2158): the game ROM draws every DMD frame in
-        # code, so there is no picture file to swap.  Extract's frames are
-        # captures, not the game's assets.
+        replace_image=True, replace_text=True,
+        # parity: the operator settings' defaults are only mapped for the
+        # three games Chicago Gaming remade, so there is no Default Settings
+        # tab (PAD-2424)
         # Runtime-capture pipeline via libpinmame (BSD-3-Clause).
         # The GUI surfaces this as a "Use PinMAME runtime capture"
         # toggle on the Extract tab — when checked, the same input
@@ -142,12 +139,61 @@ class WilliamsManufacturer(Manufacturer):
     def audio_room(self, assets_dir, assigned, levels, stop):
         return dcs_pipeline.room(assets_dir, assigned, levels, stop)
 
+    # -- pictures and words (PAD-2782) --------------------------------------
+
+    def image_slot_dirs(self, assets_dir):
+        # dmd_scenes/, animations/ and fonts/ are big views of the same
+        # pictures: nothing can be put back from them
+        return (wpc_project.picture_dirs(assets_dir)
+                or [os.path.join(assets_dir, wpc_project.PICTURES_DIR)])
+
+    def game_words(self, assets_dir):
+        from ..cgc.rom_words import RomWords        # the remakes run the same ROMs
+        return RomWords()
+
+    def image_slot_exts(self, assets_dir):
+        return (".png",)
+
+    def image_note(self):
+        return ("The display shows 4 shades of one color, and some pictures "
+                "only 2. A replacement is scaled to the original's size and "
+                "its grays go to the nearest shade. A few pictures may show "
+                "their two middle shades swapped on the machine. Write names "
+                "any picture the game ROM has no room for.")
+
+    def animation_frames(self, assets_dir):
+        return wpc_images.frames_of(wpc_project.homes(assets_dir))
+
+    def dot_shades(self):
+        return 4
+
+    def dot_shades_of(self, assets_dir, name):
+        return wpc_images.shades_of(wpc_project.homes(assets_dir), name)
+
+    def dot_pace(self, assets_dir, name):
+        return wpc_art.PACE, False
+
+    def dot_room(self, assets_dir, rels, pics, others=None):
+        return wpc_images.room_for(wpc_project.homes(assets_dir), rels, pics,
+                                   others)
+
+    text_can_grow = False
+
+    def ensure_text_manifest(self, assets_dir, log_cb=None):
+        from ...core import text_manifest
+        if os.path.isfile(text_manifest.manifest_path(assets_dir)):
+            return True
+        return wpc_project.extract_text(
+            assets_dir, log_cb or (lambda *_a, **_k: None)) > 0
+
     def write_install_help(self):
-        return ("Writes a zip of the game's ROMs with your sounds in it. The "
-                "log names the sound chips that changed. Burn those and swap "
-                "them on the sound board. Works for games with the DCS sound "
-                "board (1993 to 1998), except Indiana Jones, Judge Dredd and "
-                "Star Trek: The Next Generation.")
+        return ("Writes a zip of the game's ROMs with your changes in it. The "
+                "log names the chips that changed. Burn those and swap them: "
+                "the game ROM on the CPU board for pictures and words, the "
+                "sound ROMs on the sound board for sounds. Sounds work for "
+                "games with the DCS sound board (1993 to 1998), except "
+                "Indiana Jones, Judge Dredd and Star Trek: The Next "
+                "Generation.")
 
     def make_capture_pipeline(self, input_path, output_dir,
                               log_cb, phase_cb, progress_cb, done_cb,
@@ -219,7 +265,9 @@ class WilliamsManufacturer(Manufacturer):
                 "(sprites, font glyphs, splash screens), and for "
                 "DCS-era games (1993+) decodes every sound track to "
                 "sounds/ and every single sound to audio/, where you "
-                "can replace them.  Capture mode (checkbox below) spawns "
+                "can replace them.  pictures/ holds every picture at one "
+                "pixel a dot, and the Text tab the words on the display: "
+                "you can change both.  Capture mode (checkbox below) spawns "
                 "PinMAME, records composed cinematics + DCS audio "
                 "during attract mode, and emits per-cinematic MP4s.  "
                 "Tick Auto-transcribe to also emit a callouts.csv "

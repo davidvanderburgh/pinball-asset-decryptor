@@ -31,11 +31,18 @@ from ...core import card_extras, live_pages, machine_check, machine_health, mach
 
 #: PAD-1397: Send to machine, said for someone who has never heard of it
 SEND_INTRO = ("Changes go to the machine over your network instead of writing the SD card: only the files that "
-              "differ are copied. While it updates, the machine's screen says PAD is updating it and how far "
-              "along (a game being played ends), then the game restarts. Use Send to machine on the Write tab "
-              "after you change "
+              "differ are copied. New video clips, and new sounds that fit where the old ones were, go in while the "
+              "game runs. For any other change a game being played ends, the machine's screen shows how far along "
+              "the update is, then the game restarts. Use Send to machine on the Write tab after you change "
               "something, or send a whole card image here (a new code version, a custom code card or a "
               "multi-boot card). Set up the machine's card for remote access first, from this computer.")
+
+#: what a Send does to a game being played, for the question before it
+SEND_ENDS = "A game being played on it ends: its screen shows PAD updating it until it is done."
+#: PAD-2784: a Stern machine's game picks new clips and same-size sounds up while it runs
+SEND_ENDS_STERN = ("A game being played on it ends, and its screen shows PAD updating it until it is done. Only a build "
+                   "with nothing new but video clips, and sounds that fit where the old ones were, goes in while the "
+                   "game runs.")
 
 #: the page's lead: what the tab is for, said to someone who has never heard of either
 #: PAD-2715: said before a score is changed
@@ -133,6 +140,12 @@ def _game_name(game):
     """``deadpool_le`` -> ``Deadpool LE`` (PAD-1427: the card's game folder, said as a title)."""
     if not game:
         return ''
+    from ...core import net_look, trace_record
+    # PAD-2798: the other makers' machines name their game in one word ("GunsNRoses", "lab", "tbl")
+    known = (trace_record.TITLE_NAMES.get({'tbl': 'big_lebowski', 'lab': 'labyrinth'}.get(game, game))
+             or net_look.JJP_TITLES.get(game.lower()))
+    if known:
+        return known
     words = game.replace('-', '_').split('_')
     return ' '.join(w.upper() if w.lower() in ('le', 'pro', 'prem', 'se', 'ce') else w.capitalize()
                     for w in words if w)
@@ -1369,11 +1382,11 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
                 return True
         if not compat.messagebox.askyesno(
                 'Send to machine',
-                "Make %s run %s?\n\nA game being played on it ends: its screen shows PAD updating it until "
-                "it is done. Only the files that differ are copied. The machine's own "
+                "Make %s run %s?\n\n%s Only the files that differ are copied. The machine's own "
                 'settings, audits and high scores stay as they are. If the image is another version or card, '
                 'the machine restarts when it is done; leave it switched on until then.%s'
-                % (which, os.path.basename(path), '\n\n' + STOCK_REPLACES if stock else ''), icon='warning'):
+                % (which, os.path.basename(path), SEND_ENDS_STERN if _maker(self.mfr) == 'stern' else SEND_ENDS,  # parity: PAD-2784 each maker's game needs its own proof of what it reads again
+                   '\n\n' + STOCK_REPLACES if stock else ''), icon='warning'):
             return False
         fn(path, address)
         return True
@@ -2373,9 +2386,15 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             view, back = machine_scores.change(m, stamp, table, line, initials,
                                                keep=machine_backups.keep_of(
                                                    getattr(getattr(self.window, 'app', None), '_settings', None) or {}))
-            self._scores_back.setdefault(address, []).append(back)
+            # PAD-2798: only so many backups are kept; a change whose backup is gone can't be undone
+            self._scores_back[address] = [b for b in self._scores_back.get(address) or [] if os.path.isfile(b['path'])] + [back]
             return view
         return self._scores_job('Changing the scores', work, done)
+
+    @staticmethod
+    def _score_words(row):
+        """A line's players and score as the list shows them."""
+        return '/'.join(row['initials']).strip() or 'No name', row.get('shown') or format(row['score'], ',')
 
     @rpc
     def scores_read(self):
@@ -2390,22 +2409,22 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             return False
         name, row = got
         now, team = '/'.join(row['initials']), len(row['initials']) > 1
-        ask = '%s, %s, %s.\n\n%s\n\n%s' % (
-            name, now, format(row['score'], ','),
-            'Type the %d players with / between them, 1 to 3 letters or digits each.' % len(row['initials']) if team
-            else 'Type 1 to 3 letters or digits.', SCORES_RESTART)
+        rule, says = self.get('scores')['names'], self.get('scores')['says']
+        ask = '\n\n'.join(filter(None, (
+            '%s, %s, %s.' % (name, *self._score_words(row)),
+            rule['team'] % len(row['initials']) if team else rule['said'], says.get('rename'), SCORES_RESTART)))
         text = now
         while True:
             text = compat.simpledialog.askstring('Change the initials', ask, initialvalue=text)
             if text is None:
                 return False
-            initials = machine_scores.typed(text, len(row['initials']))
+            initials = machine_scores.typed(text, len(row['initials']), rule)
             if initials:
                 break
         if initials == row['initials']:
             return False
         return self._change_score(stamp, table, line, initials, 'Changed %s to %s. The game has started again.'
-                                  % (now, '/'.join(initials)))
+                                  % (self._score_words(row)[0], '/'.join(initials)))
 
     @rpc
     def score_remove(self, stamp, table, line):
@@ -2414,15 +2433,17 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
         if not got:
             return False
         name, row = got
-        who, more = '/'.join(row['initials']), len(self.get('scores')['tables'][table]['lines']) > 1
+        (who, score), says = self._score_words(row), self.get('scores')['says']
+        more = len(self.get('scores')['tables'][table]['lines']) > 1
         if not compat.messagebox.askyesno(
                 'Remove the score', '%s, %s, %s.\n\nRemove it from the machine? %s\n\n%s' % (
-                    name, who, format(row['score'], ','),
-                    "The scores below it move up and the game's own score fills the last place." if more
-                    else "The game's own score takes its place.", SCORES_RESTART), icon='warning'):
+                    name, who, score,
+                    says.get('remove') or "The scores below it move up and the game's own score fills the last place."
+                    if more else says.get('remove_one') or "The game's own score takes its place.", SCORES_RESTART),
+                icon='warning'):
             return False
         return self._change_score(stamp, table, line, None, 'Removed %s, %s. The game has started again.'
-                                  % (who, format(row['score'], ',')))
+                                  % (who, score))
 
     @rpc
     def scores_undo(self):
@@ -2436,8 +2457,8 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             return False
 
         def work(m, _address):
-            view = machine_scores.undo(m, backs[-1])
-            backs.pop()
+            view = machine_scores.undo(m, backs[-1], backs[:-1])
+            backs[:] = [b for b in backs[:-1] if os.path.isfile(b['path'])]
             return view
         return self._scores_job('Undoing the change', work, 'The scores are as they were before the change.')
 

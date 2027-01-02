@@ -96,6 +96,11 @@ changes. New for Spike 1 (`ArtTable.entry/align/bank`, `plan_write(spare=)`):
   replaced by a test pattern (461 bytes, moved to free space at 0x1000),
   `img07562` mirrored (in place), font10 `E` boxed (in place, on the "LEARN
   MORE ABOUT STERN PINBALL" screen); the stock originals no longer appear.
+- **A clip on an animation (PAD-2781):** 73 pictures made from a film clip on
+  17635 to 17707, which the game plays at the start of a player's first ball
+  (one of several it picks from). All 73 came up in order, 3 display frames
+  each at 60 a second: 219 frames, 3.65 s, the same as the stock pictures.
+  That confirms the 60 Hz tick.
 - The power-up screen (title, version, language) draws with fonts built into
   the program: editing image.bin's font09 `E` leaves it unchanged.
 

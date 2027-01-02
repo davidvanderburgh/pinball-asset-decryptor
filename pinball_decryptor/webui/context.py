@@ -42,6 +42,8 @@ class Context:
         # PAD-2753: closes a Restart to update's window (PAD-1036) once the
         # loading screen is drawn, and hands its ball over
         self.splash = SplashHandover()
+        # PAD-2819: the Restart PAD under way (refresh.Restart), or None
+        self.restart = None
 
     # -- read by the HTTP server ----------------------------------------
     def state_snapshot(self):

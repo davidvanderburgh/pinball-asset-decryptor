@@ -8,19 +8,10 @@
 // A failing call shows a toast with Python's message and resolves to
 // undefined (so a button handler never has to catch).
 
-import { TOKEN } from "./store.js";
+import { leaving, post } from "./store.js";
 
 let toastHook = null;
 export function onCallError(fn) { toastHook = fn; }
-
-async function post(path, body) {
-  const r = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-PAD-Token": TOKEN },
-    body: JSON.stringify(body),
-  });
-  return r.json();
-}
 
 export async function raw(m, a = [], k = null) {
   return post("/api", k ? { m, a, k } : { m, a });
@@ -32,12 +23,26 @@ const unsent = new Set();
 export function holdUnsent(send) { unsent.add(send); }
 export function dropUnsent(send) { unsent.delete(send); }
 
-export async function call(m, ...a) {
+export async function sendUnsent() {
   while (unsent.size) {                   // again when sending one makes another: a script read is then a program to save
     const due = [...unsent];
     unsent.clear();                       // before they run: each one is a call itself
     await Promise.all(due.map((send) => send()));
   }
+}
+
+export const underway = new Set();        // the calls not answered yet: Refresh waits a moment for the last ones
+
+export function call(m, ...a) {
+  const c = callNow(m, a);
+  underway.add(c);
+  const done = () => underway.delete(c);
+  c.then(done, done);
+  return c;
+}
+
+async function callNow(m, a) {
+  await sendUnsent();
   try {
     const j = await post("/api", { m, a });
     if (!j.ok) {
@@ -47,6 +52,7 @@ export async function call(m, ...a) {
     }
     return j.r;
   } catch (err) {
+    if (leaving) return undefined;
     console.error(m, err);
     if (toastHook) toastHook("Lost contact with the app (" + err.message + ").", m);
     return undefined;
@@ -63,6 +69,7 @@ export async function callk(m, k) {
     }
     return j.r;
   } catch (err) {
+    if (leaving) return undefined;
     if (toastHook) toastHook("Lost contact with the app (" + err.message + ").", m);
     return undefined;
   }

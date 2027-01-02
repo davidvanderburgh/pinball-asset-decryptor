@@ -19130,5 +19130,22 @@
 "{} The files after that were left out.": "{} Los archivos siguientes se han dejado fuera.",
 "To change it later, open **Mix desk…** on the same sound again.": "Para cambiarla más tarde, vuelve a abrir **Mesa de mezclas…** en el mismo sonido.",
 "Where the part starts in its file, in minutes and seconds, such as {}.": "Dónde empieza la parte en su archivo, en minutos y segundos, como {}.",
-"Where this sound comes in, counted from the start of the mix.": "Cuándo entra este sonido, contando desde el principio de la mezcla."
+"Where this sound comes in, counted from the start of the mix.": "Cuándo entra este sonido, contando desde el principio de la mezcla.",
+"Loads this window again when it stops responding. Your project and your changes stay. An open dialog closes.": "Vuelve a cargar esta ventana cuando deja de responder. Tu proyecto y tus cambios se conservan. Un diálogo abierto se cierra.",
+"PAD is busy or stuck": "PAD está ocupado o bloqueado",
+"PAD is not answering": "PAD no responde",
+"It has not answered for a few seconds. If it is only busy, this window comes back by itself when it is done.": "No ha respondido durante unos segundos. Si solo está ocupado, esta ventana vuelve por sí sola cuando termine.",
+"A job is running. Restarting PAD stops it.": "Hay un trabajo en curso. Reiniciar PAD lo detiene.",
+"Close PAD and open it again. If its window does not close, force it to quit.": "Cierra PAD y vuelve a abrirlo. Si su ventana no se cierra, fuerza su cierre.",
+"Keep waiting": "Seguir esperando",
+"Restart PAD": "Reiniciar PAD",
+"Restarting PAD…": "Reiniciando PAD…",
+"This window closes, and a new one opens in a moment.": "Esta ventana se cierra y en un momento se abre otra.",
+"Closing…": "Cerrando…",
+"Waiting for an answer…": "Esperando respuesta…",
+"When PAD stops responding": "Cuando PAD deja de responder",
+"Pick ⚙ > **Refresh**, or press **F{}** or **Ctrl+R** (**Cmd+R** on a Mac). It loads the window again, on the same tab. Your project and your changes stay. An open dialog closes.": "Elige ⚙ > **Actualizar**, o pulsa **F{}** o **Ctrl+R** (**Cmd+R** en un Mac). Vuelve a cargar la ventana en la misma pestaña. Tu proyecto y tus cambios se conservan. Un diálogo abierto se cierra.",
+"If PAD itself is busy or stuck, a box says so. **Keep waiting** leaves it to finish. **Restart PAD** closes it and opens it again, which stops a job that is running.": "Si el propio PAD está ocupado o bloqueado, un cuadro lo indica. **Seguir esperando** lo deja terminar. **Reiniciar PAD** lo cierra y lo vuelve a abrir, lo que detiene un trabajo en curso.",
+"In the video mode editor **F{}** plays the phase, so use **Ctrl+R** there.": "En el editor de modos de vídeo, **F{}** reproduce la fase, así que usa **Ctrl+R** allí.",
+"If it keeps happening, send **Report a problem** after the Refresh. The log it sends says what PAD was stuck on.": "Si sigue pasando, envía **Report a problem** después de actualizar. El registro que envía dice en qué se quedó bloqueado PAD."
 }

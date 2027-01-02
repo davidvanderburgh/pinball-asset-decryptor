@@ -17,6 +17,40 @@ const params = new URLSearchParams(location.search);
 export const TOKEN = params.get("t") || "";
 export const POLL = params.get("poll") === "1";
 
+// ---- calls (PAD-2819) ------------------------------------------------------
+// A call goes to a port of its own once that has answered here(): a paused player can keep one of the few connections the
+// window has to the page's port, and with the last one taken no click arrived (server.py).  A call that was sent is never
+// sent again on the other port: it would run twice.
+let callsAt = "";
+export let leaving = false;        // the page is on its way out (core/refresh.js): a call that ends now is no news
+export function setLeaving(v) { leaving = v; }
+
+export async function findCallsPort() {
+  const port = window.__padCalls;
+  if (!port) return;
+  const at = location.protocol + "//" + location.hostname + ":" + port;
+  const gone = new AbortController();
+  const timer = setTimeout(() => gone.abort(), 3000);
+  try {
+    const r = await fetch(at + "/api/here?t=" + encodeURIComponent(TOKEN), { signal: gone.signal });
+    if (r.ok && (await r.json()).ok) callsAt = at;
+  } catch (err) { /* calls stay on the page's own port */ }
+  clearTimeout(timer);
+}
+
+// The other port is another origin: with the token in the address and a plain text body the engine does not ask for leave
+// first (a preflight).
+export async function post(path, body, { own = false, signal } = {}) {
+  const away = callsAt && !own;
+  const r = await fetch(away ? callsAt + path + "?t=" + encodeURIComponent(TOKEN) : path, {
+    method: "POST",
+    headers: away ? {} : { "Content-Type": "application/json", "X-PAD-Token": TOKEN },
+    body: JSON.stringify(body),
+    signal,
+  });
+  return r.json();
+}
+
 export const state = {};
 export let logLines = [];
 let seq = 0;
@@ -376,12 +410,7 @@ function receive(e) {
 
 async function reloadLog() {
   try {
-    const r = await fetch("/api", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-PAD-Token": TOKEN },
-      body: JSON.stringify({ m: "ui.log_history", a: [] }),
-    });
-    const j = await r.json();
+    const j = await post("/api", { m: "ui.log_history", a: [] });
     if (j.ok) {
       logLines = j.r || [];
       logMaxId = logLines.reduce((m, l) => Math.max(m, l.id || 0), 0);
@@ -393,7 +422,7 @@ async function reloadLog() {
 }
 
 export async function loadAll() {
-  const r = await fetch("/api/state?t=" + encodeURIComponent(TOKEN));
+  const r = await fetch(callsAt + "/api/state?t=" + encodeURIComponent(TOKEN));
   if (!r.ok) throw new Error("state " + r.status);
   const j = await r.json();
   flushHold();            // older than what was just read
@@ -415,16 +444,28 @@ export async function loadAll() {
 // ---- the event stream ------------------------------------------------------
 let es = null;
 let longPoll = false;
+let line = 0;                      // which connect() the stream belongs to: one that was let go stays shut
+let guard = 0;
+
+// Let the event stream go; connect() opens it again where it was.
+export function disconnect() {
+  line += 1;
+  clearTimeout(guard);
+  if (es) es.close();
+  es = null;
+}
+
 export function connect() {
+  disconnect();
+  const mine = line;
   if (POLL) return pollLoop();
   if (longPoll || typeof EventSource === "undefined") return longPollLoop();
-  if (es) es.close();
   let opened = false;
   let failures = 0;
   es = new EventSource("/events?t=" + encodeURIComponent(TOKEN) + "&since=" + seq);
   // An engine whose EventSource never opens on this server (seen in a
   // WKWebView) falls back to long polling, which works everywhere.
-  const guard = setTimeout(() => {
+  guard = setTimeout(() => {
     if (!opened) { es.close(); longPoll = true; longPollLoop(); }
   }, 4000);
   es.onopen = () => { opened = true; failures = 0; clearTimeout(guard); setConnected(true); };
@@ -436,7 +477,7 @@ export function connect() {
   es.addEventListener("gap", async () => {
     es.close();
     await loadAll();
-    connect();
+    if (mine === line) connect();
   });
   es.onerror = () => {
     setConnected(false);
@@ -450,11 +491,13 @@ export function connect() {
 
 // Long polling: each request waits up to 20 s for events after seq.
 async function longPollLoop() {
-  while (true) {
+  const mine = line;
+  while (mine === line) {
     try {
       const r = await fetch("/events?poll=1&wait=20&t=" + encodeURIComponent(TOKEN) + "&since=" + seq);
       if (!r.ok) throw new Error("events " + r.status);
       const j = await r.json();
+      if (mine !== line) return;
       setConnected(true);
       if (j.gap) { await loadAll(); continue; }
       for (const ev of j.events) { seq = ev.seq; receive(ev.e); }
@@ -469,8 +512,9 @@ async function longPollLoop() {
 let pollStop = false;
 export function stopPolling() { pollStop = true; }
 async function pollLoop() {
+  const mine = line;
   setConnected(true);
-  while (!pollStop) {
+  while (!pollStop && mine === line) {
     try {
       const r = await fetch("/events?poll=1&wait=0.3&t=" + encodeURIComponent(TOKEN) + "&since=" + seq);
       const j = await r.json();

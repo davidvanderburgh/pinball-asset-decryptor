@@ -22,6 +22,7 @@ import { ShowMe, startShowMe } from "./core/walk.js";
 import { canWalk, tabFor } from "./core/walk_steps.js";
 import { setLanguage } from "./core/i18n.js";
 import { FindBox, useFindKey } from "./core/find.js";
+import { refresh, refreshKey } from "./core/refresh.js";
 import { useNavHistory } from "./core/navhistory.js";
 import { growPage } from "./core/morph.js";
 import { TabSkeleton } from "./core/skeleton.js";
@@ -446,6 +447,9 @@ export function settingsMenuItems(shell) {
       { label: "Zoom out", icon: "zoomout", kbd: MOD + " − / " + MOD + " wheel down", onClick: () => stepZoom(-1) },
       { label: "Actual size", icon: "fit", kbd: MOD + " 0", onClick: () => stepZoom(0) },
     ] },
+    // PAD-2819: a window that stopped responding, loaded again (core/refresh.js)
+    { label: "Refresh", icon: "refresh", kbd: MOD + " R / F5", onClick: refresh,
+      title: "Loads this window again when it stops responding. Your project and your changes stay. An open dialog closes." },
     { sep: true },
     ...all.slice(i).map(item),
     // PAD-2541: a small extra for whoever finds it, so it stays under everything else
@@ -2137,9 +2141,11 @@ export function Shell() {
       else if (e.key === "0") { e.preventDefault(); stepZoom(0); }
     };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", refreshKey);
     window.addEventListener("wheel", onZoomWheel, { passive: false });
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", refreshKey);
       window.removeEventListener("wheel", onZoomWheel);
     };
   }, []);

@@ -144,9 +144,12 @@ class WilliamsManufacturer(Manufacturer):
     def image_slot_dirs(self, assets_dir):
         # dmd_scenes/, animations/ and fonts/ are big views of the same
         # pictures: nothing can be put back from them
-        return ([os.path.join(assets_dir, *folder.split("/"))
-                 for folder, _rom in wpc_project.homes(assets_dir)]
+        return (wpc_project.picture_dirs(assets_dir)
                 or [os.path.join(assets_dir, wpc_project.PICTURES_DIR)])
+
+    def game_words(self, assets_dir):
+        from ..cgc.rom_words import RomWords        # the remakes run the same ROMs
+        return RomWords()
 
     def image_slot_exts(self, assets_dir):
         return (".png",)

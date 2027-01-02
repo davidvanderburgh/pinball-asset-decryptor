@@ -53,6 +53,11 @@ def homes(project):
             if os.path.isdir(_lp(os.path.join(project, key, PICTURES_DIR)))]
 
 
+def picture_dirs(project):
+    """The folders of pictures alone: a pack of changes (Compare) has no game ROM beside them."""
+    return [d for d in (os.path.join(project, key, PICTURES_DIR) for key in GAME_DB) if os.path.isdir(_lp(d))]
+
+
 # -- words ------------------------------------------------------------------
 
 def _rows(raw):

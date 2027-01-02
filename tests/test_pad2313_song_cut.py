@@ -338,13 +338,13 @@ def test_typed_times(tmp_path):
     (tmp_path / "run.mjs").write_text("""
 import { parseTime, showTime, startAt, madeLong } from "./songtime.mjs";
 console.log(JSON.stringify({
-  read: ["1:05.5", "65.5", "65,5", " 0:29 ", "29", ".5", "", "abc", "1:75", "-3", "1:2:3"].map(parseTime),
-  show: [0, 29, 65.5, 59.999, 90].map(showTime),
+  read: ["1:05.5", "65.5", "65,5", " 0:29 ", "29", ".5", "", "abc", "1:75", "-3", "1:02:03", "1:75:00"].map(parseTime),
+  show: [0, 29, 65.5, 59.999, 90, 5758.1].map(showTime),
   start: [startAt({ start: 0, end: 29 }, 30, 90, .05), startAt({ start: 0, end: 29 }, 80, 90, .05), startAt({ start: 0, end: 29 }, 500, 90, .05)],
   long: [madeLong({ start: 30, end: 40 }, 29, 90, .05), madeLong({ start: 80, end: 90 }, 29, 90, .05), madeLong({ start: 5, end: 9 }, 500, 90, .05), madeLong({ start: 5, end: 9 }, 0, 90, .05)],
 }));""", encoding="utf-8")
     got = json.loads(subprocess.run(["node", "run.mjs"], cwd=tmp_path, capture_output=True, text=True, check=True).stdout)
-    assert got["read"] == [65.5, 65.5, 65.5, 29, 29, 0.5, None, None, None, None, None]
-    assert got["show"] == ["0:00.00", "0:29.00", "1:05.50", "1:00.00", "1:30.00"]
+    assert got["read"] == [65.5, 65.5, 65.5, 29, 29, 0.5, None, None, None, None, 3723, None]
+    assert got["show"] == ["0:00.00", "0:29.00", "1:05.50", "1:00.00", "1:30.00", "1:35:58.10"]
     assert got["start"] == [{"start": 30, "end": 59}, {"start": 80, "end": 90}, {"start": 89.95, "end": 90}]
     assert got["long"] == [{"start": 30, "end": 59}, {"start": 61, "end": 90}, {"start": 0, "end": 90}, {"start": 5, "end": 5.05}]

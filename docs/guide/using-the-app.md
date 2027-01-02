@@ -641,7 +641,7 @@ original has it.
   - The window says how many minutes a clip takes on your PC before you start. You can close the window while it works.
   - **Make another** makes a different clip and keeps the ones before. **Use this clip** puts the one you see in the slot and saves it in the project's `Moving pictures` folder.
   - The first time, PAD downloads the clip maker once (about 7.9 GB). It needs a PC with 12 GB of memory or more, and about 9 GB of it free. The processor does the work, and nothing is uploaded.
-- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
+- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and music from it or from your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -994,15 +994,28 @@ close the window while it works.
 
 On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
 or both, then press **Make the draft**. PAD proposes a part of the movie for
-every clip, a spoken line for every callout and a part of a song for every piece
-of music. Untick **Clips** or **Callouts** to leave those out.
+every clip, a spoken line for every callout and music for every piece of the
+game's music. Untick **Clips**, **Callouts** or **Music** to leave those out.
 
 - Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
 - The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
 - The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
 - **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
-- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs and the callouts' lines.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the music and the callouts' lines.
 - Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
+
+**Music from the movie itself**
+
+PAD listens to the movie, finds where music plays and gives every piece of the
+game's music its own part: a loud and busy tune gets a loud and busy part. The
+voices are taken out, so you hear the music alone.
+
+- The first draft downloads a small model that hears where music plays. Everything runs on your computer, and the movie is never sent anywhere.
+- A part shorter than the game's tune repeats until the tune is full.
+- No two pieces of music get the same part. A part where somebody still talks louder than the music is replaced by another one.
+- **Another** gives the next free part. **From** and **Starts at** let you pick the movie or a song, and the moment, yourself.
+- Songs you add fill what the movie has no music for. Untick **Music** to use only your songs.
+- It takes about a minute to find the music of a whole movie. The voices are taken out after that, while you look at the draft.
 
 **Callouts from the movie's own lines**
 

@@ -258,6 +258,19 @@ register_host(Payload(
         "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
 ))
 
+register_host(Payload(
+    key="SoundTags",
+    filename="ced-mini-audio-tagging-int8.onnx",
+    release_tag="k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19",
+    sha256="ff29f39f9fbe637f72535160e9d006d61d872fdab0fce838672265b9b38cf946",
+    size=10451715,
+    version="CED-mini (Xiaomi, Apache-2.0)",
+    what="finds the music in a movie for Draft from a movie",
+    dest="",
+    url="https://huggingface.co/k2-fsa/sherpa-onnx-ced-mini-audio-tagging-2024-04-19/resolve/"
+        "4da6df50dc47b25f91074b5ef7df4c1cc0dd7d4d/model.int8.onnx",
+))
+
 #: the stock voices the Voice studio offers -> the pinned hash of each voice file
 KOKORO_VOICES = {
     "af_heart": "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",

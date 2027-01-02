@@ -18,6 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import webui_shot  # noqa: E402
 
+WORK = r"C:\tmp\PAD-2694\shots"
+
 LAUNCHER = r'''
 import os, sys, time
 sys.path.insert(0, %(tree)r)
@@ -60,7 +62,7 @@ sys.exit(host.main())
 
 
 def shoot(tag, out, tree, name, answered, letter):
-    scratch = os.path.join(r"C:\tmp\PAD-2694\shots", tag + "-" + name)
+    scratch = os.path.join(WORK, tag + "-" + name)
     shutil.rmtree(scratch, ignore_errors=True)
     stick, iso = os.path.join(scratch, "stick"), os.path.join(scratch, "iso")
     for d in (os.path.join(scratch, "tmp"), stick):

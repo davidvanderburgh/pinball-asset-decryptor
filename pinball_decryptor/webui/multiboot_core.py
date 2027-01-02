@@ -2953,8 +2953,8 @@ def soundtrack_args(form, visual_only=False):
     """``--soundtrack``: one song under the whole menu (PAD-2788), nothing without one."""
     path = _media_value(form.soundtrack or "")
     be = backend_for(form)
-    # parity: no --soundtrack where the menu makes no sound, or shows only words
-    if visual_only or path in ("", "none") or be.words_only or not be.sound:
+    # parity: no --soundtrack where the menu makes no sound
+    if visual_only or path in ("", "none") or not be.sound:
         return []
     return ["--soundtrack", wsl(path)]
 
@@ -3517,7 +3517,7 @@ def plan_args(form):
             args += ["--layout", "store"]    # PAD-2148: the saving, as a Stern plan shows it
         if be.key == "s3" and getattr(form, "test_entry", False):
             args += test_entry_args(form)    # its files count in what must fit
-        if form.media_dir and not be.words_only:
+        if form.media_dir:
             args += ["--media-dir", wsl(form.media_dir)]
         if be.key == "dp" and (form.out or "").strip():
             # a Big Lebowski update's version IS its file name (TBL-v9.xxxx.zip):
@@ -3590,11 +3590,14 @@ def _bof_build_args(form):
     args = [be.tool, "build"] + _image_args(form) + group_roll_args(form) + [
         "--out", wsl(form.out.strip().strip('"')),
     ]
-    if be.words_only:                    # PAD-2514: a title, a line under it, the heading and the countdown
+    if be.words_only:                    # PAD-2514: a title, a line under it, the heading, the countdown, the sounds
         args += ["--titles", ";".join(titles), "--timeout", str(int(form.timeout)),
-                 "--default", str(row_first_image(form, int(form.default)))] + heading_args(form)
+                 "--default", str(row_first_image(form, int(form.default))),
+                 "--volume", str(int(form.volume))] + heading_args(form)
         if any(subtitles):
             args += ["--subtitles", ";".join(subtitles)]
+        if form.media_dir:
+            args += ["--media-dir", wsl(form.media_dir)]
         return args + (["--force"] if form.force else [])
     args += [
         "--selector-dir", platform_selector_dir(form.selector_dir, be),
@@ -3770,7 +3773,9 @@ def inject_args(form, card):
         if be.words_only:                # PAD-2514
             return args + ["--titles", ";".join(titles), "--subtitles", ";".join(subtitles),
                            "--timeout", str(int(form.timeout)),
-                           "--default", str(row_first_image(form, int(form.default)))] + heading_args(form)
+                           "--default", str(row_first_image(form, int(form.default))),
+                           "--volume", str(int(form.volume))] + heading_args(form) + (
+                               ["--media-dir", wsl(form.media_dir)] if form.media_dir else [])
         args += [
                 "--selector-dir", platform_selector_dir(form.selector_dir, be),
                 "--titles", ";".join(titles),
@@ -5157,8 +5162,6 @@ def update_commands(form, card, media_dir="", prepare=False, expect_bytes=None, 
 
 
 def prepare_commands(form, media_dir, cwd=None):
-    if backend_for(form).words_only:
-        return []                        # a menu of words has no pictures or sounds to make
     return [("prepare", step_command("prepare", prepare_args(form, media_dir), form, cwd))]
 
 
@@ -8564,6 +8567,8 @@ class MultibootPanel:
                   "- what the machine does when you choose a card. It is "
                   "the only way to hear that sound, and see that beat, "
                   "before a card is written.")
+    SELECT_TIP_WORDS = ("Plays the confirm sound of the version on the dots, as START does on the machine before that "
+                        "game loads.")
     FLIPPER_TIP = ("The machine's own flipper buttons: they move the "
                    "highlight one card and wrap round at the ends, exactly "
                    "as the flippers on the lockdown bar do - and they play "
@@ -14593,7 +14598,8 @@ class MultibootPanel:
         form = self.form()
         errs = validate_form(form, sources=self.needs_prepare())
         if errs:
-            self._pv_stale(errs[0], len(errs) - 1)
+            if not self._backend.words_only:    # the dots follow the form without a run
+                self._pv_stale(errs[0], len(errs) - 1)
             return False
         media = self.media_dir()          # was already stat'ed by form()
         mfp = media_fingerprint(form)
@@ -14853,6 +14859,8 @@ class MultibootPanel:
         for it before, and still does when there is no frame to show: an older
         selector, or a render that has not finished."""
         self.play_confirm()
+        if self._backend.words_only:
+            return True                 # the dots have no LOADING frame: the chosen game starts
         # A RANDOM CARD ROLLS AGAIN ON EVERY PRESS, and showing the frame the
         # LAST roll drew while this one is rendering put two different builds on
         # screen in quick succession (David, 2026-09-11).  So the beat stays
@@ -15368,7 +15376,7 @@ class MultibootPanel:
 
         ``now=True`` (a modal's OK) still goes through the debounce, so an
         OK that lands mid-typing does not queue a second run."""
-        if self._stopped or self._backend.words_only:    # PAD-2514: the tab draws the dots itself, at once
+        if self._stopped:
             return False
         if not self._auto_preview.get():
             return False
@@ -15408,7 +15416,7 @@ class MultibootPanel:
         call directly: dropping the id of a job that is still armed leaves
         it to fire into a torn-down interpreter."""
         self._cancel_preview()
-        if self._stopped or self._backend.words_only or not self._auto_preview.get():
+        if self._stopped or not self._auto_preview.get():
             return False
         if self._pv_idle:
             self._pv_idle = False       # the restore's own echo - see there
@@ -15434,6 +15442,8 @@ class MultibootPanel:
             self._pv_stale("%s is not there right now"
                            % (path_root(out) or "that drive"))
             return False
+        if self._backend.words_only:    # PAD-2514: the tab draws the dots itself, at once; the sounds are made here
+            return self._prepare_sounds()
         form = self.form()
         if self._play_var.get() and preview_fingerprint(form) != self._play_fp:
             # THE CLIPS ARE PLAYING over the frame that is up, and the FORM
@@ -15530,8 +15540,6 @@ class MultibootPanel:
         prepare would only copy them over themselves (a 'file' spec pointing
         into the directory selectmedia writes).  YES the moment one of them
         is changed, and always outside editing mode."""
-        if self._backend.words_only:
-            return False
         if not self._loaded_card or self._loaded_form is None:
             return True
         form = self.form() if form is None else form

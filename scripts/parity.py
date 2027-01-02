@@ -611,6 +611,7 @@ CORE_ROWS = [
     ("Own high scores for a game on a multi-boot",                              # PAD-2500
      lambda m: _boot_menu(m, lambda be: be.keeps_apart or be.own_stores)),
     ("Boot menu on the network", lambda m: _boot_menu(m, lambda be: be.menu_network)),      # PAD-2500
+    ("Boot menu with music and sounds", lambda m: _boot_menu(m, lambda be: be.sound)),      # PAD-2793, PAD-2794 CGC and Spike 1
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
@@ -792,7 +793,7 @@ CANT = [
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
       for row in ("Recover the games off a multi-boot", "Multi-boot games named on My machines", "Multi-boot updated from My machines",
                   "Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot",
-                  "Boot menu on the network", "Boot menu shown on Select card",
+                  "Boot menu on the network", "Boot menu with music and sounds", "Boot menu shown on Select card",
                   "A multi-boot picked on Extract opens in Multi-boot")),
     *((row, {"DP"}, "The Big Lebowski hands its one database from version to version, so settings and scores follow "
                     "the player to every build (PAD-2500)")

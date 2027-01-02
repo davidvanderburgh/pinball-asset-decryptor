@@ -714,7 +714,7 @@ class DiffMulti:
         """The menu's settings *a* does not name, from the menu the file has; -> (its media, the folder they are in)"""
         media_dir = a.media_dir
         if media_dir is None and mkc.MEDIA_MANIFEST in got:
-            if matched is not None and matched != list(range(count)):
+            if matched is not None and matched != list(range(len(old["images"]))):
                 say("media: the list of games changed, so the pictures and sounds are left out (--media-dir gives new "
                     "ones)")
             else:

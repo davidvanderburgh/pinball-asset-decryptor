@@ -1442,15 +1442,16 @@ awk '$5 == "/" {d = $3} {dev[NR] = $3; src[NR] = $4; at[NR] = $5}
   /proc/self/mountinfo 2>/dev/null
 """
 
-#: PAD-2784: is this very file (not its name: a replaced one has lost that) open in a running program?
+#: PAD-2784: is this very file (not its name: a replaced one has lost that) open or mapped in a running program?  By
+#: inode number, every program's read once: a Send can bring a hundred clips, and a command per open file takes the
+#: machine seconds.  A number that matches by chance (another partition's) only keeps a name too many
 OPEN_FN = r"""
+H=" $({ stat -L -c %i /proc/[0-9]*/exe /proc/[0-9]*/fd/*; cat /proc/[0-9]*/maps | awk '$5 > 0 {print $5}'; } \
+  2>/dev/null | sort -u | tr '\n' ' ') "
 is_open() {
-  for l in /proc/[0-9]*/exe /proc/[0-9]*/fd/*; do
-    [ "$l" -ef "$1" ] && return 0
-  done 2>/dev/null
-  # or mapped with no descriptor left: by its inode number (one that matches by chance only keeps a name too many)
   i=$(stat -c %i "$1" 2>/dev/null) || return 1
-  grep -qE "^[^ ]+ [^ ]+ [^ ]+ [^ ]+ $i +/" /proc/[0-9]*/maps 2>/dev/null
+  case "$H" in *" $i "*) return 0 ;; esac
+  return 1
 }
 """
 
@@ -2359,8 +2360,6 @@ class SshMachine(Machine):
         return None
 
     def keep_open_copies(self, pairs):
-        held = self.in_use()
-        pairs = [(a, b) for a, b in pairs if a in held]
         if pairs:
             self.sh(OPEN_FN + "\n".join("if is_open %s; then ln -f %s %s; fi" % (_q(a), _q(a), _q(b))
                                         for a, b in pairs) + "\ntrue", check=False, timeout=120)

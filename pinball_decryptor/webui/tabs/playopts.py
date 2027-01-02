@@ -355,11 +355,13 @@ class PlayOptionsTab(TabService):
         return self._battle_done(project)
 
     @rpc
-    def battle_preview(self, side, index, rival=0, place=0, screen="fight"):
+    def battle_preview(self, side, index, rival=0, place=0, screen="fight", version="normal"):
         """Round 10: the fight screen with this fighter against a rival, their sizes as the battle shows them, or
         (*screen* "select", round 11: "I need to preview the portrait") the fighter select screen with this fighter
-        chosen, its portrait as framed - ``{"png": data URL}``, or ``{"error": why}``."""
+        chosen, its portrait as framed - ``{"png": data URL}``, or ``{"error": why}``. *version* "tour" (round 28): the
+        fighters as the tournament plays them."""
         import base64
+        from ...plugins.stern import split_battle as SB
         from ...plugins.stern import battle_build as BB
         project, cfg = self._battle_cfg()
         if cfg is None:
@@ -367,6 +369,7 @@ class PlayOptionsTab(TabService):
         try:
             side, index = int(side), int(index)
             cfg["fighters"][side][index]
+            cfg = dict(cfg, fighters=[[SB.fighter_of(f, version == "tour") for f in s] for s in cfg["fighters"]])
             if screen == "select":
                 png = BB.select_preview(project, cfg, side, index)
             else:

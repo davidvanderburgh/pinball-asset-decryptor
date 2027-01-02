@@ -92,7 +92,7 @@ EXPECTED = {
     "Split a song": _TWELVE + ",P2K,WPC" + _CHIPS,
     "Use part of a song": _TWELVE + ",P2K,WPC" + _CHIPS,
     "Longer replacement sounds": _TWELVE.replace(",SAM", "") + ",DE,Sega,Whitestar",
-    "Before and after wipe": _TWELVE,
+    "Before and after wipe": _TWELVE + ",WPC",
     "Animated pictures": "AP,BoF,Spooky," + _S23,
     "Video quality report": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,
     "Video source search": "AP,BoF,DP,JJP,Pedretti,PB,Spooky," + _S23,

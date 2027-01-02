@@ -165,7 +165,8 @@ fi
 #    jail already has /dev/bus/usb bind-mounted so they still reach the key.
 #    Only those in this (the normal) network namespace: a rig slot's own
 #    daemons are not ours to kill.
-kill -9 $(jjp_host_lm_pids) 2>/dev/null; sleep 1
+kill -9 $(jjp_host_lm_pids) 2>/dev/null
+for _ in $(seq 10); do [ -z "$(jjp_host_lm_pids)" ] && break; sleep 0.1; done
 chroot "$JJP_JAIL" "$JJP_AKSUSBD" || { echo "aksusbd failed to start" >&2; exit 5; }
 sleep 2
 # The udev RUN+= line.  Without this the daemon never learns about the key.
@@ -177,9 +178,9 @@ chroot "$JJP_JAIL" "$JJP_HASPLMD" -s || { echo "hasplmd failed to start" >&2; ex
 
 # 4. hasplmd listens on 1947; the game reaches it over localhost.
 READY=0
-for i in $(seq 1 "${JJP_DAEMON_TIMEOUT:-15}"); do
-    sleep 1
-    if bash -c 'echo > /dev/tcp/127.0.0.1/1947' 2>/dev/null; then READY=1; echo "hasplmd ready after ${i}s"; break; fi
+for i in $(seq 1 "$((${JJP_DAEMON_TIMEOUT:-15} * 10))"); do
+    sleep 0.1
+    if bash -c 'echo > /dev/tcp/127.0.0.1/1947' 2>/dev/null; then READY=1; echo "hasplmd ready after $((i / 10)).$((i % 10))s"; break; fi
 done
 [ "$READY" = "1" ] || echo "warning: port 1947 never answered - the game will probably H0007"
 [ "$READY" = "1" ] && jjp_say_key_ids

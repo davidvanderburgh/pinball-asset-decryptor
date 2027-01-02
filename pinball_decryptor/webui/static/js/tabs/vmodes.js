@@ -17,6 +17,7 @@ import { SoundCard } from "./vmodes_sound.js";
 import { RecordedGamesList } from "./recorded_games.js";
 import { NotesPage } from "./modes_notes.js";   // PAD-2221
 import { StarterCards, LookSwitch, useStarters, useStarterLook } from "./modes_new.js";
+import { SentenceBox, WordsWindow, PLAN_IT } from "./vmodes_words.js";   // PAD-2783
 
 export const css = true;
 
@@ -126,29 +127,34 @@ function SheetPlayer({ src, cols, fw, fh, seq, fps, loop, playing = true, box = 
 // ---- the list of video modes ----------------------------------------------------------------------------------
 // PAD-1670: a new video mode starts from one of the starter games (whole and playable, placeholder art made for PAD)
 // or empty, as in the Modes tab's New mode wizard
-function NewMode() {
+function NewMode({ w, onMade }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const starters = useStarters();
   const [pick, setPick] = useState(null);
   const [look, setLook] = useStarterLook(starters);
-  if (!open) return html`<${Button} icon="plus" title="Start a new video mode: from a ready-made game you can play at once, or from nothing" onClick=${() => setOpen(true)}>New video mode<//>`;
+  const [said, setSaid] = useState("");            // a sentence being typed: the main button plans it
+  if (!open) return html`<${Button} icon="plus" title="Start a new video mode: from a sentence, from a ready-made game you can play at once, or from nothing" onClick=${() => { call("vmodes.vw_open"); setOpen(true); }}>New video mode<//>`;
   const sid = pick === null ? (starters[0] ? starters[0].id : "") : pick;
   const st = starters.find((x) => x.id === sid);
   const title = name.trim() || (st ? st.title : "");
-  const close = () => { setOpen(false); setName(""); setPick(null); };
-  const go = () => { if (!title) return; call("vmodes.new_mode", title, null, sid || null, look); close(); };
+  const close = () => { setOpen(false); setName(""); setPick(null); setSaid(""); };
+  const plan = () => { call("vmodes.vw_write", said); close(); };
+  const go = () => { if (!title) return; call("vmodes.new_mode", title, null, sid || null, look).then((slug) => slug && onMade(slug)); close(); };
   return html`<${Modal} title="New video mode" icon="play" wide cls="vm-new" onClose=${close}
       footer=${html`<span class="grow"></span><${Button} title="Close without making a mode (Escape)" onClick=${close}>Cancel<//>
-        <${Button} kind="primary" icon="play" disabled=${!title} title="Make the mode and open it here, ready to edit and to play" onClick=${go}>Make it<//>`}>
+        ${said.trim() ? html`<${Button} kind="primary" icon="edit" title=${PLAN_IT} onClick=${plan}>Plan it<//>`
+          : html`<${Button} kind="primary" icon="play" disabled=${!title} title="Make the mode and open it here, ready to edit and to play" onClick=${go}>Make it<//>`}`}>
     <div class="stack" style="gap:12px">
-      <div class="nmw-sub">Start from this</div>
-      <${StarterCards} list=${starters} pick=${sid} onPick=${setPick} look=${look} />
+      <div class="nmw-sub">Describe it</div>
+      <${SentenceBox} w=${w} onText=${setSaid} onEnter=${close} />
+      <div class="nmw-sub">Or start from this</div>
+      <${StarterCards} list=${starters} pick=${said.trim() ? "none of them" : sid} onPick=${(id) => { setPick(id); setSaid(""); }} look=${look} />
       ${st ? html`<${LookSwitch} list=${starters} look=${look} setLook=${setLook} />` : null}
       <label class="stack" style="gap:4px"><span class="lbl">What is it called?</span>
-        <${Field} value=${name} placeholder=${st ? st.title : "Its name"} autoFocus onChange=${setName} maxLength=${40}
+        <${Field} value=${name} placeholder=${st ? st.title : "Its name"} onChange=${setName} maxLength=${40}
           title="What the mode is called: on its title card, in the app and in the game's list. Left blank, it takes the starter's name"
-          onKeyDown=${(e) => { if (e.key === "Enter") go(); }} /></label>
+          onKeyDown=${(e) => { if (e.key === "Enter") (said.trim() ? plan : go)(); }} /></label>
       <div class="small muted wrap">${st ? "A copy of " + st.title + ", whole and playable: its phases, intro, win and loss clips, music and sounds. Its art is placeholder made for PAD; swap it for your own first."
         : "An empty mode: one blank phase. Bring your pictures in and pick game kinds for its phases."}</div>
     </div>
@@ -668,6 +674,11 @@ export default function VideoModesTab() {
     ? morph({ from, to: () => document.querySelector(".vm-insp canvas.vm-big"), change: () => setPick(p.id) }) : setPick(p.id));
   const canPlay = s.available && s.slug && !(s.problems || []).length;
   useEffect(() => { if (!canPlay) { setPlaying(false); setEditing(false); } }, [canPlay, s.slug]);
+  // PAD-2783: a mode just made opens in the editor, once it is the one picked
+  const [want, setWant] = useState(null);
+  const go = s.go || {};
+  useEffect(() => { if (go.n) { setPlaying(false); setWant(go.slug); } }, [go.n]);
+  useEffect(() => { if (want && canPlay && s.slug === want) { setWant(null); setEditing(true); } }, [want, canPlay, s.slug]);
   // PAD-1671: this effect sat below the two early returns, so while the editor or the player was open the hook was
   // never reached and its listener was never taken off: one Ctrl Z in the editor undid twice (the page's undo and
   // the editor's own). Hooks come before any return.
@@ -694,7 +705,7 @@ export default function VideoModesTab() {
   }
   // PAD-1674: on a JJP cabinet whose third button is Start, the intro names it so
   const intro = (s.intro || "").replace(/\bAction\b/g, { START: "Start", LAUNCH: "Launch" }[(s.place || {}).button] || "Action");
-  const head = html`<${PageHead} title="Video modes" sub=${intro}>
+  const head = html`<${WordsWindow} w=${s.words} /><${PageHead} title="Video modes" sub=${intro}>
     ${canPlay ? html`<${Button} kind="primary" icon="edit" disabled=${s.running}
       title="Lay out its phases on the stage: drag things on, move, scale and turn them, with layers and an inspector"
       onClick=${() => setEditing(true)}>Edit<//>` : null}
@@ -708,7 +719,7 @@ export default function VideoModesTab() {
       title=${"Undo" + (s.history && s.history.undo_label ? ": " + s.history.undo_label : "") + " (Ctrl+Z)"} onClick=${() => call("vmodes.edit_undo")} />
       <${Button} kind="ghost" icon="redo" disabled=${!(s.history && s.history.can_redo) || s.running}
       title=${"Redo" + (s.history && s.history.redo_label ? ": " + s.history.redo_label : "") + " (Ctrl+Y)"} onClick=${() => call("vmodes.edit_redo")} />` : null}
-    ${s.available ? html`<${NewMode} />` : null}
+    ${s.available ? html`<${NewMode} w=${s.words} onMade=${setWant} />` : null}
     ${s.available && s.slug ? html`<${Button} kind="danger" icon="trash" disabled=${s.running}
       title="Delete this video mode, with its pictures and sounds (asks first)"
       onClick=${() => call("vmodes.delete_mode", s.slug)}>Delete<//>` : null}
@@ -720,7 +731,7 @@ export default function VideoModesTab() {
   const modes = s.modes || [];
   if (!modes.length) {
     return html`<div class="page vm-page">${head}<${PlaceBar} s=${s} />
-      <${Empty} title="No video modes yet" icon="play" action=${html`<${NewMode} />`}>
+      <${Empty} title="No video modes yet" icon="play" action=${html`<${NewMode} w=${s.words} onMade=${setWant} />`}>
         A video mode is a short game on the screen, played with the flipper buttons and Action while the ball is held.
         Make one, then bring its pictures in.<//></div>`;
   }

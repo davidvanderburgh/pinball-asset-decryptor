@@ -57,6 +57,7 @@ from pinball_decryptor.webui.wslg_windows import desktop_windows as _desktop_win
 # every rig, so the level is the same whichever tab starts a game (item 118).
 from .emulate_core import (  # noqa: F401  (re-exported)
     AUDIO_CTL_FILE, _load_audio_ctl, _write_audio_ctl)
+from .emulate_project import PROJECT_EXIT, PROJECT_EXIT_TEXT
 from ..core import wsl_up as _wsl_up
 
 #: The rig ships in the repo next to this package, so it survives a reboot and
@@ -83,6 +84,11 @@ NOT_HERE_STATE = "Not on this computer"
 NOT_HERE = ("The JJP emulator runs on Windows only. The game needs its purple USB "
             "security key, and an emulator on a Mac or a Linux computer can't "
             "read it.")
+
+
+def in_box():
+    """The rig never runs in a Mac's container (the shared tabs ask)."""
+    return False        # parity: the game is locked to its USB key, which that container can't reach (platform_ok)
 
 
 def can_run():
@@ -462,6 +468,7 @@ EXIT_TEXT = {
     4: "The machine's file system could not be set up. Press Fix stuck state, then Start.",
     5: "The security key or a needed file is missing. The log says which.",
     8: "The game closed right after it started. The log says why.",
+    PROJECT_EXIT: PROJECT_EXIT_TEXT,
     9: "The emulator's display did not come up. Press Fix stuck state, then Start.",
     75: "The emulator is in use by another run. Try again when it has ended.",
 }

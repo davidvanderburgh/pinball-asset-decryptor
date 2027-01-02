@@ -471,6 +471,13 @@ def _mac_emulator(mfr):
 
 
 
+def _high_scores(mfr):
+    if mfr.key == "stern":                      # parity: dispatch, the reader takes Spike 2 and Spike 3's tables
+        return _on(mfr, "spike2", "spike3")
+    from pinball_decryptor.core import machine_scores
+    return machine_scores.offered(mfr.key)
+
+
 def _audits(mfr):
     from pinball_decryptor.core import machine_audits
     if mfr.key == "stern":                      # parity: dispatch, Stern's reader is Spike 2 and Spike 3's
@@ -484,7 +491,7 @@ CORE_ROWS = [
     ("Overnight updates", _core("overnight")),      # PAD-2553
     ("Compare projects", _core("project_layout")),  # PAD-2416 Stern, PAD-2429 every maker
     ("Plays and coins report", _audits),       # PAD-2603 Spike 2, PAD-2628 Spike 3 and six makers
-    ("Change or remove a high score", lambda m: _on(m, "spike2")),       # PAD-2715
+    ("Change or remove a high score", _high_scores),       # PAD-2715 Spike 2, PAD-2798 the others
     ("Remote access", _core("ssh_card")),
     ("Bluetooth", _core("bluetooth_card")),
     ("Wi-Fi options", _core("wifi_card")),
@@ -761,6 +768,10 @@ CANT = [
      "the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628)"),
     ("Plays and coins report", {"Spike 1"},
      "the machine has no network, so its counts can't be read over remote access (PAD-2628)"),
+    ("Change or remove a high score", {"CGC"},
+     "the game keeps its scores in a memory chip on its own board, not in a file (PAD-2798)"),
+    ("Change or remove a high score", {"Spike 1", "Pedretti"},
+     "the machines have no remote access, so nothing can read or change their scores (PAD-2798)"),
     ("Plays and coins report", {"Pedretti"},
      "the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628)"),
     ("Remote buttons", {"Pedretti"},

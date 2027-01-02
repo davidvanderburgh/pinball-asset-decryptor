@@ -59,7 +59,7 @@ The last row is how much of what could apply each platform has.
 | Overnight updates | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Compare projects | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Plays and coins report | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Change or remove a high score |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
+| Change or remove a high score | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Remote access | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Bluetooth | · | · | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | · | · | · |
 | Wi-Fi options | · | · | · | · | · | · | · | · | · | · | · | · | ✓ | · | · | · | · | · |
@@ -231,7 +231,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 90% | 76% | 73% | 77% | 91% | 90% | 70% | 91% | 77% | 91% | 98% | 100% | 71% | 98% | 87% | 81% | 89% |
+| **Share of what applies** | 91% | 90% | 76% | 74% | 77% | 92% | 91% | 71% | 91% | 77% | 91% | 99% | 100% | 71% | 98% | 87% | 81% | 89% |
 
 Why a cell is · (can't apply there):
 
@@ -264,6 +264,8 @@ Why a cell is · (can't apply there):
 - **Rewind in the emulator** (JJP): the game watches itself with the system's debugger and stops when anything else looks in, so its past can't be kept (PAD-2547).
 - **Plays and coins report** (CGC): the game keeps its counts in a memory chip on its own board, not in a file (PAD-2628).
 - **Plays and coins report** (Spike 1): the machine has no network, so its counts can't be read over remote access (PAD-2628).
+- **Change or remove a high score** (CGC): the game keeps its scores in a memory chip on its own board, not in a file (PAD-2798).
+- **Change or remove a high score** (Pedretti, Spike 1): the machines have no remote access, so nothing can read or change their scores (PAD-2798).
 - **Plays and coins report** (Pedretti): the machines have no remote access, so there is no settings backup to read the counts from (PAD-2628).
 - **Remote buttons** (Pedretti): their updaters copy only the game's own files and the machines have no remote access, so nothing can carry a press to the game (PAD-2373).
 - **Co-op awards** (CGC, Pedretti, Spike 1): their games keep the screen once a game is over, so nothing can show the awards (PAD-2496).

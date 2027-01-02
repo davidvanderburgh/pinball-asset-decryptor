@@ -126,3 +126,9 @@ def test_the_replay_films_at_4x_and_starts_over_slowly_when_the_pc_fell_behind()
 @pytest.mark.parametrize("card, most", [(MachineReplayMixin, 360), (BoFMachineReplayMixin, 360), (JJPReplayMixin, 900)])
 def test_a_ten_minute_video_is_said_to_be_quick_where_the_game_keeps_up(card, most):
     assert most / 2 < card._CLIP_BOOT + 600 * card._CLIP_PACE < most
+
+
+def test_a_spike_3_video_s_time_is_what_double_speed_takes():
+    """Measured on Star Wars: 45 s of game in 115 s."""
+    card = MachineReplayMixin
+    assert 110 < card._CLIP_BOOT + 45 * card._CLIP_PACE_S3 < 130

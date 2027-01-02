@@ -1,4 +1,4 @@
-"""PAD-2803: a game's video is filmed at 4x on every maker's rig, or at the speed the PC keeps up with
+"""PAD-2803: a game's video is filmed at 4x (Spike 3: 2x) on every maker's rig, or at the speed the PC keeps up with
 (tools/spike2_emu/clipcap.py DrawnPace, tools/replay/xdamage.py, tools/jjp_emu/jjpaudiocap.py, the four replay runners)."""
 import io
 import os
@@ -211,9 +211,11 @@ def test_alice_s_sound_is_caught_for_a_video():
 
 # ---- the runs ----------------------------------------------------------------------------------
 @pytest.mark.parametrize("name", RUNNERS)
-def test_every_runner_films_at_4x_and_starts_over_slowly_when_the_pc_fell_behind(name):
+def test_every_runner_films_fast_and_starts_over_slowly_when_the_pc_fell_behind(name):
     sh = _read(name)
-    assert '--speed "${PAD_CLIP_SPEED:-4}" --block ' in sh
+    speed = 2 if "spike3" in name else 4        # Spike 3's clips start too slowly for 4x
+    assert '--speed "${PAD_CLIP_SPEED:-%d}" --block ' % speed in sh
+    assert '[ "${PAD_CLIP_SPEED:-%d}" != 1 ]' % speed in sh
     assert '[ "${CRC:-0}" = %d ]' % clipcap.BEHIND in sh
     assert "making the video again at normal speed" in sh
     assert "PAD_CLIP_SPEED=1 " in sh

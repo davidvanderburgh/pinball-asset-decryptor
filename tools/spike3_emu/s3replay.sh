@@ -88,7 +88,9 @@ fi
 ts "$(python3 "$S/../spike2_emu/replayplan.py" "$REC" "$DUMP")"
 MODES=$SD.modes; rm -rf "$MODES"; mkdir -p "$MODES/files"
 # PAD-2469: --clip FROM:TO keeps that stretch (the record's ms) as a video's parts, in OUT (../spike2_emu/clipcap.py):
-# at 4x when this PC keeps up (PAD-2803; PAD_CLIP_SPEED), and hidden. Its files live on the rig's own disk while it plays:
+# at 2x when this PC keeps up (PAD-2803; PAD_CLIP_SPEED), and hidden. Not 4x: each new clip takes the host's decoder
+# 60-80 ms of real time to start, and Star Wars cuts from clip to clip so often that its picture ran 1 s late at 4x (0.3 at 2x).
+# Its files live on the rig's own disk while it plays:
 # the app's are on the Windows drive, where one slow write can hold the feeder up.
 SPOOL=/var/tmp/padclip-s3-$SLOT CTL="" STATE="" RELAY="" CLIPPER="" CENV=()
 FEEDLOG=$OUT/replay.txt
@@ -189,7 +191,7 @@ if [ -n "$CLIP" ]; then
     # the lamps' tables and switches are this slot's (playfield.py reads them by these names)
     PAD_ROOT="$SD" PAD_TABLES="$SD/tables" PAD_LOGDIR="$SD" PAD_SLOT="$SLOT" \
         python3 -u "$S/../spike2_emu/clipcap.py" --out "$SPOOL" --state "$SPOOL/state" --ctl "$SPOOL/ctl" --jump \
-        --speed "${PAD_CLIP_SPEED:-4}" --block "$SD/speed" \
+        --speed "${PAD_CLIP_SPEED:-2}" --block "$SD/speed" \
         --from "${CLIP%%:*}" --to "${CLIP##*:}" --ring "$SD" --pcm "$DUMP/pcm.*" --pcm-fmt "$DUMP/pcm.fmt" \
         --stage "$TITLE" &
     CLIPPER=$!
@@ -217,7 +219,7 @@ if [ -n "$CLIP" ]; then
 fi
 rm -rf "$MODES" "$GO"
 # PAD-2709: a PC that fell behind inside the stretch (clipcap.py BEHIND) gets the video the slow way, from the start
-if [ "${CRC:-0}" = 7 ] && [ "${PAD_CLIP_SPEED:-4}" != 1 ]; then
+if [ "${CRC:-0}" = 7 ] && [ "${PAD_CLIP_SPEED:-2}" != 1 ]; then
     ts "this PC did not keep up; making the video again at normal speed"
     rm -f "$OUT"/clip*.* "$OUT"/*.rec "$OUT"/*.part "$OUT"/*.cut
     trap - INT TERM HUP

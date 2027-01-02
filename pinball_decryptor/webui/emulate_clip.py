@@ -17,7 +17,7 @@ import shutil
 import threading
 import time
 
-from ..core import game_clip as GC, play_stats
+from ..core import game_clip as GC, machine_replay as MRP, play_stats
 from .tabs.base import rpc
 
 
@@ -52,6 +52,8 @@ class ClipMixin:
     #: for the time estimate: how fast the replay gets to the stretch, how long the rig takes to start, s, and to film
     #: and draw one second of the game: it is filmed at 4x (PAD-2709, PAD-2803), and 0.15 s goes to the drawing
     _CLIP_LEAD, _CLIP_BOOT, _CLIP_PACE = 4.0, 90, 0.4
+    #: Spike 3 is filmed at 2x (tools/spike3_emu/s3replay.sh says why)
+    _CLIP_PACE_S3 = 0.65
 
     #: nothing being made: what the picture and the line show of a run
     _CLIP_IDLE = dict(part=None, at_ms=None, speed=0.0, rec=False, pic="", stopping=False, again=False)
@@ -68,8 +70,9 @@ class ClipMixin:
         self._clip_cuts = {c.key: c for c in GC.cuts(g)}
         rows = [dict(key=c.key, label=cut_label(c, g.players), at=(c.start_ms - g.start_ms) // 1000,
                      secs=int(c.seconds)) for c in self._clip_cuts.values()]
+        pace = self._CLIP_PACE_S3 if MRP.platform_of(g) == "spike3" else self._CLIP_PACE     # parity: dispatch, each rig films at its own speed
         self._mr["clip"] = dict(cuts=rows, length=int((g.end_ms - g.start_ms) // 1000), lead=self._CLIP_LEAD,
-                                boot=self._CLIP_BOOT, pace=self._CLIP_PACE, state="", line="", frac=None, path="", warn="",
+                                boot=self._CLIP_BOOT, pace=pace, state="", line="", frac=None, path="", warn="",
                                 tl=GC.film_line(g), take=0, ver=0, **self._CLIP_IDLE)
         logs = self._mr_logs
 

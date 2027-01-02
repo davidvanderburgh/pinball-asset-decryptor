@@ -443,8 +443,11 @@ def _close_app(ctx):
         pass
     if ctx.app is None:
         return          # closed before the App was made: nothing to save
+    # PAD-2819: Restart PAD with a loop that does not answer waits for it only so long
+    restart = getattr(ctx, "restart", None)
+    wait = restart.close_s if restart is not None else 60
     try:
-        ctx.loop.call(ctx.app._on_close, timeout=60)
+        ctx.loop.call(ctx.app._on_close, timeout=wait)
     except Exception:                                   # noqa: BLE001
         log.exception("closing the app")
 
@@ -1004,6 +1007,8 @@ def main(argv=None):
         ctx.bus.close()
         ctx.loop.stop()
         server.stop()
+        if getattr(ctx, "restart", None) is not None:
+            ctx.restart.start_once()
     if getattr(ctx, "dev_relaunch", False):
         from . import devreload
         devreload.relaunch()

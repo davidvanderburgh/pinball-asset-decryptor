@@ -171,6 +171,17 @@ def app_id(app_dir=None, base=APP):
     return "%s.Source.%08x" % (base, zlib.crc32(key))
 
 
+def installed_dir():
+    """The folder of an installed copy, or None for a source checkout."""
+    return _APP_DIR if _installed(_APP_DIR) else None
+
+
+def relaunch_argv(app_dir):
+    """What the Start menu shortcut of the copy in *app_dir* runs."""
+    return [os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wscript.exe"),
+            str(app_dir / "launcher.vbs")]
+
+
 def relaunch(app_dir=None):
     """``(command, icon)`` that start this app again with PAD's icon: what a
     taskbar pin of the main window runs and shows (PAD-1878).
@@ -181,9 +192,7 @@ def relaunch(app_dir=None):
     app_dir = pathlib.Path(app_dir) if app_dir else _APP_DIR
     icon = str(app_dir / "pinball_decryptor" / "icon.ico")
     if _installed(app_dir):
-        wscript = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
-                               "System32", "wscript.exe")
-        return '"%s" "%s"' % (wscript, app_dir / "launcher.vbs"), icon
+        return '"%s" "%s"' % tuple(relaunch_argv(app_dir)), icon
     pyw = app_dir / "Pinball Asset Decryptor.pyw"
     return '"%s" "%s"' % (_pythonw(), pyw), icon
 

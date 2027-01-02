@@ -9,7 +9,9 @@ page's file browser, for one).
 """
 
 import inspect
+import itertools
 import logging
+import time
 import traceback
 
 log = logging.getLogger(__name__)
@@ -33,6 +35,8 @@ class Registry:
     def __init__(self, loop):
         self._loop = loop
         self._methods = {}      # name -> (fn, on_loop)
+        self._waiting = {}      # number -> (name, since): the calls the loop has not finished (PAD-2819)
+        self._numbers = itertools.count()
         self.watch = None       # agent_watch.Watch: what an agent's call changed (PAD-2671)
 
     def register(self, name, fn, on_loop=True):
@@ -57,8 +61,18 @@ class Registry:
         args = list(args or [])
         kwargs = dict(kwargs or {})
         if on_loop:
-            return self._loop.call(lambda: fn(*args, **kwargs))
+            n = next(self._numbers)
+            self._waiting[n] = (name, time.monotonic())
+            try:
+                return self._loop.call(lambda: fn(*args, **kwargs))
+            finally:
+                self._waiting.pop(n, None)
         return fn(*args, **kwargs)
+
+    def waiting(self):
+        """``[(name, seconds), ...]`` of the calls the loop has not finished, the oldest first."""
+        now = time.monotonic()
+        return [(name, int(now - since)) for _n, (name, since) in sorted(self._waiting.copy().items())]
 
     def dispatch(self, payload):
         """Run one call from the page, or from an agent; always returns a JSON-able dict."""

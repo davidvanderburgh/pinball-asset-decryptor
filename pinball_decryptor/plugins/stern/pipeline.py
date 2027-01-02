@@ -1283,8 +1283,9 @@ class SternFlashImagePipeline(BasePipeline):
         self._check_cancel()
 
         staged = None
-        if self.network_from and not self.menu_only:
-            if self.spike3:  # parity: dispatch, options go on after the flash, no 62 GB copy
+        if self.network_from:
+            # PAD-2852: after a menu-only write too, which replaces the partition they are on
+            if self.spike3 or self.menu_only:  # parity: dispatch, options go on after the flash, no 62 GB copy
                 self._network = self._network_after()
             else:
                 staged = self._with_network()
@@ -1315,17 +1316,19 @@ class SternFlashImagePipeline(BasePipeline):
         key or a card that can't take them is refused here, before the card is touched."""
         from ...core import network_keep
         from ...core.card_extras import ExtrasError
-        said = network_keep.said(self.network_from, network_keep.SPIKE3)
+        platform = network_keep.SPIKE3 if self.spike3 else "stern-spike2"  # parity: dispatch, each era's own options
+        said = network_keep.said(self.network_from, platform)
         if not said:
             return None
         self._log("Checking that this image can take your network settings (%s)..." % said, "info")
         try:
             job = network_keep.flash_job(self.network_from, self.image_path, cancel=lambda: self._cancelled,
-                                         progress=self._progress)
+                                         progress=self._progress, platform=platform)
         except ExtrasError as e:
             self._check_cancel()
-            raise PipelineError("Check card", "%s\n\nThe card was not changed." % e) from e
-        self._log("They go on the card after the image." if job else "The image already has them.", "info")
+            raise PipelineError("Check card", "%s\n\nThe card was not changed. To write it without them, untick Keep my "
+                                "network settings on this card." % e) from e
+        self._log("They go on the card after the %s." % ("boot menu" if self.menu_only else "image") if job else "The image already has them.", "info")
         return job
 
     def _with_network(self):
@@ -1350,7 +1353,7 @@ class SternFlashImagePipeline(BasePipeline):
         ok = False
         try:
             try:
-                kept = network_keep.stage_project(self.network_from, folder)
+                kept = network_keep.stage_project(self.network_from, folder, image=self.image_path)
             except ExtrasError as e:
                 raise PipelineError("Check card", str(e)) from e
             self._log("Keeping your network settings (%s): putting them on a copy of the image first..."
@@ -1392,8 +1395,9 @@ class SternFlashImagePipeline(BasePipeline):
         except NetworkNotKept as e:
             raise PipelineError(
                 "Network settings",
-                "The image is on the card, but your network settings are not: %s\n\nThe card works as the image "
-                "is. To add them, use the Network tab with this card in the reader." % e) from e
+                "The %s is on the card, but your network settings are not: %s\n\nThe card works as the image "
+                "is. To add them, use the Network tab with this card in the reader."
+                % ("boot menu" if self.menu_only else "image", e)) from e
         except FlashCancelled:
             # The card is now partially written — surface it as a cancel, but
             # make clear the card is no longer usable until re-flashed.  A

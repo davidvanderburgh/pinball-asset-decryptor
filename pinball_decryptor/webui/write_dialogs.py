@@ -148,6 +148,9 @@ class FlashDialog:
     #: PAD-2380: a Spike 3 card gets them after the image, with no copy made
     NET_NOTE_S3 = ("Puts %s from this project on the card once the image is written. The image file itself is not "
                    "changed. The machine forgets its Wi-Fi network: join it again from the machine's own menu.")
+    #: PAD-2852: with "Only the boot menu" they go on after the menu, with no copy made
+    NET_NOTE_MENU = ("Puts %s from this project on the card once the boot menu is written. The image file itself is "
+                     "not changed.")
     #: PAD-1642: what the tick does NOT keep.  The Wi-Fi network a Spike 2 machine joined is one of the game's own
     #: settings (/data/nv/<game>/NVM, core/share_build.py), so a whole card written without the card's settings
     #: comes up with none: remote access on, and nothing to reach it over.  Dustin's Iron Maiden vanished that way.
@@ -543,16 +546,17 @@ class FlashDialog:
                     and not self.menu and not self.to_disk())
 
     def keeping_network(self):
-        """True when the write about to start puts the project's network options on the image first (PAD-1467):
-        a whole-image flash of an image as it is - a build carries them already, the menu-only write changes
-        nothing else."""
+        """True when the write about to start puts the project's network options on the card (PAD-1467): a flash
+        of an image as it is, whole or (PAD-2852) only its boot menu - a build carries them already."""
         return bool(self.net_offered and self.net_keep and self.write and not self.building
-                    and not self.menu and not self.to_disk())
+                    and not self.to_disk())
 
     def _net_note(self):
         """What the ticked "Keep my network settings" does, for this platform's card."""
         if self.net_platform == "stern-spike3":  # parity: dispatch, options go on after the image (PAD-2380)
             return self.NET_NOTE_S3 % self.net_said
+        if self.menu:
+            return self.NET_NOTE_MENU % self.net_said
         return (self.NET_NOTE % self.net_said
                 + ("" if self.keeping_data() or not self.keep_offered else " " + self.NET_WIFI_NOTE))
 
@@ -817,8 +821,8 @@ class FlashDialog:
             "keep_note": self.KEEP_NOTE if self.keeping_data() else "",
             "net_offered": bool(self.net_offered and not self.to_disk() and not building),
             "net_label": self.NET_LABEL,
-            "net_keep": bool(self.net_keep and not self.menu),
-            "net_enabled": bool(writing and not self.menu),
+            "net_keep": bool(self.net_keep),
+            "net_enabled": bool(writing),
             "net_note": self._net_note() if self.keeping_network() else "",
             "verify_offered": bool(self.verify_offered
                                    and not self.to_disk()),
@@ -870,7 +874,7 @@ class FlashDialog:
                 self._sync_sections()
             return
         if key == "keep_network":
-            if self.net_offered and not self.menu:
+            if self.net_offered:
                 self.net_keep = bool(value)
                 self.publish()
             return

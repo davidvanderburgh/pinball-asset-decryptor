@@ -69,7 +69,7 @@ HELP_CONTENT = {
          "- The words can be in any order, and part of a word is enough.\n"
          "- A callout is found by what it says, once it has been transcribed."),
         ("When PAD stops responding",
-         "Press **Refresh** at the top right, or **F5** or **Ctrl+R** (**Cmd+R** on a Mac). It loads the window again, on the "
+         "Pick ⚙ > **Refresh**, or press **F5** or **Ctrl+R** (**Cmd+R** on a Mac). It loads the window again, on the "
          "same tab. Your project and your changes stay. An open dialog closes.\n\n"
          "- If PAD itself is busy or stuck, a box says so. **Keep waiting** leaves it to finish. **Restart PAD** closes it "
          "and opens it again, which stops a job that is running.\n"

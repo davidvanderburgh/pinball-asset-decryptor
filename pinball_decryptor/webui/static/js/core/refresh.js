@@ -5,7 +5,7 @@
 // everything comes back from Python.  It does not: a reload would bring back a page just as dead, so a box says so, and
 // offers to start PAD again.
 
-import { html, render, useEffect, useState, Button, Icon, Spinner } from "./ui.js";
+import { html, render, Button, Icon, Spinner } from "./ui.js";
 import { connect, disconnect, post, setLeaving } from "./store.js";
 import { sendUnsent, underway } from "./rpc.js";
 import { letGo, playersIn } from "./letgo.js";
@@ -16,14 +16,7 @@ const AGAIN_MS = 1500;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let busy = false;
-const listeners = new Set();
-
-export function useRefreshing() {
-  const [on, set] = useState(busy);
-  useEffect(() => { listeners.add(set); return () => listeners.delete(set); }, []);
-  return on;
-}
-function setBusy(v) { busy = v; for (const fn of listeners) fn(v); }
+function setBusy(v) { busy = v; document.documentElement.classList.toggle("rf-on", v); }
 
 // On the page's own port, which has just been freed: the calls a stuck app never answered may hold the other one.
 async function ask(path, body, ms = ASK_MS) {

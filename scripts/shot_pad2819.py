@@ -2,9 +2,9 @@
 
     python scripts/shot_pad2819.py before|after OUT_DIR --part players|stuck|motion [--engine msedge|webkit]
 
-The parts are independent: run them at the same time.  motion: the spinning icon and the box as GIFs.
+The parts are independent: run them at the same time.  motion: a Refresh from the gear menu, and the box, as GIFs.
 
-* the top bar, wide and narrow;
+* the gear menu with Refresh in it;
 * NO CONNECTION LEFT: media is served the way a Mac window gets it (not in pieces) to paused players, until a click no
   longer reaches the app;
 * THE APP'S OWN THREAD STUCK: a job that sleeps is put on it, and the window is asked to refresh.
@@ -62,6 +62,14 @@ def echo(page, seconds=4):
                                    new Promise((r) => setTimeout(() => r(null), s * 1000))]); }""", seconds)
 
 
+ROW = ".menu button:has-text('Refresh')"
+
+
+def gear(page):
+    page.click(".sx-gear button")
+    page.wait_for_timeout(500)
+
+
 def main():
     from playwright.sync_api import sync_playwright
     ap = argparse.ArgumentParser()
@@ -101,17 +109,13 @@ def main():
         page.wait_for_function("window.__padReady === true", timeout=60000)
         page.wait_for_timeout(1800)
         if a.part == "players":
-            if after and shots:
-                page.hover(".sx-refresh")
+            gear(page)
+            if after:
+                page.hover(ROW)
                 page.wait_for_timeout(900)
-            shot(page, "top-bar", clip={"x": 400, "y": 0, "width": 880, "height": 150})
-            page.mouse.move(400, 500)
-            page.set_viewport_size({"width": 900, "height": 620})
-            page.wait_for_timeout(600)
-            print("narrow bar overflow px:", page.evaluate("(() => { const b = document.querySelector('.topbar'); return b.scrollWidth - b.clientWidth; })()"))
-            shot(page, "narrow-bar", clip={"x": 0, "y": 0, "width": 900, "height": 120})
-            page.set_viewport_size({"width": 1280, "height": 800})
-            page.wait_for_timeout(400)
+            shot(page, "gear-menu", clip={"x": 480, "y": 0, "width": 800, "height": 640})
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(300)
 
             tab = page.evaluate("import('/static/js/core/store.js').then((m) => (m.state.shell || {}).tab)")
             print("tab:", tab, "| a click takes", echo(page), "ms")
@@ -130,7 +134,8 @@ def main():
             try:
                 if after:
                     page.evaluate("window.__old = 1")
-                    page.click(".sx-refresh")
+                    gear(page)
+                    page.click(ROW)
                 else:
                     page.evaluate("window.__old = 1; setTimeout(() => location.reload(), 0)")
                 page.wait_for_function("!window.__old && window.__padReady === true", timeout=15000)
@@ -148,16 +153,20 @@ def main():
         elif a.part == "motion":
             cuts = []
             page.evaluate("window.__old = 1")
-            page.hover(".sx-refresh")
-            page.wait_for_timeout(1500)
+            gear(page)
+            page.hover(ROW)
+            page.wait_for_timeout(1200)
             t = time.time() - born
             page.mouse.down()
             page.mouse.up()
             page.wait_for_function("!window.__old && window.__padReady === true", timeout=15000)
             page.wait_for_timeout(1500)
-            cuts.append(("top-bar", t - .8, time.time() - born))
+            cuts.append(("gear-menu", t - 1.6, time.time() - born))
             page.evaluate("window.__old = 1")
             W.api(url, "t.block", 7)
+            gear(page)
+            page.hover(ROW)
+            page.wait_for_timeout(800)
             t = time.time() - born
             page.mouse.down()
             page.mouse.up()
@@ -178,7 +187,8 @@ def main():
             W.api(url, "t.block", 9)
             t = time.time()
             if after:
-                page.click(".sx-refresh")
+                gear(page)
+                page.click(ROW)
                 page.wait_for_selector(".rf-box", timeout=8000)
                 print("stuck: the box is up after %.1f s" % (time.time() - t))
                 page.wait_for_timeout(600)

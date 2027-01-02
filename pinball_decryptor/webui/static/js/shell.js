@@ -22,7 +22,7 @@ import { ShowMe, startShowMe } from "./core/walk.js";
 import { canWalk, tabFor } from "./core/walk_steps.js";
 import { setLanguage } from "./core/i18n.js";
 import { FindBox, useFindKey } from "./core/find.js";
-import { refresh, refreshKey, useRefreshing } from "./core/refresh.js";
+import { refresh, refreshKey } from "./core/refresh.js";
 import { useNavHistory } from "./core/navhistory.js";
 import { growPage } from "./core/morph.js";
 import { TabSkeleton } from "./core/skeleton.js";
@@ -447,6 +447,9 @@ export function settingsMenuItems(shell) {
       { label: "Zoom out", icon: "zoomout", kbd: MOD + " − / " + MOD + " wheel down", onClick: () => stepZoom(-1) },
       { label: "Actual size", icon: "fit", kbd: MOD + " 0", onClick: () => stepZoom(0) },
     ] },
+    // PAD-2819: a window that stopped responding, loaded again (core/refresh.js)
+    { label: "Refresh", icon: "refresh", kbd: MOD + " R / F5", onClick: refresh,
+      title: "Loads this window again when it stops responding. Your project and your changes stay. An open dialog closes." },
     { sep: true },
     ...all.slice(i).map(item),
     // PAD-2541: a small extra for whoever finds it, so it stays under everything else
@@ -544,13 +547,6 @@ function IconBtn({ icon, label, onClick, disabled, cls = "", title }) {
     ...${tip(title || label)} aria-label=${label}><${Icon} name=${icon} /></button>`;
 }
 
-// PAD-2819: a window that stopped responding, loaded again (core/refresh.js)
-function RefreshBtn() {
-  const on = useRefreshing();
-  return html`<${IconBtn} icon="refresh" label="Refresh" cls=${cx("sx-refresh", on && "on")} onClick=${refresh}
-    title=${{ head: "Refresh", lines: ["Loads this window again when it stops responding. Your project and your changes stay. An open dialog closes.", [MOD + "+R", "or F5"]] }} />`;
-}
-
 // Find anything's menu actions (PAD-2546): the project menu, the gear's, and the top bar's own buttons
 function findMenus(shell) {
   const sx = state.shellx || {}, working = shell.view === "mfr";
@@ -564,7 +560,6 @@ function findMenus(shell) {
       ...(working ? [{ label: "Tips for this tab", onClick: () => openDialog("tips") }] : []),
       { label: "Search the help", onClick: () => openDialog("tips", { find: true }) },
       ...((state.agentpanel || {}).enabled ? [{ label: "Ask your agent", onClick: () => askAgent("") }] : []),
-      { label: "Refresh", onClick: refresh },
       { label: "Report a problem", onClick: () => openDialog("report") },
       { label: "Join our Discord", onClick: () => call("shellx.open_discord") },
       ...(sx.donations ? [{ label: "Donate to an animal shelter", onClick: () => openDialog("donations") }] : [])] },
@@ -640,7 +635,6 @@ function TopBar({ shell, onFind }) {
     <${AgentBtn} />
     <${IconBtn} icon="search" label="Find anything" cls="sx-find" onClick=${onFind}
       title=${{ head: "Find anything", lines: ["Finds any sound, video, picture, line of text, setting or action, and goes to it.", [MOD + "+K", "open it from any tab"]] }} />
-    <${RefreshBtn} />
     ${gsInBar(sx) ? html`<button type="button" class=${cx("btn ghost sm sx-gs-open", gsOpen && "on")} aria-pressed=${gsOpen ? "true" : "false"}
         onClick=${() => call(gsOpen ? "shellx.getting_started_close" : "shellx.getting_started_open")}
         ...${tip("Short videos and steps for the common jobs: extract a card, swap a song, build and flash, multi-boot.")} aria-label="Getting started">

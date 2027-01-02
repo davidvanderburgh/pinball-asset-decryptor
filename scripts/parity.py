@@ -914,7 +914,7 @@ CANT = [
     ("Build for a bigger SD card", {"AP", "BoF", "DP", "JJP", "PB", "Pedretti"}, _NO_CARD),
 ] + [
     (row, {p}, why) for row in ("Replace Video", "Themes", "Theme video look and music", "Themes by date", "Share reel", "Video quality report",
-                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie",
+                                "Video source search", "Random clips", "Use part of a clip", "Cutting room", "Record a clip", "Bring a picture to life", "Make a clip", "Draft from a movie", "Callouts from a movie", "Music from a movie",
                                 "Full frame clips", "Best size for every clip",
                                 "Clips sized as the game shows them", "Fan out")
     for p, why in (("CGC", _CGC_SCREEN), ("Spike 1", _DOT_MATRIX))

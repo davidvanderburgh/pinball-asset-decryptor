@@ -220,10 +220,6 @@ _RIGS = ("jjp_emu", "spike2_emu", "bof_emu", "dp_emu", "spooky_emu", "ap_emu",
 #: only where a tool reaches them (tests/test_rig_leaf_imports.py).
 _PACKAGE = "pinball_decryptor"
 
-#: ...and single files of rigs that are not staged whole: jjpmodes.c's room
-#: lights are the Spike 2 runtime's (PAD-2529).
-_EXTRA_FILES = ("tools/spike2_emu/modes/sdk/room_lights.h",)
-
 #: ...and folders of C source a rig compiles in the container: buildmods.sh
 #: links the video mode engine into the JJP mode runtime (PAD-2321).  Every
 #: .c and .h of the folder goes, so a new engine file needs no line here.
@@ -451,10 +447,9 @@ def stage_rig(repo_src):
             continue
         dst = os.path.join(dst_root, "tools", rig)
         shutil.copytree(src, dst, ignore=_SKIP, dirs_exist_ok=True)
-    for rel in _package_modules(repo_src) + list(_EXTRA_FILES):
+    for rel in _package_modules(repo_src):
         src = os.path.join(repo_src, *rel.split("/"))
-        if os.path.isfile(src):
-            _copy_changed(src, os.path.join(dst_root, *rel.split("/")))
+        _copy_changed(src, os.path.join(dst_root, *rel.split("/")))
     for rel in _SOURCE_DIRS:
         src = os.path.join(repo_src, *rel.split("/"))
         dst = os.path.join(dst_root, *rel.split("/"))

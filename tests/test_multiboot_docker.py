@@ -869,7 +869,7 @@ def test_staging_includes_stern_multiboot_leaf_modules(mac, monkeypatch):
     modules = D._package_modules(repo_root)
     assert "pinball_decryptor/core/used_copy.py" in modules
     assert "pinball_decryptor/plugins/stern/auto_update.py" in modules
-    for rel in modules + list(D._EXTRA_FILES):
+    for rel in modules + ["tools/spike2_emu/modes/sdk/room_lights.h"]:
         assert os.path.isfile(os.path.join(staged, rel)), rel
     copied = []
     real = D.shutil.copyfile

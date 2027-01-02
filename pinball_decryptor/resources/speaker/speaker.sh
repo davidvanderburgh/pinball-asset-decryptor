@@ -8,6 +8,7 @@
 #   state <path>   what the runtime writes twice a second: "1 <seconds>" the speaker may be offered, "0 <seconds>" a game is on
 #   name <text>    what the phone lists it as
 #   bluetooth      a USB Bluetooth adapter in the machine is a speaker too, with or without a network
+#   bluetooth game the same where the adapter and bluetoothd are the game's own (PAD-2799: Spike 3, Jersey Jack)
 # On 0 the receivers are stopped, so the machine leaves the phone's list and nothing of it runs during a game. They are also
 # stopped when the state file has not changed for 10 s: the game is stuck, or gone. A stuck one (a slow card at power-on)
 # that goes on gets its speaker back; after a minute this ends, and the next start of the game brings both back.
@@ -16,6 +17,8 @@
 # Bluetooth is the card's own bluetoothd. Nothing in /etc is written: changed copies lie in /run and are mounted over the
 # stock files. The headphones plugin (spike-pinball-bluetooth) starts that program itself, before the game, and keeps it: then
 # the changes have to be there first ("speaker.sh early", from S30padbt), and only bt-speaker is started and stopped here.
+# Where they are the game's, for a player's headphones, this starts, stops and changes neither: bt-speaker asks them for what it
+# needs. PulseAudio, where there is one, plays a phone by itself, in a game too: it is told not to, and bt-speaker records it.
 # The card's own sleep (BusyBox 1.23) takes whole seconds only: a fraction is an error, and no wait at all.
 here=${0%/*}
 cfg=$here/speaker.cfg
@@ -32,7 +35,7 @@ while read -r key value; do
         fifo) fifo=$value ;;
         state) state=$value ;;
         name) name=$value ;;
-        bluetooth) bluetooth=1 ;;
+        bluetooth) bluetooth=${value:-1} ;;
     esac
 done < "$cfg"
 [ -n "$fifo" ] && [ -n "$state" ] && [ -n "$name" ] && [ -x "$airplay" ] && [ -x "$dlna" ] || exit 1
@@ -101,7 +104,24 @@ stop() {
     hpid=
     hciconfig hci0 down 2>/dev/null
 }
+bt_pulse() {                                # PulseAudio leaves a phone's music to bt-speaker
+    command -v pactl > /dev/null || return
+    had=$(pactl list short modules 2>/dev/null | grep module-bluetooth-policy)
+    case $had in *a2dp_source=false*) return ;; esac
+    [ -z "$had" ] || pactl unload-module module-bluetooth-policy
+    pactl load-module module-bluetooth-policy a2dp_source=false
+}
 bluetooth() {
+    if [ "$bluetooth" = game ]; then
+        runs "$bpid" && return
+        [ -n "$(ls /sys/class/bluetooth 2>/dev/null)" ] && pidof bluetoothd > /dev/null || return
+        bt_pulse > /dev/null 2>&1 < /dev/null
+        trust=                              # Spike 3: see -t in bt-speaker.c
+        grep -q Trusted=true /etc/init.d/S40bluetoothd 2>/dev/null && trust=-t
+        "$bt" $trust -a "$name" -- "$fifo" < /dev/null > /dev/null 2>&1 &
+        bpid=$!
+        return
+    fi
     bt_settings
     bt_driver
     [ -d /sys/class/bluetooth/hci0 ] || return

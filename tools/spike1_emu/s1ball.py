@@ -200,6 +200,7 @@ class Keeper:
         self.state_path = os.path.join(work, "s1ball.state")
         self.published = None
         self.armed_until = 0.0       # serve reactions enabled until this time
+        self.log_pos = 0             # how far into the game's log the boot menu has been followed
         self.no_serve_until = 0.0    # grace after a launch (no double-serve)
         self.viewer_start = False    # START bit seen in the viewer's file
         self.map_serves = 0          # balls the map's own trough coil has served, see _asks_for_a_ball
@@ -583,6 +584,30 @@ class Keeper:
             print("cmd:", line, flush=True)
             self.run_cmd(line)
 
+    def poll_menu(self):
+        """PAD-2794: on a multi-boot card, START in the boot menu picks a version, it starts no game. Left armed by it,
+        the keeper served a ball to the coil test of the version that then booted, and that one came up a ball short:
+        Game of Thrones said LOCATING PINBALLS and refused START. So when the menu hands over, every ball is home."""
+        try:
+            with open(os.path.join(self.work, "emu.log"), "rb") as f:
+                if os.fstat(f.fileno()).st_size < self.log_pos:      # a new run's log
+                    self.log_pos = 0
+                f.seek(self.log_pos)
+                new = f.read(1 << 20)
+        except OSError:
+            return
+        new = new[:new.rfind(b"\n") + 1]                             # whole lines only
+        self.log_pos += len(new)
+        if b"pad_boot: starting " not in new:
+            return
+        self.armed_until = 0.0
+        self.asking.clear()
+        self.balls = self.nballs
+        self.in_shooter = False
+        self.launch_at = None
+        print("the boot menu started a version: every ball in the trough", flush=True)
+        self.write_state()
+
     # -- main loop -----------------------------------------------------------
     def run(self):
         parser = self._parser()
@@ -679,6 +704,7 @@ class Keeper:
                 self.adopt_map()
             self.poll_viewer_start()
             self.poll_cmds()
+            self.poll_menu()
             self.publish()
             if not data:
                 time.sleep(0.03)

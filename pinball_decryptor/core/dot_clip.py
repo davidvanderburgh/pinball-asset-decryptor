@@ -138,7 +138,8 @@ def fitted(grey, fits, shades=16, dither=True, cancelled=lambda: False):
     *fits(pictures)* says how many of them fit as they are, ``{"exact", "away"}``, or None when that cannot be told:
     the first look is taken then.  *room* is its answer for the look taken.  None when *cancelled* said to stop."""
     few, soft, got = None, None, None
-    for look in LOOKS:
+    # a display with fewer shades than the looks start with: dithered in all of its own first
+    for look in (((shades, True, False),) if shades < 16 else ()) + LOOKS:
         levels, dithered, smooth = look
         if levels > shades or dithered and not dither:
             continue

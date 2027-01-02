@@ -348,6 +348,18 @@ long snd_pcm_avail_update(void *pcm)       /* the room left in the buffer, by th
     return queued >= c->p.buffer ? 0 : (long)(c->p.buffer - queued);
 }
 
+/* PAD-2799: what the mode runtime's speaker asks besides */
+long snd_pcm_avail(void *pcm) { return snd_pcm_avail_update(pcm); }
+int snd_pcm_hw_params_get_buffer_size(const void *p, unsigned long *v)
+{ *v = ((const struct params *)p)->buffer; return 0; }
+int snd_pcm_hw_params_get_period_size(const void *p, unsigned long *v, int *dir)
+{
+    *v = ((const struct params *)p)->period;
+    if (dir)
+        *dir = 0;
+    return 0;
+}
+
 long snd_pcm_writei(void *pcm, const void *buf, unsigned long frames)
 {
     struct pcm *c = pcm;

@@ -54644,13 +54644,8 @@ static void gfx_draw(struct gfx_list *L, int sw, int sh)
 
 /* L: the modes' list, drawn when `mine`; over it R, the race's (PAD-2461), C, the caption's, and N, the turn banner's
    (PAD-2467), or 0; under them all P, a high score's photo (PAD-2466), or 0 */
-#if !PM_A64   /* parity: it plays along with the speaker, which Spike 3 has not got yet (PAD-2799) */
 static int mvz_take(void);                      /* PAD-2802: the music screen, with the speaker's section */
 static void mvz_draw(void);
-#else
-static int mvz_take(void) { return 0; }
-static void mvz_draw(void) { }
-#endif
 static int mvz_up;                              /* it is on the glass this frame */
 static void gfx_frame(void *dpy, void *surf, struct gfx_list *L, int mine, struct gfx_list *R, struct gfx_list *C,
                       struct gfx_list *N, struct gfx_list *P)
@@ -54986,9 +54981,10 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
     C = cap_take();
     N = nm_take();
     P = ph_take();
+    mvz_up = mvz_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || mvz_up || held)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
@@ -54998,7 +54994,7 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         flip_cur_fd = fd;
         flip_cur_fb = fb;
         gfx_frame(0, 0, L, mine, R, C, N, P);
-        if (mine || R || C || N || P) {
+        if (mine || R || C || N || P || mvz_up) {
             unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0)
                          + (P ? P->quads : 0);
             gfx_drawn++;
@@ -58152,25 +58148,23 @@ static struct {                                 /* PAD-2714: speaker.cfg, with t
     unsigned start;
     char fifo[64], state[64];
 } mspk;
-#if !PM_A64   /* parity: no speaker on Spike 3 yet, it has no receiver to play from */
 static void mspk_lock(void);                    /* PAD-2714 */
 static void mspk_unlock(void);
 static long mspk_write(void *pcm, const void *buf, unsigned long n);
-#endif
+static void mspk_room(void *pcm, unsigned long n);
 
 static long hl_writei(void *pcm, const void *buf, unsigned long n)
 {
     int voice = nm_snd == NM_SND_ASKED || nm_snd == NM_SND_PLAYS;
     long r;
-#if !PM_A64   /* parity: no speaker on Spike 3 yet, it has no receiver to play from */
     if (mspk.on) {                              /* PAD-2714: a phone's music under it, one call on a card at a time */
+        mspk_room(pcm, n);
         mspk_lock();
         r = voice ? nm_write(pcm, buf, n) : mspk_write(pcm, buf, n);
         mspk_unlock();
         hl_xrun_note(pcm, r);
         return r;
     }
-#endif
     r = voice ? nm_write(pcm, buf, n) : hl_next_writei(pcm, buf, n);
     hl_xrun_note(pcm, r);
     return r;
@@ -58179,7 +58173,6 @@ static long hl_writei(void *pcm, const void *buf, unsigned long n)
 static long hl_avail(void *pcm)
 {
     long r;
-#if !PM_A64   /* parity: no speaker on Spike 3 yet, it has no receiver to play from */
     if (mspk.on) {                              /* PAD-2714 */
         mspk_lock();
         r = hl_next_avail(pcm);
@@ -58187,7 +58180,6 @@ static long hl_avail(void *pcm)
         hl_xrun_note(pcm, r);
         return r;
     }
-#endif
     r = hl_next_avail(pcm);
     hl_xrun_note(pcm, r);
     return r;
@@ -59355,7 +59347,7 @@ static void nm_arm(void)
 
 /* ---- PAD-2714: the machine as a speaker ------------------------------------------------------------------------------
  * A receiver of its own (resources/speaker: AirPlay, run by speaker.sh, which this starts) writes a phone's music, 44100 Hz
- * S16 stereo, into a fifo. Here it goes to the cabinet, through the game's own two sound cards: they open without any
+ * S16 stereo, into a fifo. Here it goes to the cabinet, through the game's own two sound cards (Spike 3: one): they open without any
  * mixing, so while the game runs nobody else can open them, and the volume (and the quiet hours' cap on it) is the mixer's,
  * so the music follows it.
  *   - the game writes nothing while nothing of its sounds, which is most of attract: then the thread here writes;
@@ -59376,8 +59368,12 @@ static void nm_arm(void)
  * It scores nothing and touches no rule, so it arms before the score gate. */
 static int mspk_cfg_only(void) { return mspk.on && mspk.only; }
 
-#if !PM_A64   /* parity: the receiver is a 32-bit program for Spike 2; Spike 3 needs a 64-bit one and its sound calls checked */
 static const char *const MSPK_FILES[] = { "/usr/local/padmode/speaker.cfg", "/dump/speaker.cfg" };
+#if PM_A64      /* the shell that runs it is not this runtime: it needs the folder's own name (pm_card_open) */
+#define MSPK_SCRIPT  "/games/pad/padmode/speaker.sh"
+#else
+#define MSPK_SCRIPT  "/usr/local/padmode/speaker.sh"
+#endif
 #define MSPK_RING    32768u                     /* frames, a power of two: 743 ms */
 #define MSPK_START   8820u                      /* 200 ms are in before a note is played */
 #define MSPK_FILL    13230u                     /* 300 ms: what the ring is steered to */
@@ -59386,7 +59382,13 @@ static const char *const MSPK_FILES[] = { "/usr/local/padmode/speaker.cfg", "/du
 #define MSPK_FADE    2205u                      /* 50 ms, all the way down or up */
 #define MSPK_ONE     32768                      /* a gain of 1 */
 #define MSPK_DUCK    16384                      /* the music under a sound of the game's */
-#define MSPK_IDLE_MS 40ul                       /* the game has written nothing for so long: the thread writes */
+#if PM_A64      /* it writes 40 ms at a time without end, silence too: a card of 80 ms has 20 left here */
+#define MSPK_IDLE_MS 60ul                       /* the game has written nothing for so long: the thread writes */
+#else
+#define MSPK_IDLE_MS 40ul
+#endif
+#define MSPK_LOUD    32                         /* -60 dB: what the game writes is a sound from here on, not silence */
+#define MSPK_LOUD_MS 400ul                      /* and the music stays under it for so long after its end */
 #define MSPK_BACK_MS 5000ul                     /* attract for so long: the game is over */
 #define MSPK_HOLD_MS 30000ul                    /* a press of Start and still attract: a start menu is up, or no credit */
 #define MSPK_BLOCK   512u                       /* frames mixed at a time */
@@ -59396,9 +59398,11 @@ struct mspk_card {
     int ready;                                  /* the game has set it up and it is what we can write to; -1 it is not */
     int centre;
     unsigned pos, buf;                          /* the next frame of the ring; the card's own buffer, frames */
+    unsigned queue;                             /* frames on it at most: MSPK_QUEUE, and room for a write of the game's (PAD-2799) */
     unsigned steer;                             /* frames since one was left out or said twice */
     int gain, over;                             /* over: this card has played the music's last note */
-    unsigned long wrote_ms;                     /* the game's own last write */
+    unsigned long wrote_ms, loud_ms;            /* the game's own last write, and the last one with a sound in it */
+    int waits;                                  /* a write the card has no room for waits for it (PAD-2799: Spike 3) */
 };
 static struct mspk_card mspk_card[2];
 static short mspk_ring[MSPK_RING * 2];
@@ -59496,8 +59500,8 @@ static void mspk_top_up(struct mspk_card *c, const int *queued)
     if (c->centre && *queued >= 0)
         off = (int)(mspk_card[0].pos - (unsigned)*queued) - (int)(c->pos - (unsigned)q);
     if (off > 1323 || off < -1323) { c->pos += (unsigned)off; off = 0; }        /* 30 ms: it has just come back */
-    for (tries = 0; tries < 8 && !c->over && q < (int)MSPK_QUEUE && room > 0; tries++) {
-        unsigned n = MSPK_QUEUE - (unsigned)q;
+    for (tries = 0; tries < 8 && !c->over && q < (int)c->queue && room > 0; tries++) {
+        unsigned n = c->queue - (unsigned)q;
         if (n > (unsigned long)room) n = (unsigned)room;
         if (n > MSPK_BLOCK) n = MSPK_BLOCK;
         mspk_mix(c, b, 0, n, mspk_held ? 0 : MSPK_ONE, mspk_steer(c, n, off));
@@ -59509,7 +59513,39 @@ static void mspk_top_up(struct mspk_card *c, const int *queued)
     }
 }
 
-/* the game's own write. The lock is held. */
+/* how loud the music is while the game writes *g*: under a sound of it, full over its silence (PAD-2799) */
+static int mspk_goal(struct mspk_card *c, const short *g, unsigned long n)
+{
+    unsigned long i;
+    if (mspk_held) return 0;
+    for (i = 0; i < 2u * n && g[i] <= MSPK_LOUD && g[i] >= -MSPK_LOUD; i++) ;
+    if (i < 2u * n) c->loud_ms = c->wrote_ms;
+    return c->wrote_ms - c->loud_ms < MSPK_LOUD_MS ? MSPK_DUCK : MSPK_ONE;
+}
+
+static void mvz_follow(unsigned long ms);
+
+/* before a write of the game's: the wait for room in the card, with the lock free. A Spike 3 game's writes wait, one after
+ * the other; done inside the lock they kept the speaker's thread out for seconds: a song began late, and its picture
+ * stayed up long after its end (PAD-2799). A game that only writes what fits comes straight through. */
+static void mspk_room(void *pcm, unsigned long n)
+{
+    static const struct mset_ts nap = { 0, 2000000L };
+    int i;
+    for (i = 0; i < 150; i++) {
+        struct mspk_card *c;
+        long room;
+        mspk_lock();
+        c = mspk_of(pcm);
+        room = c && c->waits && c->ready > 0 && n <= c->buf ? hl_next_avail(pcm) : -1;
+        if (room >= 0) c->wrote_ms = pm_ms();   /* it is at it: the card is not the thread's to fill */
+        mspk_unlock();
+        if (room < 0 || (unsigned long)room >= n || !mset_nap) return;
+        mset_nap(&nap, 0);
+    }
+}
+
+/* the game's own write. The lock is held. Where the card is (the music screen hears by it) is noted here too */
 static long mspk_write(void *pcm, const void *buf, unsigned long n)
 {
     static short b[MSPK_BLOCK * 2];
@@ -59517,17 +59553,20 @@ static long mspk_write(void *pcm, const void *buf, unsigned long n)
     const short *g = (const short *)buf;
     unsigned long done = 0;
     long r;
+    int goal;
     if (c) c->wrote_ms = pm_ms();
     if (!c || c->ready <= 0 || !mspk_play || c->over || (mspk_held && !c->gain))
         return hl_next_writei(pcm, buf, n);
+    goal = mspk_goal(c, g, n);
     while (done < n) {
         unsigned m = n - done > MSPK_BLOCK ? MSPK_BLOCK : (unsigned)(n - done), pos = c->pos;
-        mspk_mix(c, b, g + 2u * done, m, mspk_held ? 0 : MSPK_DUCK, c->centre ? 0 : mspk_steer(c, m, 0));
+        mspk_mix(c, b, g + 2u * done, m, goal, c->centre ? 0 : mspk_steer(c, m, 0));
         r = hl_next_writei(pcm, b, m);
         if (r < 0) { c->pos = pos; return done ? (long)done : r; }
         done += (unsigned long)r;
         if ((unsigned long)r < m) { c->pos = pos + (unsigned)r; break; }
     }
+    mvz_follow(pm_ms());
     return (long)done;
 }
 
@@ -59537,10 +59576,10 @@ static void mspk_learn(void *pcm)
     static unsigned long params[256];
     int (*now)(void *, void *);
     int (*rate)(const void *, unsigned *, int *), (*ch)(const void *, unsigned *), (*form)(const void *, int *);
-    int (*size)(const void *, unsigned long *);
+    int (*size)(const void *, unsigned long *), (*period)(const void *, unsigned long *, int *);
     struct mspk_card *c = mspk_of(pcm);
     unsigned hz = 0, chans = 0;
-    unsigned long frames = 0;
+    unsigned long frames = 0, step = 0;
     int fmt = -1;
     if (!c || c->ready) return;
     now = (int (*)(void *, void *))nm_lib("snd_pcm_hw_params_current");
@@ -59548,13 +59587,16 @@ static void mspk_learn(void *pcm)
     ch = (int (*)(const void *, unsigned *))nm_lib("snd_pcm_hw_params_get_channels");
     form = (int (*)(const void *, int *))nm_lib("snd_pcm_hw_params_get_format");
     size = (int (*)(const void *, unsigned long *))nm_lib("snd_pcm_hw_params_get_buffer_size");
+    period = (int (*)(const void *, unsigned long *, int *))nm_lib("snd_pcm_hw_params_get_period_size");
     if (!now || !rate || !ch || !form || !size || now(pcm, params) < 0) return;      /* not set up yet: at its next call */
     if (rate(params, &hz, 0) < 0 || ch(params, &chans) < 0 || form(params, &fmt) < 0 || size(params, &frames) < 0) return;
     c->ready = hz == 44100u && chans == 2u && fmt == 2 && frames >= 1024u && frames <= 65536u ? 1 : -1;
     c->buf = (unsigned)frames;
+    if (!period || period(params, &step, 0) < 0 || step >= frames) step = 0;
+    c->queue = frames - step < MSPK_QUEUE ? (unsigned)(frames - step) : MSPK_QUEUE;
     c->pos = mspk_wr;
-    say("speaker: the game's %s card is %u Hz, %u channels, format %d, %lu frames%s", c->centre ? "centre" : "main", hz, chans,
-        fmt, frames, c->ready > 0 ? "" : " - not one the music can go to");
+    say("speaker: the game's %s card is %u Hz, %u channels, format %d, %lu frames, %u used%s", c->centre ? "centre" : "main", hz, chans,
+        fmt, frames, c->queue, c->ready > 0 ? "" : " - not one the music can go to");
 }
 
 static int mspk_open(void **pcm, const char *name, int stream, int mode)
@@ -59570,6 +59612,7 @@ static int mspk_open(void **pcm, const char *name, int stream, int mode)
         c = &mspk_card[centre];
         c->pcm = *pcm;
         c->centre = centre;
+        c->waits = !(mode & 1);                 /* SND_PCM_NONBLOCK */
         c->ready = 0;
         c->gain = 0;
         c->wrote_ms = pm_ms();
@@ -59609,11 +59652,15 @@ static int mspk_drain(void *pcm)
     return r;
 }
 
-/* 1 while the game shows its attract, by its own word for what it is doing (as lock_attract, the play times') */
+/* 1 while the game shows its attract, by its own word for what it is doing (as lock_attract, the play times'). The
+ * operator menu and Guided Setup keep the attract bit beside their own (cab_state_read): not attract for us, or the
+ * music screen would cover the menu and the music its sound tests */
 static int mspk_attract(void)
 {
     pm_addr a = data("mode_mask");
-    return a && (*(volatile const unsigned short *)(unsigned long)a & (unsigned)pm_port_value("mode_mask_attract", 0x10));
+    unsigned mask = a ? *(volatile const unsigned short *)(unsigned long)a : 0u;
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10))
+           && !(mask & (unsigned)pm_port_value("mode_mask_menu", 0x100));
 }
 
 /* a game is on, from the press of Start: 1. A boot, before its attract, counts as one */
@@ -59693,11 +59740,11 @@ static void mspk_tell(int offered)
 static volatile unsigned mvz_heard;             /* the ring's frame the card plays, at mvz_heard_ms */
 static volatile unsigned long mvz_heard_ms;
 static unsigned mvz_prog, mvz_tex, mvz_buf, mvz_vao;
-static int mvz_u_a, mvz_fresh, mvz_said, mvz_bad;
+static int mvz_u_a, mvz_u_y, mvz_fresh, mvz_said, mvz_bad;
 static unsigned mvz_drawn;                      /* frames it was really put on */
 static float mvz_a;                             /* how far it has come in, 0..1 */
 
-/* the speaker's thread, its lock held: where the card is */
+/* the speaker's lock held: where the card is */
 static void mvz_follow(unsigned long ms)
 {
     struct mspk_card *c = &mspk_card[mspk_card[0].over ? 1 : 0];
@@ -59739,8 +59786,8 @@ static int mvz_take(void)
 }
 
 static const char MVZ_VS[] =
-    "attribute vec2 a_pos; varying vec2 v_uv;\n"
-    "void main() { v_uv = vec2(a_pos.x * .5 + .5, .5 - a_pos.y * .5); gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
+    "attribute vec2 a_pos; uniform float u_y; varying vec2 v_uv;\n"
+    "void main() { v_uv = vec2(a_pos.x * .5 + .5, .5 - a_pos.y * .5 * u_y); gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
 static const char MVZ_FS[] =                    /* round dots: amber, white at their hottest */
     "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
     "uniform sampler2D u_tex; uniform float u_a; varying vec2 v_uv;\n"
@@ -59765,6 +59812,7 @@ static void mvz_draw(void)
         }
         if (!ok) { mvz_bad = 1; say("speaker: no music screen - its program did not build"); return; }
         mvz_u_a = gx.GetUniformLocation(mvz_prog, "u_a");
+        mvz_u_y = gx.GetUniformLocation(mvz_prog, "u_y");
         gx.GenBuffers(1, &mvz_buf);
         gx.GenVertexArrays(1, &mvz_vao);
         gx.BindVertexArray(mvz_vao);
@@ -59786,6 +59834,11 @@ static void mvz_draw(void)
         gx.TexImage2D(GX_TEXTURE_2D, 0, 0x1909 /* GL_LUMINANCE */, MVZ_W, MVZ_H, 0, 0x1909, GX_UNSIGNED_BYTE, mvz.px);
     mvz_fresh = 0;
     gx.Uniform1f(mvz_u_a, mvz_a);
+#if PM_A64
+    gx.Uniform1f(mvz_u_y, gfx_flip_y ? -1.f : 1.f);             /* a buffer the game flips has its row 0 at the top */
+#else
+    gx.Uniform1f(mvz_u_y, 1.f);
+#endif
     gx.DrawArrays(5 /* GL_TRIANGLE_STRIP */, 0, 4);
     mvz_drawn++;
 }
@@ -59896,7 +59949,7 @@ static void mspk_arm(void)
 {
     typedef int (*thread_fn)(unsigned long *, const void *, void *(*)(void *), void *);
     extern void *dlsym(void *, const char *);
-    static const char *const scripts[] = { "/usr/local/padmode/speaker.sh", "/dump/speaker.sh" };   /* as MSPK_FILES */
+    static const char *const scripts[] = { MSPK_SCRIPT, "/dump/speaker.sh" };   /* as MSPK_FILES */
     static char raw[1024];
     const char *why = 0, *p, *script = 0;
     thread_fn start;
@@ -59923,10 +59976,20 @@ static void mspk_arm(void)
         }
     }
     mspk.on = 1;                                /* it was asked for, whether or not it can be done: `only` still counts */
+#if PM_A64
+    if (mspk.start) {                           /* switch_held knows only the switches whose edges passed the hook */
+        struct site *e = site("switch_edge");
+        if (!e || !e->ok) why = "the port's switch_edge is not this build's";
+        else if (edge_arm(&why) && !edge_hook(e)) why = "switch_edge could not be hooked";
+    }
+    if (mspk.start && !edge_hooked) {
+#else
     if (mspk.start && !edge.records && !edge_arm(&why)) {
+#endif
         say("speaker: Start is not watched (%s) - the music stops when attract ends", why ? why : "?");
         mspk.start = 0;
     }
+    why = 0;
     start = (thread_fn)dlsym((void *)0, "pthread_create");
     mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");
     why = !mspk.fifo[0] || !mspk.state[0] ? "speaker.cfg names no fifo or no state file"
@@ -59936,6 +59999,7 @@ static void mspk_arm(void)
             hl_next_writei = (long (*)(void *, const void *, unsigned long))hl_slot("snd_pcm_writei", "libasound.so.2",
                                                                                     (void *)hl_writei);
         if (!hl_next_avail) hl_next_avail = (long (*)(void *))hl_slot("snd_pcm_avail", "libasound.so.2", (void *)hl_avail);
+        if (!hl_next_avail) hl_next_avail = (long (*)(void *))nm_lib("snd_pcm_avail");     /* a game that never asks (Spike 3) */
         mspk_next_prepare = (int (*)(void *))hl_slot("snd_pcm_prepare", "libasound.so.2", (void *)mspk_prepare);
         mspk_next_drain = (int (*)(void *))hl_slot("snd_pcm_drain", "libasound.so.2", (void *)mspk_drain);
         mspk_next_close = (int (*)(void *))hl_slot("snd_pcm_close", "libasound.so.2", (void *)mspk_close);
@@ -59953,9 +60017,6 @@ static void mspk_arm(void)
         mspk.start ? "watched" : "not watched");
     if (!mspk_launch(script)) say("speaker: %s could not be started - no phone will find the machine", script);
 }
-#else
-static void mspk_arm(void) { }
-#endif
 
 /* ---- PAD-2555: the vote in a streamer's chat ------------------------------------------------------------------------
  * The app reads the chat and counts; the machine asks it once a second (POST /chat, the live feed's address), draws the

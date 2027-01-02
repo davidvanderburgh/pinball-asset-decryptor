@@ -1245,8 +1245,7 @@ function SpeakerPage({ n }) {
       <${Check} checked=${r.screen} wrap label="Show a light show on the screen while music plays" onChange=${(v) => call("network.speaker_option", "screen", v)} />
       <p class="small muted net-under">Bars and a pinball move to the beat of the music. On by default.</p>
       <${Check} checked=${r.bluetooth} wrap label="Also play over Bluetooth" onChange=${(v) => call("network.speaker_option", "bluetooth", v)} />
-      <p class="small muted net-under">Plays any app on the phone, Spotify too, with no home network. The machine needs a USB Bluetooth
-        adapter, such as a TP-Link UB500. Off by default.</p>` : null}
+      <p class="small muted net-under">Plays any app on the phone, Spotify too, with no home network. ${r.bt_needs} Off by default.</p>` : null}
     <${Said} text=${r.note} kind=${r.note_kind} />
     ${r.on ? html`<ul class="net-tips small">
       <li><b>iPhone, iPad or Mac:</b> start a song, tap the AirPlay button and pick <b>${r.name || r.shown}</b>.</li>

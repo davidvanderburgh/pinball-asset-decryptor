@@ -156,6 +156,8 @@ def test_write_zip_carries_the_modes(sm, tmp_path):
     (folder / "config").mkdir(parents=True)
     (folder / "ACGame.py").write_text("import mainFunctions as mf\n")
     (folder / "config.yaml").write_text("dmd_dots_w: 684\n")
+    (folder / "uptest").mkdir()                             # its screen; the game, and so pad/, is beside it (PAD-2811)
+    (folder / "uptest" / "main.x86_64").write_bytes(b"\x7fELF")
     sm.title_dir(LABEL)                                    # seeded from the starter modes
     pm = sm.write_pad_modes(LABEL, str(folder))
     assert pm and pm[2] == "pad"

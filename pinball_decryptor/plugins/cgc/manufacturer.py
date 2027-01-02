@@ -67,7 +67,9 @@ class CGCManufacturer(Manufacturer):
         # changes its length, which would move every later frame and the
         # offsets the pin program holds), and a picture of another size.
         # The DMD scenes and fonts in dmd/ are decoded from the WPC ROM for
-        # viewing only, so image_slot_dirs() leaves them out.
+        # viewing only, so image_slot_dirs() leaves them out.  The same
+        # pictures at one pixel a dot, in dmd_pictures/, go back into that
+        # ROM (wpc_pictures, PAD-2782).
         replace_image=True,
         # PAD-2159: the Text tab.  Medieval Madness, Attack from Mars and
         # Monster Bash show the Williams ROM's own strings, edited in place
@@ -114,7 +116,8 @@ class CGCManufacturer(Manufacturer):
         from ...core.version_pairing import Layout
         return Layout(self.key, numbered=r"data/.*_sound_\d+\.wav$|dcs_audio/|dmd/",
                       counted=r"(new_audio|display_art)/",
-                      made_dirs=("new_audio", "display_art", "videos", "dcs_audio", "dmd"))
+                      made_dirs=("new_audio", "display_art", "videos", "dcs_audio", "dmd",
+                                 "dmd_pictures"))
 
     def open_partition_image(self, path):
         from ...core.partition_image import PartitionImage
@@ -141,6 +144,41 @@ class CGCManufacturer(Manufacturer):
         # an empty list would mean "scan everything"; a missing folder
         # lists nothing
         return roots or [os.path.join(assets_dir, ART_SUBDIR)]
+
+    # -- the WPC remakes' display pictures (PAD-2782) -----------------------
+    # parity: Cactus Canyon and Pulp Fiction have no Williams ROM to draw from,
+    # so for them wpc_pictures.homes() is empty and these say nothing.
+
+    def image_note(self):
+        return ("Replacements are scaled to the original picture's size. On "
+                "Medieval Madness, Attack from Mars and Monster Bash, "
+                "the dot-matrix pictures have 4 shades of one color, and "
+                "some of them only 2. A few may "
+                "show their two middle shades swapped on the machine. Write "
+                "names any of them the game has no room for.")
+
+    def animation_frames(self, assets_dir):
+        from ..williams import wpc_images
+        from . import wpc_pictures
+        return wpc_images.frames_of(wpc_pictures.homes(assets_dir))
+
+    def dot_shades(self):
+        return 4
+
+    def dot_shades_of(self, assets_dir, name):
+        from ..williams import wpc_images
+        from . import wpc_pictures
+        return wpc_images.shades_of(wpc_pictures.homes(assets_dir), name)
+
+    def dot_pace(self, assets_dir, name):
+        from ..williams import wpc_art
+        return wpc_art.PACE, False
+
+    def dot_room(self, assets_dir, rels, pics, others=None):
+        from ..williams import wpc_images
+        from . import wpc_pictures
+        return wpc_images.room_for(wpc_pictures.homes(assets_dir), rels, pics,
+                                   others)
 
     def decoded_image_dirs(self, assets_dir):
         """display_art/ is decoded from cgc.so and left out of the baseline;

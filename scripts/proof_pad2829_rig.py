@@ -133,6 +133,13 @@ class Drive:
             self.press("start", 200)
         return at
 
+    def asked(self, at):
+        """The question's line once it is on the glass: under the game's start film the buttons are the game's."""
+        ln = self.wait(OPEN, 60, at)
+        if self.wait(r"start film is playing", 1, at):
+            self.wait(r"start film is over - up now", 40, at)
+        return ln
+
     def answer(self, how):
         """The question on the glass answered: yes, no, or None (left alone)."""
         if how == "no":
@@ -199,7 +206,7 @@ def run(rig, result):
         return two_players(d, rig, result)
 
     at = d.start()                                           # 2: yes
-    ln = d.wait(OPEN, 60, at)
+    ln = d.asked(at)
     d.check("g2_asked", ln, ln)
     d.check("g2_modes_wait_for_the_answer", d.index(r"STORY (game|ball)_start", at) is None)
     time.sleep(2)
@@ -217,7 +224,7 @@ def run(rig, result):
     d.check("g2_goes_on_saving", had2 > had, "%d -> %d" % (had, had2))
 
     at = d.start()                                           # 3: no
-    d.wait(OPEN, 60, at)
+    d.asked(at)
     got = {}
     th = threading.Thread(target=lambda: got.__setitem__("film", rig("film", P.win_to_wsl(rig.out), 24, timeout=400)))
     th.start()
@@ -236,7 +243,7 @@ def run(rig, result):
     d.check("g3_the_store_is_untouched", store3 == store2, store3.strip())
 
     at = d.start()                                           # 4: no answer
-    d.wait(OPEN, 60, at)
+    d.asked(at)
     t0 = time.time()
     ln = d.wait(USED, 30, at)
     d.check("g4_no_answer_is_yes", ln and 10 < time.time() - t0 < 25, "%.0f s" % (time.time() - t0))
@@ -251,7 +258,7 @@ def run(rig, result):
 
 def two_players(d, rig, result):
     at = d.start(2)                                          # 5: two players, the plunge answers
-    d.wait(OPEN, 60, at)
+    d.asked(at)
     time.sleep(4)
     d.check("g5_the_second_start_does_not_answer", d.index(USED, at) is None)
     d.shot("g5_question")
@@ -268,14 +275,14 @@ def two_players(d, rig, result):
     d.check("g5_both_saved", len(p) == 2, p)
 
     at = d.start(2)                                          # 6: 1 NO, 2 YES
-    d.wait(OPEN, 60, at)
+    d.asked(at)
     time.sleep(4)
     d.answer("no")
     ln = d.wait(r"STORY ball_start, player 1", 20, at)
     d.check("g6_player_1_no", chapter(ln) == 0, ln)
     mid = len(d.lines)
     d.ball_over()
-    ln = d.wait(OPEN, 60, mid)
+    ln = d.asked(mid)
     d.check("g6_player_2_asked", ln and "PLAYER 2" in ln, ln)
     time.sleep(2)
     d.shot("g6_player_2_question")

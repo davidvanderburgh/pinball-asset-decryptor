@@ -6590,6 +6590,7 @@ struct sf_clip {
 static struct {
     unsigned game;               /* the game_start count it belongs to */
     int was_in;                  /* pm_in_game when last looked (a port without the event) */
+    unsigned player;             /* the highest player this game has had up (0 none yet) */
     volatile int phase;          /* SF_NONE, SF_DUE (the game began, no film asked for yet), SF_UP */
     unsigned long t0;            /* the game's start (pm_ms) */
     unsigned long idle_since;    /* its surface not playing since (0: playing) */
@@ -6689,6 +6690,16 @@ static void sf_up(const struct sf_clip *c, const char *how)
         (long)(c->ms - sf.t0), c->path == 1 ? "its surface" : c->path == 2 ? "clip_play" : "the video layer", how);
 }
 
+/* PAD-2829: 1 = a later player's first ball begins. Godzilla plays its film for each of them (LE 1.17, emulator: player
+ * 2's question came up behind it). Counted up from player 1: at a new game the last one's player reads on a moment */
+static int sf_next_player(int in)
+{
+    unsigned p = in ? pm_player() : 0;
+    if (!p || p != sf.player + 1) return 0;
+    sf.player = p;
+    return p > 1;
+}
+
 /* a new game: its film is due (from pm_start_film, the tick and every ask, whichever looks first) */
 static void sf_look(void)
 {
@@ -6704,12 +6715,13 @@ static void sf_look(void)
         began = in && !sf.was_in;            /* (no game_start event on this port: the game coming on) */
     }
     sf.was_in = in;
-    if (!began) return;
-    if (sf.phase != SF_NONE) sf_over("a new game began");
+    if (began) sf.player = 0;
+    else if (!sf_next_player(in)) return;
+    if (sf.phase != SF_NONE) sf_over(began ? "a new game began" : "the next player's first ball");
     list = pm_port_text("start_film_clips");
     sf.t0 = pm_ms();
     if (list && list[0] == '-' && (!list[1] || list[1] == ' ')) {
-        say("start film: a game began - this title's Start plays none over the HUD (its port says)");
+        if (began) say("start film: a game began - this title's Start plays none over the HUD (its port says)");
         return;
     }
     sf.phase = SF_DUE;

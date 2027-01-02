@@ -248,7 +248,7 @@ def load(assets_dir):
 
 #: the project folders the app keeps the user's files in, whichever setting uses them (PAD-2419)
 OWN_DIRS = frozenset({
-    checksums.PIXEL_EDITS_DIR, checksums.VOICE_STUDIO_DIR, checksums.SPLIT_SONGS_DIR, checksums.CUT_SONGS_DIR,
+    checksums.PIXEL_EDITS_DIR, checksums.VOICE_STUDIO_DIR, checksums.SPLIT_SONGS_DIR, checksums.CUT_SONGS_DIR, checksums.MIX_DESK_DIR,
     checksums.MADE_PICTURES_DIR, checksums.MADE_SOUNDS_DIR, checksums.APRON_DIR, checksums.TRANSLITE_DIR,
     checksums.CUT_CLIPS_DIR, checksums.RECORDED_CLIPS_DIR, checksums.CUTOUTS_DIR, checksums.STILL_CLIPS_DIR, checksums.CUTTING_ROOM_DIR, checksums.CLIP_SOUNDS_DIR, checksums.FILM_LINES_DIR, checksums.RESTORED_FILES_DIR, checksums.MERGED_FILES_DIR,
     checksums.MUSIC_MODE_FILES_DIR, checksums.RANDOM_CLIP_FILES_DIR, checksums.ATTRACT_FILES_DIR,

@@ -256,12 +256,18 @@ def kind(machine):
     return got
 
 
+#: the game /games/game runs; PAD-2798: with custom modes a Spike 3 card's link is PAD's own start script, which
+#: reads the game it starts from game.target
+GAME_LINK = ('readlink /games/game | { read -r g; case "$g" in pad/padmode/*) '
+             '[ ! -f /games/pad/padmode/game.target ] || g=$(head -n 1 /games/pad/padmode/game.target);; esac; echo "$g"; }')
+
+
 def game_on(machine):
     """The game the machine runs."""
     k = kind(machine)
     if k != 'stern':           # parity: dispatch, each maker names its game its own way
         return _sh(machine, maker_machines.GAME_SH[k], 20).strip()
-    return _sh(machine, 'readlink /games/game', 20).strip().split('/')[0]
+    return _sh(machine, GAME_LINK, 20).strip().split('/')[0]
 
 
 def _human(n):

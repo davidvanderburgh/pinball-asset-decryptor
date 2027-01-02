@@ -71,6 +71,10 @@ build by sha1 (`test_a_spike3_titles_own_modes_read_and_every_word_is_its_progra
   operator settings a mode reads through a virtual (its ball save) or a helper only it uses.
   Modes named now: Pokemon LE and Pro 25 of 28, Star Wars LE and Pro 57 of 61, Transformers
   27 of 39, Fallout 11 of 31.
+- **The Spike 2 C++ games get the same lines (PAD-2826).** `spike2_starts.py` reads 32-bit ARM with the
+  same rules. Played on the emulator, King Kong LE 1.03 and Jurassic Park LE 1.16 started five named modes,
+  each from the call site the table gives. A mode whose number the game keeps in memory (King Kong's Pit
+  multiballs, Star Wars' planet missions) stays "did not find": the program alone does not say which it is.
 - **The loop-head tracker fix also feeds PAD-2000.** `written_in` now follows registers across
   a loop head. That only added clip owners, and each one matches its clip's name:
   - Fallout's `VaultMB_*` -> Vault Multiball (11 -> 13 own copies in the PAD-2000 test);

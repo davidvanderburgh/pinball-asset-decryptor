@@ -52,7 +52,8 @@ def test_image_set_alone_has_a_row_of_its_own(card):
     assert refused == {}
     (s,) = settings
     assert s.key == MS.IMAGE_SET and not MS.is_shared(s) and s.values == 3 and s.low == 1
-    assert "Standard" in s.help and "Dark" in s.help
+    # PAD-2846: three names do not fit beside the restart note, so the runtime names the one picked
+    assert s.help == "Restart required to apply image set change" and s.live_help[1].startswith("2 = Dark. ")
 
 
 @pytest.mark.parametrize("card", [PRO116, LE116], ids=["pro116", "le116"])

@@ -129,20 +129,44 @@ def test_load_plugins_registers_every_manufacturer(capsys):
             "williams", "data_east", "sega", "pinball2000"} <= keys
 
 
-def test_staged_multiboot_leaf_modules_are_a_closed_stdlib_only_set(tmp_path):
-    """Inside the macOS Multi-boot container, /tmp/repo has ONLY the files
-    multiboot_docker._PACKAGE_FILES stages (not the whole checkout) and ONLY
-    the container's bare stdlib python3.  Every staged leaf module must
-    import cleanly from that tree alone."""
-    import shutil
+#: selectmedia.py decodes a card's own sound with the emulator only where the
+#: app's params cache is beside it, and refuses before this import otherwise
+_NOT_ON_BARE_PYTHON = {"pinball_decryptor.plugins.stern.spike2.emulator"}
+
+
+def _multiboot_tool_imports():
+    """Every app module the multi-boot tools a Mac's container runs import, at
+    any depth: most of them are inside functions, where importing the tool
+    alone does not see them (PAD-1630, PAD-2842)."""
+    import glob
     from pinball_decryptor.webui import multiboot_docker as D
+    found = set()
+    for rig in D._RIGS:
+        for name in ("mk*multi*.py", "treesync.py", "selectmedia.py"):
+            for path in glob.glob(os.path.join(REPO, "tools", rig, name)):
+                with open(path, encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read(), path)
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("pinball_decryptor"):
+                        for alias in node.names:
+                            name_ = node.module + "." + alias.name
+                            there = os.path.join(REPO, *name_.split("."))
+                            found.add(name_ if os.path.isfile(there + ".py") or os.path.isdir(there)
+                                      else node.module)
+    return found - _NOT_ON_BARE_PYTHON
 
-    for rel in D._PACKAGE_FILES:
-        dst = tmp_path / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(os.path.join(REPO, rel), dst)
 
-    modules = [rel[:-3].replace("/", ".") for rel in D._PACKAGE_FILES if rel.endswith(".py")]
+def test_staged_multiboot_modules_import_on_a_bare_python(tmp_path, monkeypatch):
+    """Inside the macOS Multi-boot container, /tmp/repo has ONLY what
+    multiboot_docker.stage_rig puts there and ONLY the container's bare
+    stdlib python3.  Every app module a tool asks for must import from that
+    tree alone."""
+    from pinball_decryptor.webui import multiboot_docker as D
+    monkeypatch.setattr(D, "staged_repo", lambda: str(tmp_path))
+    D.stage_rig(REPO)
+    modules = sorted(_multiboot_tool_imports())
+    assert "pinball_decryptor.core.used_copy" in modules
+    assert "pinball_decryptor.plugins.stern.auto_update" in modules
     code = _SANDBOX + "".join("import %s\n" % m for m in modules)
     env = dict(os.environ, PYTHONPATH=str(tmp_path))
     done = subprocess.run([sys.executable, "-c", code], cwd=str(tmp_path),

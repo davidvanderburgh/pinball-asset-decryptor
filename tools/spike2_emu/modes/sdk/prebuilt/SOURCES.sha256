@@ -8,8 +8,8 @@ e12eedab7191845f18228bc4ffd6ccb03a70ad0f8b550b04a6fd6ba14e9fd1d9  room_lights.h
 bb145f06ca8144cfe561c8096fe3de104676327d1bdb1311e3a3ec622b5d4ade  duel_far.h
 59e54b8f0ccd82b074c1ca2e3d45d7fd84ff80ec7aba0a6e78ba8c29835b6d00  music_screen.h
 df2aa058289cf0842f59ed17b747dadacb8a0f593ef9c9d75628fbf8b604526c  timed_game.h
-133e4bc7c317c34218a00bbbd257a92593b822657acec9066e99ac7df6114566  pad_mode_runtime.c
+a713a4d450ff395361d2039bc2dae43488e272ec36938be08ebcc7e00c4dd3de  pad_mode_runtime.c
 6bce1172d4b54bd88bcb7d5901c71620ea5457533fa6d515229c89def9721163  mode_file.c
 f73647f5336398c8d78f2ab9509e5c8b23beac833bc5118fff6794c57027530a  build_mode.sh
-0e680e126955a60393e2578976c20c84b145773520de4158da0a27f37efaf362  mode.so
-compiler arm-linux-gnueabihf-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+aaca70348625008f5a1cf8fd41dd1d55cab84a71588b63c491dfb5bf8189bd9e  mode.so
+compiler arm-linux-gnueabihf-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

@@ -86,6 +86,12 @@ def buttons_library():
         return f.read()
 
 
+def house_library():
+    """The bytes of the prebuilt house rules' library (tools/cgc_emu/build_house.py)."""
+    with open(os.path.join(score_feed.tools_dir(), 'cgc_house.so'), 'rb') as f:
+        return f.read()
+
+
 # --------------------------------------------------------------------------------------------- debugfs
 class _Fs:
     """The staged game partition, a whole list of debugfs commands at a time."""
@@ -237,6 +243,17 @@ def apply(pipeline, inner_exec, want, game_key, changed, root, modes=None):
             if buttons:
                 files = dict(files, **ssh_cgc.buttons_files(root))
                 data['buttons-lib'] = buttons_library()
+        if config is not None:                          # PAD-2815: with remote access on, house rules can switch its settings
+            server = 'sshd' in files
+            gone.update(ssh_cgc.house_files(root))
+            start = ssh_cgc.start_path(root)
+            had = scripts.get(start) or _script_text(pipeline, fs, inner_exec, changed, root, start)
+            now = ssh_cgc.hook_house(had, server, root)
+            if now != had:
+                scripts[start] = now
+            if server:
+                files = dict(files, **ssh_cgc.house_files(root))
+                data['house-lib'] = house_library()
         if modes is not None:
             start = ssh_cgc.start_path(root)
             had = scripts.get(start) or _script_text(pipeline, fs, inner_exec, changed, root, start)

@@ -99,7 +99,7 @@ def test_the_tab_speaks_of_an_update_or_a_card(key, tmp_path):
 
 
 def test_a_mac_gets_every_file_the_tools_import():
-    listed = set(multiboot_docker._PACKAGE_FILES)
+    listed = set(multiboot_docker._package_modules(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     assert "pinball_decryptor/plugins/stern/sidx_append.py" in listed
 
 

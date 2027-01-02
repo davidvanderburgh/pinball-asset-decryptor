@@ -513,6 +513,16 @@ class MenuSetting:
     #: Simon (2026-12-02): on a sub-page of Custom Code (:func:`plan_pages`) - a setting's (page, row), a turned row's
     #: places as ``shared`` holds them for MORE SETTINGS' value row
     pages: tuple = ()
+    #: PAD-2846: the help line for each value (the lowest first), which the runtime puts in place of ``help`` as the
+    #: value changes; empty when ``help`` says it all
+    live_help: tuple = ()
+    help_at: tuple = ()     # PAD-2846: a row of its own: (its help string, the room it has)
+
+    @property
+    def shown_help(self):
+        """The help line the machine shows at the default value."""
+        n = (self.default - self.low) // (self.step or 1)
+        return self.live_help[n] if 0 <= n < len(self.live_help) else self.help
 
 
 @dataclass(frozen=True)
@@ -1353,15 +1363,23 @@ def _row_caption_table(table):
     return None
 
 
+def _names_whole(names, room):
+    """Every name whole with its number, in the widest form *room* characters hold, or ``""``."""
+    for sep, eq in ((", ", " = "), (", ", " "), (" ", " ")):
+        s = sep.join("%d%s%s" % (i + 1, eq, n) for i, n in enumerate(names))
+        if len(s) <= room:
+            return s
+    return ""
+
+
 def help_line(names, room):
     """The help line that names the modes - "1 = Standard, 2 = Orchestral" - in at most *room*
     characters (shorter forms first, then the names cut: the short ones kept whole, and a word
     several names share cut before the word that tells them apart - "2 Cust A 3 Cust B")."""
     names = [" ".join(str(n or "").split()) or "Mode %d" % (i + 1) for i, n in enumerate(names)]
-    for sep, eq in ((", ", " = "), (", ", " "), (" ", " ")):
-        s = sep.join("%d%s%s" % (i + 1, eq, n) for i, n in enumerate(names))
-        if len(s) <= room:
-            return s
+    whole = _names_whole(names, room)
+    if whole:
+        return whole
     budget = room - sum(len("%d " % (i + 1)) for i in range(len(names))) - (len(names) - 1)
     each = max(1, max(len(n) for n in names))
     while each > 1 and sum(min(len(n), each) for n in names) > budget:
@@ -1458,13 +1476,47 @@ def _row_kind(table, opts):
     return number_kind(table)
 
 
-def _help_text(names, values, help_text, room, owner=None):
+#: PAD-2846 (DoomWalrus666): what the help line of a row says when its change only shows after a restart, the first one
+#: the game's help line has room for
+RESTART_HELP = {THEMES: ("Restart required to apply theme change", "Restart required"),
+                IMAGE_SET: ("Restart required to apply image set change", "Restart required")}
+#: the fewest characters of a name worth showing beside it
+_NAME_MIN = 6
+
+
+def _restart_help(key, names, values, room):
+    """PAD-2846: ``(help line, line per value)`` of row *key* in *room* characters. Every name beside the restart note
+    when they fit whole, and no lines per value; else the note alone, and a line per value naming that one. ``None`` for a
+    row with no such note, or no room for one."""
+    names = [" ".join(str(n or "").split()).encode("ascii", "replace").decode() or "Mode %d" % (i + 1)
+             for i, n in enumerate(list(names)[:values] + [""] * (values - len(names)))]
+    for note in RESTART_HELP.get(key, ()):
+        whole = _names_whole(names, room - len(note) - 2)
+        if whole:
+            return "%s. %s" % (whole, note), ()
+        left = room - len(note) - 2 - len("%d = " % values)
+        if left >= _NAME_MIN:
+            return note, tuple("%d = %s. %s" % (i + 1, n[:left].rstrip(" ."), note) for i, n in enumerate(names))
+    return None
+
+
+def live_help(key, names, values, help_text, room, owner=None):
+    """PAD-2846: the help line of each value of row *key*, for the runtime to show as the value changes; ``()`` when its
+    one line stays (the owner's always does)."""
+    got = None if owner or help_text is not None else _restart_help(key, names, values, room)
+    return got[1] if got else ()
+
+
+def _help_text(names, values, help_text, room, owner=None, key=None):
     """A setting's help line in *room* characters: the owner's (Simon, 2026-12-10), else its own line, or its values'
-    names."""
+    names (with the restart note of row *key*, :data:`RESTART_HELP`)."""
     if owner:
         help_text = owner
     if help_text is not None:
         return " ".join(str(help_text).split())[:room].rstrip()
+    noted = _restart_help(key, names, values, room)
+    if noted:
+        return noted[0]
     return help_line(list(names)[:values] + ["Mode %d" % (k + 1) for k in range(len(names), values)], room)
 
 
@@ -1561,7 +1613,7 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
         raise MenuSettingError("%s's caption has no room for \"%s\"" % (ad, row_caption))
     if help_room < 12:
         raise MenuSettingError("%s's help line has no room to name the modes" % ad)
-    text = _help_text(names, values, help_text, help_room, owner_help)
+    text = _help_text(names, values, help_text, help_room, owner_help, key)
     writes = {
         table._off(cap_va): caption.encode("ascii") + b"\x00" * (cap_room + 1 - len(caption)),
         row[0]: row_caption.encode("ascii") + b"\x00" * (row_room + 1 - len(row_caption)),
@@ -1577,7 +1629,8 @@ def plan(table, key, values, names=(), ad=None, default=1, help_text=None, onoff
     if wide:            # PAD-1324: the page by its own name (Spike 3 lists it under Machine Settings)
         where = "Adjustments > Machine Settings > %s" % wide_category_names(table).get(category, "?")
     setting = MenuSetting(key, i, row_caption, text, values, live, category, (int(default) - 1) * step + low,
-                          where, low, kind, step=step)
+                          where, low, kind, step=step, live_help=live_help(key, names, values, help_text, help_room, owner_help),
+                          help_at=(help_va, help_room))
     return setting, writes, (None if cat.has(category, i) else cat)
 
 
@@ -2159,9 +2212,10 @@ def plan_shared(table, rows):
         low = low_of(opts, values)
         out.append(MenuSetting(
             key, value.id, shown_caption(key, row_room), _help_text(names, values, opts.get("help_text"), help_room,
-                                                                           opts.get("owner_help")),
+                                                                           opts.get("owner_help"), key),
             values, SHARED_BASE + 4 * k, value.category, int(opts.get("default", 1)) - 1 + low,
-            "%s, %s %d" % (pick.where, SETTINGS[MORE_SELECT][1], k), low, kind, (k,)))
+            "%s, %s %d" % (pick.where, SETTINGS[MORE_SELECT][1], k), low, kind, (k,),
+            live_help=live_help(key, names, values, opts.get("help_text"), help_room, opts.get("owner_help"))))
     return out, writes, cat, refused
 
 
@@ -2704,10 +2758,12 @@ def plan_pages(table, rows):
             low = low_of(opts, values)
             out.append(MenuSetting(
                 key, slot_st[slot].id, _caption_for(key, opts, row_room),
-                _help_text(nms, values, opts.get("help_text"), help_room, opts.get("owner_help")), values, SHARED_BASE + 4 * k, page,
+                _help_text(nms, values, opts.get("help_text"), help_room, opts.get("owner_help"), key), values,
+                SHARED_BASE + 4 * k, page,
                 int(opts.get("default", 1)) - 1 + low,
                 _page_path(page, name, parents, machine_pg, pnames),
-                low, kind, (k,), pages=(page, slot)))
+                low, kind, (k,), pages=(page, slot),
+                live_help=live_help(key, nms, values, opts.get("help_text"), help_room, opts.get("owner_help"))))
     # Simon (2026-12-02): the settings with no row - each a value of the runtime's, never shown, so never changed
     for key in [s[0] for s in fixed]:
         if not slot_st:
@@ -2719,7 +2775,7 @@ def plan_pages(table, rows):
         value = int(opts.get("default", 1)) - 1 + low
         out.append(MenuSetting(
             key, slot_st[0].id, _caption_for(key, opts, places[0][4]), _help_text(nms, values, opts.get("help_text"),
-                                                                                  places[0][2], opts.get("owner_help")),
+                                                                                  places[0][2], opts.get("owner_help"), key),
             values, SHARED_BASE + 4 * k, placed[next(n for n, p in enumerate(placed) if p[2])][0], value,
             "not in the menu: always %s" % (nms[value - low] if 0 <= value - low < len(nms) else value),
             low, kind, (k,), pages=(None, 0)))

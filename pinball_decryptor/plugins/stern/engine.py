@@ -12427,7 +12427,8 @@ def _compute_patches_inner(disk_f, parts, assets_dir, log, progress, cancel,
                 lambda _card: (lambda _n: bytes(reader.read_file_bytes(_n)) if _n is not None else None)(
                     _MWs.lookup(reader, _card)),
                 os.path.join(grow_work, "scenes"), live=image_setting, theme=theme_setting,
-                only=not (mode_list or code_list), log=log, room=_MWs.scenes_p2_room(disk_f))
+                only=not (mode_list or code_list), log=log, room=_MWs.scenes_p2_room(disk_f),
+                helps=[m.setting for m in (image_menu, theme_menu) if m is not None and m.ok and not m.placeholder])
             if _SV.in_game_folder(scenes_staged[0]):
                 from .valpatch import _game_manifest_path
                 _sprog = _game_manifest_path(reader, fw_node)       # the game program, beside image.bin
@@ -15357,7 +15358,7 @@ class _ImageSetMenu(_MusicModeMenu):
             return
         self.ok = True
         self.log("Image sets: IMAGE SET is in the operator menu (%s), values 1 to %d, its help line \"%s\". A change "
-                 "shows from the next start of the game." % (self.setting.where, self.count, self.setting.help),
+                 "shows from the next start of the game." % (self.setting.where, self.count, self.setting.shown_help),
                  "info")
 
     def fail(self, why):
@@ -15387,7 +15388,7 @@ class _ThemesMenu(_MusicModeMenu):
             return
         self.ok = True
         self.log("Themes: THEMES is in the operator menu (%s), values 1 to %d, its help line \"%s\". A change shows "
-                 "from the next start of the game." % (self.setting.where, self.count, self.setting.help), "info")
+                 "from the next start of the game." % (self.setting.where, self.count, self.setting.shown_help), "info")
 
     def fail(self, why):
         if self._placeholder_fail(why):

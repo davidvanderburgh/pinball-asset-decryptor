@@ -7,7 +7,10 @@ import { openDialog, registerDialog } from "./core/dialogs.js";
 const LEAVE = "";                     // a set that does not touch a setting
 const edit = (key) => openDialog("rules", { id: key });
 const TIP = { head: "House rules", lines: ["The set of rules this machine plays by now. Press to switch.", "Switching starts the machine's game again. High scores and audits stay."] };
-const PIN_TIP = "The phone page asks for the PIN you gave Play times before it switches a machine's rules. Off by default. Needs Play times on the machine's card.";
+const TIP_LIVE = { head: "House rules", lines: ["The set of rules this machine plays by now. Press to switch.", "The game keeps running and plays by the new rules at once."] };
+const PIN_TIP = "The phone page asks for a PIN before it switches a machine's rules. Off by default. A Stern machine uses the PIN you gave Play times. All other machines use the PIN you type here.";
+const GO_TIP = "Saves the sets and puts this one on the machine. Its game starts again, which takes about a minute. High scores and audits stay.";
+const GO_TIP_LIVE = "Saves the sets and puts this one on the machine. The game keeps running. High scores and audits stay.";
 
 const setItems = (key, rules, v) => rules.sets.map((s) => ({ label: s.name, icon: s.id === v.on ? "check" : "play", disabled: !!v.going || v.asking || s.id === v.on,
   onClick: () => call("shellx.rules_switch", key, s.id) }));
@@ -27,17 +30,20 @@ export function RulesChip({ id, rules }) {
   if (!v || !rules.sets.length || !(v.known || v.going || v.asking)) return null;
   const name = (ident) => (rules.sets.find((s) => s.id === ident) || {}).name;
   if (v.going) return html`<span class="muted small mach-rules-going">Switching to ${name(v.going)}…</span>`;
-  return html`<button type="button" class="mach-rules" disabled=${v.asking} ...${tip(TIP)}
+  return html`<button type="button" class="mach-rules" disabled=${v.asking} ...${tip(v.live ? TIP_LIVE : TIP)}
     onClick=${(e) => openMenu(e.currentTarget, [...setItems(id, rules, v), { sep: true }, { label: "Change the sets…", icon: "edit", onClick: () => edit(id) }])}>
     Rules: <b class="notr">${name(v.on) || html`<span>its own</span>`}</b><${Icon} name="down" /></button>`;
 }
 
 const word = (s, n) => s.words[String(n)] || String(n);
+// what this machine makes of a value, where its menu counts another way: a volume up to 20, extra balls only on or off
+const own = (now, s, n) => (now && now.own && now.own[s.id] ? now.own[s.id][n - s.low] : "");
 
 function Rules({ id, close }) {
   const [v, setV] = useState(null);
   const [at, setAt] = useState(0);
   const [pin, setPin] = useState(false);
+  const [code, setCode] = useState("");
   const [sets, setSets] = useState([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -63,7 +69,7 @@ function Rules({ id, close }) {
   const remove = () => { setErr(""); setSets(sets.filter((s) => s !== one)); setAt(0); };
   const save = async () => {
     setBusy(true);
-    const why = await call("shellx.rules_save", sets, pin);
+    const why = await call("shellx.rules_save", sets, pin, code, id);
     setBusy(false);
     setErr(why || "");
     return !why;
@@ -76,11 +82,11 @@ function Rules({ id, close }) {
     const set = one.values[s.id], all = [];
     for (let n = low; n <= high; n++) all.push(n);
     if (set !== undefined && !all.includes(set)) all.push(set);
-    return [{ value: LEAVE, label: "Leave as it is" }, ...all.map((n) => ({ value: String(n), label: word(s, n) }))];
+    return [{ value: LEAVE, label: "Leave as it is" }, ...all.map((n) => ({ value: String(n), label: own(v.now, s, n) ? `${word(s, n)} (this machine: ${own(v.now, s, n)})` : word(s, n) }))];
   };
   return html`<${Modal} title=${title} onClose=${close} cls="hr-dlg" footer=${html`
       <${Button} onClick=${close}>Cancel<//><${Button} disabled=${busy} onClick=${done}>Save<//>
-      <${Button} kind="primary" icon="play" disabled=${busy || !one || !one.id || !v.now} title="Saves the sets and puts this one on the machine. Its game starts again, which takes about a minute. High scores and audits stay."
+      <${Button} kind="primary" icon="play" disabled=${busy || !one || !one.id || !v.now} title=${v.live ? GO_TIP_LIVE : GO_TIP}
         onClick=${go}>Save and switch to ${one && one.name ? html`<span class="notr">${one.name}</span>` : "it"}<//>`}>
     <p class="sx-p">Make sets of rules, and switch the machine from one to another between games, here or on the phone page. All your machines share the sets.</p>
     ${v.why ? html`<p class="err-ink" role="alert" style="margin:0">${v.why}</p>` : null}
@@ -96,9 +102,10 @@ function Rules({ id, close }) {
         <b class="muted small">Setting</b><b class="muted small">In this set</b><b class="muted small">On the machine now</b>
         ${v.settings.map((s) => html`<span key=${s.id + "l"}>${s.label}</span>
           <${Select} key=${s.id + "s"} label=${s.label} value=${one.values[s.id] === undefined ? LEAVE : String(one.values[s.id])} options=${options(s)} onChange=${put(s.id)} />
-          <span class="muted" key=${s.id + "n"}>${!v.now ? "" : v.now.values[s.id] === undefined ? "Not on this game" : word(s, v.now.values[s.id])}</span>`)}
+          <span class="muted" key=${s.id + "n"}>${!v.now ? "" : v.now.values[s.id] === undefined ? "Not on this game" : own(v.now, s, v.now.values[s.id]) || word(s, v.now.values[s.id])}</span>`)}
       </div></div>` : null}
-    <${Check} checked=${pin} onChange=${setPin} label="Ask for the Play times PIN on the phone page" title=${PIN_TIP} />
+    <${Check} checked=${pin} onChange=${setPin} label="Ask for a PIN on the phone page" title=${PIN_TIP} />
+    ${pin ? html`<label class="row hr-code" style="gap:10px"><span>PIN for machines without Play times</span><${Field} value=${code} maxLength=${4} placeholder=${v.code ? "Set. Type to change" : "4 digits"} onChange=${setCode} /></label>` : null}
     ${err ? html`<p class="err-ink" role="alert" style="margin:0">${err}</p>` : null}
   <//>`;
 }

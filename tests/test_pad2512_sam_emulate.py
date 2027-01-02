@@ -150,7 +150,7 @@ def test_an_early_start_is_pressed_again_until_a_ball_is_kicked():
     assert [s for s in sent if s["t"] == "state"][-1]["waiting"]
     while g._now() - g._start_at > 0.5:
         go(0.05)
-    g.coils.append(P.COIL_KICKER)               # the game took this one
+    g.coils.append(1)               # the game took this one
     go(0.5)
     assert g.kicked and presses(g, go, 20) == 0 and not sent[-1].get("waiting")
     assert g.balls.in_lane
@@ -158,12 +158,12 @@ def test_an_early_start_is_pressed_again_until_a_ball_is_kicked():
 
 def test_a_game_looking_for_a_ball_has_not_started():
     g, _lib, _sent, go = game()
-    g.coils.append(P.COIL_KICKER)
+    g.coils.append(1)
     go(0.5)
     assert not g.kicked
     g.command({"do": "key", "key": "start", "down": True})
     go(3)
-    g.coils.append(P.COIL_KICKER)               # long after the press
+    g.coils.append(1)               # long after the press
     go(0.1)
     assert not g.kicked
 
@@ -182,7 +182,7 @@ def test_the_buttons_coils_and_quit():
     assert not g.keys and g.command({"do": "quit"}) is False
     g.balls.kick()
     go(0.3)
-    g.coils.append(P.COIL_AUTO_LAUNCH)
+    g.coils.append(2)
     go(0.1)
     assert g.balls.in_play == 1 and {"t": "coil", "n": 2} in sent
     g.command({"do": "drain"})

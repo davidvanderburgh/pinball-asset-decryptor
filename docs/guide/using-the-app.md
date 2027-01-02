@@ -84,12 +84,16 @@ The **?** in the top bar opens the tips for the tab you are on.
   Set it up with **Smart plug and schedule…** in the row's **More** menu. The phone page has the button too.
 - **Power schedule:** pick days and times, and the machine goes on and off by itself while PAD is open.
   PAD never switches a machine off while it writes a card, or while it knows a game is being played: the schedule waits for the end.
-- **House rules** (Stern Spike 2 and Spike 3, with remote access on the card): save sets of settings such as Family, Party and
+- **House rules** (every maker, on a machine with remote access): save sets of settings such as Family, Party and
   Tournament, with their own balls per game, extra balls, ball save, tilt warnings and volume. Pick **Switch house rules to** in the
   row's **More** menu, or tap a set on the phone page.
 - **A house rules switch** starts the game again, which takes about a minute, and keeps high scores and audits.
-  PAD refuses the switch during a game it knows of, and asks first when it can't tell.
-- **Change the sets** with **House rules…** in the same menu. It can also make the phone page ask for the Play times PIN.
+  A Chicago Gaming game changes at once and keeps running. Write or Send its card once more first, if PAD asks for that.
+- **A game without the exact value** gets the nearest one it has. PAD names the settings a game doesn't have.
+  The volume is one scale from 0 to 63, and the window shows what it is on that machine.
+- PAD refuses the switch during a game it knows of, and asks first when it can't tell.
+- **Change the sets** with **House rules…** in the same menu. It can also make the phone page ask for a PIN: the Play times PIN
+  on a Stern machine's card, or four digits you type in the window for the other makers.
 - **Add by name…** adds a machine PAD has no card for, of any age or maker, to switch its power.
 - **Build updates overnight** (off by default) gets a newer
   build ready while you sleep. Leave PAD open: between 1:00 and 6:00 it

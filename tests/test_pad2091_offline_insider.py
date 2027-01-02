@@ -67,18 +67,23 @@ def test_on_puts_the_agent_and_team_on_the_card_and_off_takes_them_away(tmp_path
     out.write_bytes(image.read_bytes())
     assert OI.inspect_image(str(image))['enabled'] is False
     team = OI.clean_team([{'name': 'David', 'initials': 'DAV'}])
-    monkeypatch.setattr(OI, 'card_game', lambda path, *a: (OI.FALLBACK_MODEL, '{"achievement_descriptors":[]}',
-                                                              'dnd_x 1\n'))
+    ach = '{"achievement_descriptors":[{"property":"dnd_x"},{"property":"dnd_y"}]}'
+    monkeypatch.setattr(OI, 'card_game', lambda path, *a: {'model': OI.FALLBACK_MODEL, 'title': 'DED',
+                                                          'achievements': ach, 'properties': 'dnd_x 1\ndnd_y 12\n'})
+    marks = []
+    monkeypatch.setattr(OI, 'mark_achievements', lambda out, want, *a: marks.append(want))
     text = OI.apply_to_build(str(image), str(out), {'on': True, 'team': team})
     assert text == OI.note({'on': True, 'team': team}) and '1 Home Team player)' in text
     info, script, agent = _root(str(out))
-    assert info['enabled'] and info['cfg'] == OI.cfg_text(team, OI.FALLBACK_MODEL) and script == OI.monitor_text(STOCK, True)
-    assert hashlib.sha256(agent).hexdigest() == OI.AGENT_SHA256 and info['ach'] == '{"achievement_descriptors":[]}'
-    assert info['props'] == 'dnd_x 1\n'
+    assert info['enabled'] and info['cfg'] == OI.cfg_text(team, OI.FALLBACK_MODEL, 'DED') and script == OI.monitor_text(STOCK, True)
+    assert hashlib.sha256(agent).hexdigest() == OI.AGENT_SHA256 and info['ach'] == ach
+    assert info['props'] == 'dnd_x 1\ndnd_y 12\n' and info['icons']
+    assert marks == [{'dnd_x': True, 'dnd_y': True}]                              # every listed counter marked
     assert _root(str(image))[1] == STOCK                                          # the original is never written
     OI.apply_to_build(str(image), str(out), {'on': False, 'team': team})
     info, script, agent = _root(str(out))
     assert not info['enabled'] and not info['file'] and not info['ach'] and script == STOCK and not agent
+    assert not info['icons'] and marks[1:] == [{'dnd_x': True, 'dnd_y': False}]   # back as the game ships them
 
 
 def test_the_choice_only_reaches_a_build_that_needs_it(tmp_path):
@@ -338,9 +343,13 @@ def test_a_spike3_card_gets_the_64_bit_agent_through_its_own_key(tmp_path, monke
     monkeypatch.setattr(S3, 'open_rootfs', open_rootfs)
     monkeypatch.setattr(S3, 'rewrite_rootfs', rewrite)
     monkeypatch.setattr(S3, 'key_for', lambda path, key_source=None: key_source)
-    monkeypatch.setattr(OI, 'card_game', lambda path, platform, keys: (('AJ', '{"achievement_descriptors":[]}', '')
-                                                                         if platform == OI.SPIKE3 and keys == 'OWNER'
-                                                                         else ('', '', '')))
+    ach = '{"achievement_descriptors":[{"property":"pok_a"}]}'
+    monkeypatch.setattr(OI, 'card_game', lambda path, platform, keys, stock: (
+        {'model': 'AJ', 'title': 'POK', 'achievements': ach, 'properties': 'pok_a 12\n'}
+        if platform == OI.SPIKE3 and keys == 'OWNER' else {}))
+    marked = []
+    monkeypatch.setattr(spike3_settings, 'mark_achievements', lambda card, want, log=None, key_source=None:
+                        marked.append((card, want, key_source)) or {})
     baked = []
     monkeypatch.setattr(spike3_settings, 'bake', lambda card, vals, log=None, key_source=None:
                         baked.append((card, vals, key_source)) or 1)
@@ -349,13 +358,15 @@ def test_a_spike3_card_gets_the_64_bit_agent_through_its_own_key(tmp_path, monke
     text = OI.apply_to_build(str(image), str(out), {'on': True, 'team': team}, key_source='OWNER')
     assert '1 Home Team player)' in text
     info = OI.inspect_image(str(out), key_source='OWNER')
-    assert info['platform'] == OI.SPIKE3 and info['enabled'] and info['cfg'] == OI.cfg_text(team, 'AJ')
+    assert info['platform'] == OI.SPIKE3 and info['enabled'] and info['cfg'] == OI.cfg_text(team, 'AJ', 'POK')
     with open(root, 'rb') as f:
         r = Ext4Reader(f, 0, root.stat().st_size)
         assert hashlib.sha256(OI._read(r, OI.BIN, 4 << 20)).hexdigest() == OI.AGENT64_SHA256
         assert OI._read(r, OI.MONITOR).decode() == OI.monitor_text(S3_STOCK, True)
     assert baked == [(str(out), {OI.HOME_TEAM_SETTING: OI.HOME_TEAM_ON}, 'OWNER')]
+    assert marked == [(str(out), {'pok_a': True}, 'OWNER')]
     OI.apply_to_build(str(image), str(out), {'on': False, 'team': team}, key_source='OWNER')
+    assert marked[1:] == [(str(out), {'pok_a': False}, 'OWNER')]                  # as the game ships it
     info = OI.inspect_image(str(out), key_source='OWNER')
     assert not info['enabled'] and not info['file'] and not info['hooked']
     with open(root, 'rb') as f:
@@ -464,3 +475,82 @@ def test_players_get_an_avatar_link_that_fails_at_once():
     assert '"avatar_url\\":\\"\\"' not in src and '#define NO_AVATAR_URL "http://127.0.0.1:9/' in src
     assert OI.agent_bytes(OI.SPIKE3).find(b'http://127.0.0.1:9/pad-no-avatar.png') >= 0
     assert OI.agent_bytes(OI.SPIKE2).find(b'http://127.0.0.1:9/pad-no-avatar.png') >= 0
+
+
+def _rows_program(names, objectives=()):
+    """A 32-bit ELF with one segment: a property table of *names* ``{name: flags}`` and *objectives* strings."""
+    import struct
+    base, head = 0x10000, 0x34 + 32
+    blob, at = bytearray(b'\0' * head), {}
+    for n in ['invalid', *names]:
+        at[n] = base + len(blob)
+        blob += n.encode() + b'\0'
+    for o in objectives:
+        blob += b'\0' + o.encode() + b'\0'
+    blob += b'\0' * (-len(blob) % 4)
+    for n, flags in {'invalid': 0, **names}.items():
+        blob += struct.pack('<4I', at[n], flags, 0, 0)
+    blob += b'\0' * 64
+    blob[:5] = b'\x7fELF\x01'
+    struct.pack_into('<I', blob, 0x1c, 0x34)
+    struct.pack_into('<H', blob, 0x2c, 1)
+    struct.pack_into('<5I', blob, 0x34, 1, 0, base, base, len(blob))
+    return bytes(blob)
+
+
+def test_every_listed_counter_is_marked_so_its_award_comes_in_the_game_and_unmarked_again():
+    """PAD-2839: Pokemon's awards all came at the next login: a game checks only the counters marked (flag 1)."""
+    raw = _rows_program({'ven_hits': 12, 'ven_ramps': 12, 'ven_best_ms': 4})
+    ach, props = OI.achievements_json(raw), OI.properties_text(raw)
+    new = OI.flagged_program(raw, OI.achievement_marks(ach, props, True))
+    assert OI.property_table(new) == [('ven_hits', 13), ('ven_ramps', 13), ('ven_best_ms', 4)]   # only the listed
+    # a second build on the marked card keeps the same list, in the same order, and knows the stock marks
+    stock = OI.stock_flags(props)
+    assert OI.achievements_json(new, stock=stock) == ach and OI.properties_text(new, stock=stock) == props
+    assert OI.flagged_program(new, OI.achievement_marks(ach, props, False)) == raw
+    assert OI.achievement_marks('not json', props, True) == {}
+
+
+def test_the_rows_a_modes_card_adds_are_marked_in_place():
+    text = 'props 0x1 0x2 266\nprop pok_pk_0002 380\nprop pok_pk_0003 12\nslot 2 266\n'
+    want = {'pok_pk_0002': True}
+    new = OI.flagged_dex(text, want)
+    assert new == text.replace('0002 380', '0002 381')
+    assert OI.flagged_dex(new, {'pok_pk_0002': False}) == text
+
+
+def test_the_title_code_comes_from_the_games_own_objectives():
+    p = _rows_program({'ven_hits': 12}, ['OB_VEN_A', 'OB_VEN_B', 'OB_SYS_EXTRA_BALL', 'OB_SYS_X', 'OB_SYS_Y'])
+    assert OI.title_code(p) == 'VEN'
+    assert OI.title_code(_rows_program({'x_hits': 1}, ['OB_AAA_A', 'OB_BBB_B'])) == ''         # unsure: not guessed
+    assert OI.title_code(_rows_program({'x_hits': 1}, ['OB_SYS_A'])) == ''
+    # Rush names its objectives after the game, not its code: the framework's own block of text comes first
+    assert OI.title_code(_rows_program({'x_hits': 1}, ['OB_RUSH_A', 'OB_RUSH_B', 'SYS\0\0\0RSH\0AD_INVALID'])) == 'RSH'
+    assert 'title VEN' in OI.cfg_text([], 'U2', 'VEN').splitlines() and 'title' not in OI.cfg_text([], 'U2')
+
+
+def test_each_achievement_names_a_picture_that_ships_with_the_app():
+    import io
+    from PIL import Image
+    items = OI.achievement_list(_rows_program({'ven_hits': 12}))
+    assert [i['icon']['file_name'] for i in items] == list(OI.ICONS)
+    for i in items:
+        data = OI.icon_bytes(i['icon']['file_name'])
+        assert i['icon']['file_checksum'] == hashlib.sha256(data).hexdigest()
+        assert i['icon']['icon_url'] == OI.ICON_URL + i['icon']['file_name']
+        assert Image.open(io.BytesIO(data)).size == (256, 256)
+    for platform in (OI.SPIKE2, OI.SPIKE3):
+        assert OI.ICON_URL.encode() in OI.agent_bytes(platform)                   # padagent knows them by the same
+
+
+def test_a_huge_list_still_fits_in_one_message_to_the_game():
+    import json
+    raw = _rows_program({'pok_pk_scanned': 12})
+    few = json.loads(OI.achievements_json(raw))['achievement_descriptors']
+    for count, all_kept in ((650, True), (1500, False)):
+        added = [('pok_pk_%04d' % n, 380) for n in range(1, count + 1)]
+        text = OI.achievements_json(raw, added)
+        items = json.loads(text)['achievement_descriptors']
+        assert OI.MAX_LIST - 1000 < len(text) <= OI.MAX_LIST
+        assert items[:len(few)] == few and [i['code'] for i in items] == [str(n + 1) for n in range(len(items))]
+        assert (len(items) == count + len(few)) is all_kept and not items[-1]['icon']['file_name']

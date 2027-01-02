@@ -755,13 +755,23 @@ GAME_POLL = 10.0
 GAME_WAIT_CAP = 90 * 60
 
 
+def _trace_of(machine):
+    """``(shell to run first, the trace file as it is named after it)`` of the games a machine's modes record, or None."""
+    trace = _p(machine)['trace']
+    if trace:
+        return '', trace
+    from . import trace_history
+    place = trace_history.PLACES.get(kind(machine))     # PAD-2815: the makers whose folder has to be found
+    return (place + '\n', '"$T"') if place else None
+
+
 def game_in_play(machine):
     """The game being played on the machine now, as ``(game number, seconds since it started)``; None when no game
     is in play, or the card's modes do not record games."""
-    trace = _p(machine)['trace']
-    if not trace:
-        return None                             # PAD-2157: no PAD mode runtime records games there
-    text = _sh(machine, GAME_ON % trace + '\n' + GAME_UP, 30)
+    found = _trace_of(machine)
+    if not found:
+        return None                             # no PAD mode runtime records games there
+    text = _sh(machine, found[0] + GAME_ON % found[1] + '\n' + GAME_UP, 30)
     game = clock = None
     for line in text.splitlines():
         game = _GAME_LINE.match(line.strip()) or game
@@ -789,12 +799,16 @@ _GAME_SEEN = re.compile(r'seen (\d+) booted (\d+) ([\d.]+)')
 def playing_now(machine):
     """PAD-2601: whether a game is being played: True, False, or None when the card can't tell. A trace nobody wrote
     since the machine started may be from modes the card has no more, so its last word is not taken for a no."""
-    trace = _p(machine)['trace']
-    if not trace:
+    if kind(machine) == 'cgc':      # parity: dispatch, the library there says it itself, with or without modes
+        from . import ssh_cgc
+        house = ssh_cgc.read_house(_sh(machine, ssh_cgc.HOUSE_LOOK, 30))
+        return None if house is None else not house['idle']
+    found = _trace_of(machine)
+    if not found:
         return None
     if game_in_play(machine):
         return True
-    got = _GAME_SEEN.search(_sh(machine, GAME_SEEN % trace, 30))
+    got = _GAME_SEEN.search(_sh(machine, found[0] + GAME_SEEN % found[1], 30))
     if not got:
         return None
     return False if int(got.group(1)) > int(got.group(2)) - float(got.group(3)) else None
@@ -1248,7 +1262,7 @@ CGC_README = ('Logs from a Chicago Gaming machine, collected by Pinball Asset De
               'It names your network and the machine\'s addresses. It holds no password.\n'
               'Of a long log only the last %d MB is kept.\n' % (LOG_CAP >> 20))
 CGC_NO_BACKUP = ("A Chicago Gaming machine keeps its settings, audits and high scores in a memory chip on the game's "
-                 "board, not on its card. Nothing PAD writes or sends changes them, so there is nothing to back up.")
+                 "board, not on its card. Writing or sending a game leaves them alone, and PAD can't back them up.")
 
 #: PAD-2157: what machine care runs and reads on each maker's machine (core/maker_machines.py says which it is)
 PROFILES = {

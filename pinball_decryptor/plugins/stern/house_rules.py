@@ -38,6 +38,10 @@ class Rules:
     def limits(self, setting):
         return self._set.limits(CAPTIONS[setting])
 
+    def fit(self, setting, value):
+        low, high = self.limits(setting)
+        return max(low, min(high, value)) if low <= high else value
+
     def put(self, setting, value):
         if self._at[setting] is not None:
             self._at[setting] = self._set.put(CAPTIONS[setting], value)

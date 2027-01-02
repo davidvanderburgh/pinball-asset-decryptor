@@ -22,6 +22,7 @@ game starts with its own settings.
     /home/debian/pad_boot/start.sh       the launcher
     /home/debian/pad_boot/pad_boot.so    the menu
     /home/debian/pad_boot/images.conf    titles, heading, countdown
+    /home/debian/pad_boot/media/         the menu's sounds: WAV files and media.json
     /home/debian/pad_boot/<v>/           another version
     /home/debian/pad_boot/nv/            owner, journal, <v>.fram
 
@@ -34,6 +35,28 @@ use, so the builder leaves 24 MB spare.
 They are in one chip (SPI FRAM). At a change the chip is saved to `<running>.fram`, the chosen version's file is written
 in and read back, and `owner` is written last. A journal says which version is going in, so a power cut part way is
 finished at the next power-up. `boot/test_fram.c` cuts the power at every write of a model chip.
+
+## Sounds (PAD-2794)
+
+Music under the list, one per version if wanted, a click when the choice moves and a sound when one is chosen. They are
+made and written the way the other makers' are (`mkcgcmulti.py media`, then `--media-dir`), and mixed by
+`core/video_mode/engine/pb_sound.h`, which the Spike 1 menu shares. `pad_boot.so` stands in front of the program's own
+SDL audio: while the menu is up the ROM's sounds are not heard, and the menu answers in whatever rate the program opened
+(33000 Hz on Attack from Mars, 48000 on the others). A missing or bad file is silent; the menu comes up all the same.
+
+The menu is as loud as the machine is set. The programs play far below full scale, each by its own amount, and scale
+that by the operator's volume, 0 to 31, kept in the settings chip:
+
+    title               address of the volume   loudest sample at volume 12, of 32767
+    Medieval Madness    1d5d                    1300
+    Attack from Mars    1d24                    1800
+    Monster Bash        1ccf                    2400
+    Cactus Canyon       016c                    480
+
+On the first three the byte two further on is 255 less the volume, and is checked. A chip no game has written yet is all
+zeros there and counts as 12, the factory's. The tab's own volume goes on top.
+
+To hear it on the rig without a speaker, set `CGC_AUDIO_FILE` for `run_game.sh`: raw 16-bit stereo goes there.
 
 ## Limits
 

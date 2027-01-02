@@ -252,12 +252,14 @@ class CgcMulti(CardMulti):
         raise Refused("the machine's copy of the card has no partition table PAD knows")
 
     # ---------------------------------------------------------------- the menu
-    def menu_files(self, pkgs, slugs):
+    def programs(self):
         def ours(name):
             with open(os.path.join(HERE, "boot", name), "rb") as f:
                 return f.read()
-        return {"game": (os.path.basename(pkgs[0].folder) + "\n").encode(), "first": b"stock\n",
-                "start.sh": ours("start.sh").replace(b"\r\n", b"\n"), "pad_boot.so": ours("pad_boot.so")}
+        return {"start.sh": ours("start.sh").replace(b"\r\n", b"\n"), "pad_boot.so": ours("pad_boot.so")}
+
+    def menu_files(self, pkgs, slugs):
+        return dict(self.programs(), game=(os.path.basename(pkgs[0].folder) + "\n").encode(), first=b"stock\n")
 
     def lay_menu(self, root, pkgs, slugs):
         first = pkgs[0]

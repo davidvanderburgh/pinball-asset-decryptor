@@ -42,7 +42,8 @@ _TABLES = (
 class Scores(machine_scores.Tables):
     names = machine_scores.names(3, "A-Z .", "Type 3 letters. A space in the middle and dots work too.", least=3)
     says = {"rename": "These are the player's own initials: every score of this player gets them, and their profile.",
-            "remove": "The scores below it move up.", "remove_one": "The next best score takes its place."}
+            "remove": "The scores below it move up. Removing a line in High Scores also removes the bowling scores of that game.",
+            "remove_one": "The next best score takes its place."}
 
     def __init__(self, machine, title, say=None):
         super().__init__()

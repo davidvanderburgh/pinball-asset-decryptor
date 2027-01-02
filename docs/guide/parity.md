@@ -104,11 +104,11 @@ The last row is how much of what could apply each platform has.
 | A clip as a dot-matrix animation | · | · | · | ✓ | · | · | · | · | · | · | · | · | · | ✓ | ✓ | · | · | ✓ |
 | Use part of a clip | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Cutting room | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Record a clip | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
+| Record a clip | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Bring a picture to life | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Draft from a movie | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Callouts from a movie | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
-| Music from a movie | ✓ | ✓ | · |  | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
+| Music from a movie | ✓ | ✓ | · | · | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Cut out a subject | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | ✓ | · | · | ✓ |
 | Pick while extracting | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Go back to an earlier state | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -231,7 +231,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 90% | 76% | 74% | 77% | 92% | 91% | 71% | 91% | 77% | 91% | 99% | 100% | 71% | 98% | 87% | 81% | 89% |
+| **Share of what applies** | 91% | 90% | 76% | 75% | 77% | 92% | 91% | 71% | 91% | 77% | 91% | 99% | 100% | 72% | 98% | 87% | 81% | 89% |
 
 Why a cell is · (can't apply there):
 
@@ -319,8 +319,8 @@ Why a cell is · (can't apply there):
 - **Copy an update to a USB stick** (Capcom, DE, Sega, Whitestar, WPC): these take new code as ROM chips, not from a USB stick.
 - **Copy an update to a USB stick** (CGC, Spike 3, Spike 2, Spike 1): Write makes a whole card or drive for a Stern Spike or Chicago Gaming machine, not an update file.
 - **Default Settings** (Capcom, DE, Sega, Whitestar, WPC): the app builds new sound chips for these, not the game chip the settings are on.
-- **Scenes, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Cutting room, Bring a picture to life, Make a clip, Draft from a movie, Callouts from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (CGC): a Chicago Gaming card holds no video or layout files, the game draws its screen live.
-- **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Cutting room, Bring a picture to life, Make a clip, Draft from a movie, Callouts from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
+- **Scenes, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Cutting room, Record a clip, Bring a picture to life, Make a clip, Draft from a movie, Callouts from a movie, Music from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (CGC): a Chicago Gaming card holds no video or layout files, the game draws its screen live.
+- **Scenes, Color Profile, Replace Video, Themes, Theme video look and music, Themes by date, Share reel, Video quality report, Video source search, Random clips, Use part of a clip, Cutting room, Record a clip, Bring a picture to life, Make a clip, Draft from a movie, Callouts from a movie, Music from a movie, Full frame clips, Best size for every clip, Clips sized as the game shows them, Fan out** (Spike 1): Spike 1 games have a dot matrix display, with no videos, layouts or colors to change.
 - **Replace Text** (JJP): a Jersey Jack game's words are inside its sealed program, which can't be read or changed.
 - **Inactivity pauses timers** (Spike 3): Spike 3 games have a setting of their own for this.
 - **Music ID** (BoF, JJP, PB): these games already name each song in its file name.

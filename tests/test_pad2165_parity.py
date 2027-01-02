@@ -195,6 +195,14 @@ class SurveyTest(unittest.TestCase):
         self.assertEqual({p for p, c in self.cells["Fan out"].items() if c == "on"},
                          {p for p, c in self.cells["Scenes"].items() if c == "on"})
 
+    def test_what_comes_with_replace_video_says_why_where_it_is_not(self):
+        """A feature on exactly the makers with Replace Video can't go on the rest (PAD-2807)."""
+        def on(row):
+            return {p for p, c in self.cells[row].items() if c == "on"}
+        rows = [r for r in self.cells if on(r) == on("Replace Video")]
+        self.assertIn("Record a clip", rows)
+        self.assertEqual([(r, p) for r in rows for p, c in self.cells[r].items() if c not in ("on", "n/a")], [])
+
     def test_american_and_dutch_pinball_play_video_modes(self):
         """PAD-2517: the page once said they had none, by a stand-in only the rules makers need."""
         from pinball_decryptor.plugins import proc_modes

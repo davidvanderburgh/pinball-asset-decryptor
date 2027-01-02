@@ -860,14 +860,28 @@ def test_staging_skips_the_host_pycache(mac, tmp_path):
     assert not os.path.exists(os.path.join(staged, "__pycache__"))
 
 
-def test_staging_includes_stern_multiboot_leaf_modules(mac):
+def test_staging_includes_stern_multiboot_leaf_modules(mac, monkeypatch):
     """mkmulticard.py and selectmedia.py run on the container's bare python3
-    with only the staged tree on sys.path; every Stern and core leaf module
-    they import must be staged by stage_rig."""
+    with only the staged tree on sys.path: stage_rig gives it every Python
+    module of the package (PAD-2842), and copies again only what changed."""
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     staged = D.stage_rig(repo_root)
-    for rel in D._PACKAGE_FILES:
+    modules = D._package_modules(repo_root)
+    assert "pinball_decryptor/core/used_copy.py" in modules
+    assert "pinball_decryptor/plugins/stern/auto_update.py" in modules
+    assert "pinball_decryptor/core/zip_patch.py" in modules      # PAD-2811: Spooky's formats.py writes with it
+    for rel in modules + ["tools/spike2_emu/modes/sdk/room_lights.h"]:
         assert os.path.isfile(os.path.join(staged, rel)), rel
+    copied = []
+    real = D.shutil.copyfile
+    monkeypatch.setattr(D.shutil, "copyfile", lambda s, d, **k: (copied.append(str(d)), real(s, d, **k))[1])
+    old = os.path.join(staged, "pinball_decryptor", "core", "used_copy.py")
+    with open(old, "w", encoding="utf-8") as fh:
+        fh.write("yesterday's")
+    D.stage_rig(repo_root)
+    assert [c for c in copied if c.endswith(".py")] == [old]
+    with open(old, encoding="utf-8") as fh:
+        assert "yesterday's" != fh.read()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX path shapes")

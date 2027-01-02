@@ -172,7 +172,7 @@ pyinstaller \
     --add-data "$ROOT_DIR/tools/jjp_emu:tools/jjp_emu" \
     `# The Barrels of Fun rig, for the BOF Multi-boot tab (PAD-342), staged` \
     `# into the tab's container with the two leaf modules mkbofmulti.py` \
-    `# imports from a bare python3 (multiboot_docker._PACKAGE_FILES).` \
+    `# imports from a bare python3 (multiboot_docker.stage_rig).` \
     --add-data "$ROOT_DIR/tools/bof_emu:tools/bof_emu" \
     `# The Dutch Pinball rig, for the Big Lebowski Multi-boot tab (PAD-853),` \
     `# staged into the tab's container like the others (multiboot_docker._RIGS).` \

@@ -95,7 +95,7 @@ def test_a_mac_build_carries_the_two_builders():
                              capture_output=True, text=True, check=True).stdout.replace("\\", "/")
         used = {ln[len(here):] for ln in out.splitlines() if ln.startswith(here + "pinball_decryptor/")}
         used = {u for u in used if not u.endswith("__init__.py")}
-        assert used and used <= set(multiboot_docker._PACKAGE_FILES)
+        assert used and used <= set(multiboot_docker._package_modules(REPO))
 
 
 # ---------------------------------------------------------------- the drawing

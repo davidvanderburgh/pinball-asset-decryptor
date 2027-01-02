@@ -59099,7 +59099,13 @@ static const char *const MSPK_FILES[] = { "/usr/local/padmode/speaker.cfg", "/du
 #define MSPK_FADE    2205u                      /* 50 ms, all the way down or up */
 #define MSPK_ONE     32768                      /* a gain of 1 */
 #define MSPK_DUCK    16384                      /* the music under a sound of the game's */
-#define MSPK_IDLE_MS 40ul                       /* the game has written nothing for so long: the thread writes */
+#if PM_A64      /* it writes 40 ms at a time without end, silence too: a card of 80 ms has 20 left here */
+#define MSPK_IDLE_MS 60ul                       /* the game has written nothing for so long: the thread writes */
+#else
+#define MSPK_IDLE_MS 40ul
+#endif
+#define MSPK_LOUD    32                         /* -60 dB: what the game writes is a sound from here on, not silence */
+#define MSPK_LOUD_MS 400ul                      /* and the music stays under it for so long after its end */
 #define MSPK_BACK_MS 5000ul                     /* attract for so long: the game is over */
 #define MSPK_HOLD_MS 30000ul                    /* a press of Start and still attract: a start menu is up, or no credit */
 #define MSPK_BLOCK   512u                       /* frames mixed at a time */
@@ -59112,7 +59118,7 @@ struct mspk_card {
     unsigned queue;                             /* frames on it at most: MSPK_QUEUE, and room for a write of the game's (PAD-2799) */
     unsigned steer;                             /* frames since one was left out or said twice */
     int gain, over;                             /* over: this card has played the music's last note */
-    unsigned long wrote_ms;                     /* the game's own last write */
+    unsigned long wrote_ms, loud_ms;            /* the game's own last write, and the last one with a sound in it */
 };
 static struct mspk_card mspk_card[2];
 static short mspk_ring[MSPK_RING * 2];
@@ -59223,6 +59229,16 @@ static void mspk_top_up(struct mspk_card *c, const int *queued)
     }
 }
 
+/* how loud the music is while the game writes *g*: under a sound of it, full over its silence (PAD-2799) */
+static int mspk_goal(struct mspk_card *c, const short *g, unsigned long n)
+{
+    unsigned long i;
+    if (mspk_held) return 0;
+    for (i = 0; i < 2u * n && g[i] <= MSPK_LOUD && g[i] >= -MSPK_LOUD; i++) ;
+    if (i < 2u * n) c->loud_ms = c->wrote_ms;
+    return c->wrote_ms - c->loud_ms < MSPK_LOUD_MS ? MSPK_DUCK : MSPK_ONE;
+}
+
 /* the game's own write. The lock is held. */
 static long mspk_write(void *pcm, const void *buf, unsigned long n)
 {
@@ -59231,12 +59247,14 @@ static long mspk_write(void *pcm, const void *buf, unsigned long n)
     const short *g = (const short *)buf;
     unsigned long done = 0;
     long r;
+    int goal;
     if (c) c->wrote_ms = pm_ms();
     if (!c || c->ready <= 0 || !mspk_play || c->over || (mspk_held && !c->gain))
         return hl_next_writei(pcm, buf, n);
+    goal = mspk_goal(c, g, n);
     while (done < n) {
         unsigned m = n - done > MSPK_BLOCK ? MSPK_BLOCK : (unsigned)(n - done), pos = c->pos;
-        mspk_mix(c, b, g + 2u * done, m, mspk_held ? 0 : MSPK_DUCK, c->centre ? 0 : mspk_steer(c, m, 0));
+        mspk_mix(c, b, g + 2u * done, m, goal, c->centre ? 0 : mspk_steer(c, m, 0));
         r = hl_next_writei(pcm, b, m);
         if (r < 0) { c->pos = pos; return done ? (long)done : r; }
         done += (unsigned long)r;

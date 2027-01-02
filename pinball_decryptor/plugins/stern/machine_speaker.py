@@ -1,9 +1,10 @@
-"""PAD-2714: a Stern Spike 2 machine as a speaker (core/speaker.py; pad_mode_runtime.c "the machine as a speaker").
+"""PAD-2714: a Stern Spike 2 or Spike 3 machine (PAD-2799) as a speaker (core/speaker.py; pad_mode_runtime.c "the machine as a speaker").
 
 The card gets ``speaker.cfg``, the two receivers (AirPlay; DLNA, PAD-2802) and their script beside the mode runtime, and the
 Bluetooth one with its adapters' driver where the project asks for it. The runtime starts the script
 with the game, mixes the music into the game's own two sound cards while no game is on, and hands the game's sound on
-untouched while one is. It changes no score: a card with nothing else on it stays on Insider Connected."""
+untouched while one is. A Spike 3 game has one sound card, and its own Bluetooth runs all the time: ``bluetooth game``
+says so to the script. It changes no score: a card with nothing else on it stays on Insider Connected."""
 import os
 
 from ...core import speaker as core
@@ -52,6 +53,12 @@ def card_name(project, prof):
     return core.shown_name(core.load(project)[1], title_name(prof))
 
 
+def cpu_of(game_elf):
+    """The machine's CPU as the receivers are named, by its game program."""
+    from .adjustments import is_wide
+    return "aarch64" if game_elf and is_wide(bytes(game_elf[:0x40])) else "armv7"
+
+
 def cfg_text(name, game_elf, only, opts=core.OPTIONS):
     """``speaker.cfg``; *opts* as core/speaker.py's; *only* when the card carries nothing else of the runtime's."""
     from .handicap import start_button
@@ -61,16 +68,17 @@ def cfg_text(name, game_elf, only, opts=core.OPTIONS):
         start = None
     return ("# PAD-2714: the machine as a speaker while no game is on\n"
             "fifo %s\nstate %s\nname %s\n" % (FIFO, STATE, name)
-            + ("bluetooth\n" if opts["bluetooth"] else "") + ("screen\n" if opts["screen"] else "")
+            + (("bluetooth game\n" if cpu_of(game_elf) == "aarch64" else "bluetooth\n") if opts["bluetooth"] else "") + ("screen\n" if opts["screen"] else "")
             + ("start %d\n" % start if start else "") + ("only\n" if only else ""))
 
 
 def write_files(folder, name, game_elf, only, opts=core.OPTIONS):
     """The speaker's files for a card, put in *folder*; their paths, ``speaker.cfg`` first."""
+    cpu = cpu_of(game_elf)
     files = {CFG_NAME: cfg_text(name, game_elf, only, opts).encode("utf-8")}
-    files.update(core.payload("armv7"))
+    files.update(core.payload(cpu))
     if opts["bluetooth"]:
-        files.update(core.bt_payload("armv7"))
+        files.update(core.bt_payload(cpu))
     os.makedirs(folder, exist_ok=True)
     out = []
     for n, body in files.items():

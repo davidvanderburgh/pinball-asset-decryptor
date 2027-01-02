@@ -369,6 +369,12 @@ def _mode_video_mode(mfr):
     return importlib.util.find_spec("pinball_decryptor.plugins.%s.video_modes" % mfr.key) is not None
 
 
+def _video_mode_words(mfr):
+    """A video mode from a sentence (PAD-2783): on the Video Modes tab itself, so wherever that tab is."""
+    from pinball_decryptor.webui.window import WebWindow
+    return any(getattr(mfr.capabilities, f, False) for f in WebWindow.VIDEO_MODE_FLAGS)
+
+
 def _longer_sounds(mfr):
     c = mfr.capabilities
     return bool(c.replace_audio and (mfr.audio_grows() or not mfr.audio_forces_length_match()))
@@ -513,6 +519,7 @@ CORE_ROWS = [
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
     ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Write a mode from a sentence", _core("mode_writer")),     # PAD-2607 Stern Spike 2 and 3, PAD-2630 the rest
+    ("Make a video mode from a sentence", _video_mode_words),     # PAD-2783 every maker with the Video Modes tab
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
     ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2, PAD-2528 the rest
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB

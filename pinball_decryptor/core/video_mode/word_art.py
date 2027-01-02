@@ -9,7 +9,9 @@ import shutil
 from . import art as A
 from . import from_words as F
 
-STYLE = "painted arcade video game art, bold clear shapes, natural colours"
+STYLE = "hand painted cartoon video game character art, bold clear shapes, bright natural colors"
+#: Scenery asked for the same way comes out as a photo, behind cartoon things.
+SCENERY = "hand painted cartoon background art for an animated film"
 #: The long side a thing is painted at; it is brought down to its size on the stage after it is cut out.
 PAINT_SIDE = 768
 #: What the cutter must keep of a picture, as shares of it: less is nothing found, more is no cutting at all.
@@ -18,13 +20,14 @@ LEAST, MOST = 0.03, 0.93
 
 def words(pic, plan):
     """What the painter is asked for."""
-    style = plan.get("style") or STYLE
+    style = plan.get("style")
     if pic["role"] == "PLACE":
-        sky = "the sky and the far distance, wide view, " if plan["kind"] == "chase" else "wide view, "
-        return "%s, %sempty scenery, no people, no text, %s" % (pic["text"], sky, style)
+        view = "the sky and the far distance, wide view" if plan["kind"] == "chase" else "wide view, open ground in the middle"
+        return "%s: %s, %s, simple clean shapes, empty scenery, no people, no text" % (style or SCENERY, pic["text"], view)
     look = (", " + pic["facing"]) if pic["facing"] else ""
+    # the style comes after the thing: before it, a dark thing comes out as a silhouette
     return ("%s%s, one single subject, the whole subject in view, centered, %s, on a plain light gray background, "
-            "no text, no shadow" % (pic["text"], look, style))
+            "no text, no shadow" % (pic["text"], look, style or STYLE))
 
 
 def paint_size(pic):
@@ -59,11 +62,38 @@ def fitted(im, box):
     return im.convert("RGBa").resize(size, Image.LANCZOS).convert("RGBA")
 
 
+def _light(im):
+    """How light *im* is, 0 to 255: the mean of what is not see-through."""
+    import numpy as np
+    px = np.asarray(im.convert("RGBA"), dtype=np.float32)
+    a = px[..., 3]
+    return float(((px[..., :3] @ [0.299, 0.587, 0.114]) * a).sum() / max(1.0, a.sum()))
+
+
 def behind(im):
-    """Scenery a little darker, softer and greyer than it was painted, so that what moves in front of it stands out."""
+    """Scenery softer, greyer and darker than it was painted, so that what moves in front of it stands out. A night scene
+    is dark enough as it is."""
     from PIL import ImageEnhance, ImageFilter
     im = im.convert("RGB").filter(ImageFilter.GaussianBlur(1.2))
-    return ImageEnhance.Brightness(ImageEnhance.Color(im).enhance(0.8)).enhance(0.72).convert("RGBA")
+    k = min(1.0, max(0.72, 1.0 - 0.28 * (_light(im) - 60) / 50.0))
+    return ImageEnhance.Brightness(ImageEnhance.Color(im).enhance(0.8)).enhance(k).convert("RGBA")
+
+
+#: A thing darker than this is lost on a dark stage; it gets a thin light edge this many px wide.
+DARK, EDGE = 78, 2
+
+
+def edged(im):
+    """*im* with a thin light edge round it when it is a dark thing, *im* itself otherwise."""
+    from PIL import Image, ImageFilter
+    if _light(im) >= DARK:
+        return im
+    big = Image.new("RGBA", (im.width + 2 * EDGE, im.height + 2 * EDGE), (0, 0, 0, 0))
+    big.paste(im, (EDGE, EDGE))
+    alpha = big.getchannel("A").filter(ImageFilter.MaxFilter(2 * EDGE + 1)).filter(ImageFilter.GaussianBlur(0.6))
+    rim = Image.new("RGBA", big.size, (198, 212, 232, 0))
+    rim.putalpha(alpha.point(lambda v: int(v * 0.85)))
+    return Image.alpha_composite(rim, big)
 
 
 def steps(im, scales, anchor):
@@ -91,9 +121,9 @@ def place(mode_dir, doc, plan, pic, im):
         im = behind(im)
         A.save_sprite(mode_dir, doc, pic["id"], A.Sprite([im]), [0, 0])
         if plan["kind"] == "chase":
-            F.redraw_ground(mode_dir, doc, plan, _ground_colours(im))
+            F.redraw_ground(mode_dir, doc, plan, _ground_colours(im, F.ground_colours(plan)))
         return
-    im = fitted(im, pic["box"])
+    im = edged(fitted(im, [v - 2 * EDGE for v in pic["box"]]))
     anchor = pic["anchor"] or entry.get("anchor") or [0.5, 0.5]
     frames = steps(im, {"grow": F.GROW, "pulse": F.PULSE}[pic["frames"]], anchor) if pic["frames"] else [im]
     w, h, k = im.width, im.height, pic["hitbox"]
@@ -107,12 +137,16 @@ def place(mode_dir, doc, plan, pic, im):
         _weak_points(doc["phases"][0]["settings"]["weak_points"], im)
 
 
-def _ground_colours(im):
-    """(fill, edge) for the ground under a painting: the colours along its bottom."""
-    low = im.convert("RGB").crop((0, int(im.height * 0.8), im.width, im.height)).resize((1, 1))
-    r, g, b = low.getpixel((0, 0))
-    return "#%02x%02x%02x" % tuple(int(v * 0.55) for v in (r, g, b)), \
-           "#%02x%02x%02x" % tuple(min(255, int(v * 1.25) + 26) for v in (r, g, b))
+def _ground_colours(im, own):
+    """(fill, edge) for the ground under a painting: the colours along its bottom, mostly the ground's *own*, and
+    light enough to see dark things on."""
+    low = im.convert("RGB").crop((0, int(im.height * 0.8), im.width, im.height)).resize((1, 1)).getpixel((0, 0))
+    out = []
+    for hexed, least in zip(own, (52, 112)):
+        rgb = [0.3 * a + 0.7 * int(hexed[i:i + 2], 16) for a, i in zip(low, (1, 3, 5))]
+        k = least / max(1.0, 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2])
+        out.append("#%02x%02x%02x" % tuple(min(255, int(v * k)) for v in rgb))
+    return tuple(out)
 
 
 def _weak_points(points, im):

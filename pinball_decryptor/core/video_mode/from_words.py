@@ -22,7 +22,7 @@ SENTENCE_MAX = MW.SENTENCE_MAX
 KINDS = ("chase", "aim", "boss", "mash", "tug", "rhythm", "dodge")
 ROLES = ("PLAYER", "ENEMY", "DANGER", "PICKUP", "SHOT", "THING", "PLACE", "STYLE")
 SOUNDS = ("fire", "hit", "music")
-LABELS = {"PLAYER": "You", "ENEMY": "Enemy", "DANGER": "Danger", "PICKUP": "Pickup", "SHOT": "Shot", "THING": "Centre",
+LABELS = {"PLAYER": "You", "ENEMY": "Enemy", "DANGER": "Danger", "PICKUP": "Pickup", "SHOT": "Shot", "THING": "Center",
           "PLACE": "Background"}
 #: What each kind has a place for, and which of them it cannot do without.
 TAKES = {"chase": ("PLAYER", "ENEMY", "DANGER", "PICKUP", "SHOT"), "aim": ("ENEMY", "PICKUP", "PLAYER"),
@@ -232,7 +232,7 @@ PLACE the scenery behind it, with its time of day and weather
 STYLE only if the sentence names an art style
 SOUND fire, SOUND hit: the sounds of firing (or pressing) and of a hit. SOUND music: the music
 CANNOT words that none of the lines above can say
-Rules: use the sentence's own words, all of them, with their colours and adjectives. A painter sees each line on its own, so say what kind of thing it is when a word can mean two (at sea a mine is \
+Rules: use the sentence's own words, all of them, with their colors and adjectives. A painter sees each line on its own, so say what kind of thing it is when a word can mean two (at sea a mine is \
 a round black naval mine with spikes, a bat in a cave is a flying bat). Leave out a line the sentence says \
 nothing about, except KIND, NAME, GOAL, PLACE and the three SOUND lines. Describe things, not actions."""
 
@@ -284,7 +284,7 @@ def parse(said):
     for line in str(said or "").splitlines():
         line = line.strip().strip("`*-").strip()
         word, _, rest = line.partition(" ")
-        word, rest = word.upper().rstrip(":"), " ".join(rest.split()).strip(" .\"'")
+        word, rest = word.upper().rstrip(":"), " ".join(re.sub(r"[*`_]+", "", rest).split()).strip(" .\"'")
         if not rest or rest.lower() in ("none", "no", "nothing", "n/a", "not said"):
             continue
         if word == "SOUND":
@@ -727,6 +727,10 @@ def _ground(plan):
 GROUND_COLOURS = {"waves": ("#0a2240", "#2f6fa8"), "stars": ("#ffffff", "#8f9bd8"), "ground": ("#3a2f2a", "#7a6150")}
 
 
+def ground_colours(plan):
+    return GROUND_COLOURS[_ground(plan)]
+
+
 def tempo(plan):
     return {True: 150, False: 90}.get(plan["pace"] > 1) if plan["pace"] != 1 else kinds_buttons.RHYTHM_BPM
 
@@ -1089,7 +1093,46 @@ def build(plan, slug, title=""):
     for key in ("spawns", "place", "rules"):
         if key in ph and not ph[key]:
             del ph[key]
+    _call_by_name(b)
     return b.doc, b.art, b.pictures
+
+
+_AFTER_NOUN = re.compile(r"\b(?:with|in|on|at|of|from|under|over|holding|carrying|riding|wearing|that|who|throwing|flying|made)\b")
+
+
+def _noun(text):
+    """The one word a thing goes by: "mine" of "a round black mine with spikes"."""
+    have = re.findall(r"[a-z]+", _AFTER_NOUN.split(text.lower())[0])
+    return have[-1][:24] if have and len(have[-1]) > 2 else ""
+
+
+def _call_by_name(b):
+    """The parts called what they are in the sentence, in the editor's lists: "mine", not the starter's "torpedo"."""
+    doc, new = b.doc, {}
+    taken = {x["id"] for x in doc["things"] + doc["assets"]["pictures"]}
+    for pic in b.pictures:
+        thing = next((t for t in doc["things"] if t["picture"] == pic["id"]), None)
+        name = _noun(b.plan["roles"].get(pic["role"], ""))
+        if thing is None or not name or name in taken or "pic_" + name in taken:
+            continue
+        taken |= {name, "pic_" + name}
+        new[thing["id"]], new[pic["id"]] = name, "pic_" + name
+
+    def walk(x, key=""):
+        if isinstance(x, dict):
+            return {k: walk(v, k) for k, v in x.items()}
+        if isinstance(x, list):
+            return [walk(v, key) for v in x]
+        return new.get(x, x) if isinstance(x, str) and key not in ("title", "objective", "text", "shape", "team") else x
+
+    for key in ("things", "phases", "assets"):
+        doc[key] = walk(doc[key])
+    for p in doc["assets"]["pictures"]:
+        if p["id"] in new.values():
+            p["file"] = "art/%s.png" % p["id"]
+    b.art = {new.get(k, k): v for k, v in b.art.items()}
+    for pic in b.pictures:
+        pic["id"] = new.get(pic["id"], pic["id"])
 
 
 #: kind -> which cue each made sound answers to
@@ -1135,6 +1178,6 @@ def write_files(mode_dir, doc, art):
 def redraw_ground(mode_dir, doc, plan, colours):
     """A chase's ground in the colours of the painting above it, ``(fill, edge)``."""
     pic = next((p for p in doc["assets"]["pictures"] if p["id"] == "pic_ground"), None)
-    if pic is not None:
+    if pic is not None and _ground(plan) != "stars":            # stars are white over any painting
         art_placeholder.write_all(mode_dir, doc, {"pic_ground": {"shape": _ground(plan), "fill": colours[0],
                                                                  "edge": colours[1]}})

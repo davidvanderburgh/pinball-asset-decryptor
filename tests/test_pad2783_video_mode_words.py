@@ -186,7 +186,7 @@ def test_made_sounds_are_played(tmp_path, text, said):
 
 def test_a_growing_thing_follows_the_meter(tmp_path):
     _plan, doc, _md, _todo = made(tmp_path, *PUMPKIN)
-    pic = next(p for p in doc["assets"]["pictures"] if p["id"] == "pic_subject")
+    pic = next(p for p in doc["assets"]["pictures"] if p["id"] == "pic_pumpkin")
     assert pic["frames"] == len(F.GROW)
     up = [r for r in doc["phases"][0]["rules"] if r["when"].get("dir") == "up"]
     assert [r["when"]["value"] for r in up] == sorted(r["when"]["value"] for r in up) and len(up) == len(F.GROW) - 1
@@ -338,7 +338,7 @@ def test_from_the_sentence_to_the_editor(tmp_path, makers):
         doc = D.load(os.path.join(project, "modes", "harbor-run", D.FILE_NAME))
         assert doc["id"] == "harbor-run" and doc["title"] == "Harbor Run"
         assert w.call("vmodes.edit_open")["ok"]
-        im = Image.open(os.path.join(project, "modes", "harbor-run", "art", "pic_boat.png")).convert("RGBA")
+        im = Image.open(os.path.join(project, "modes", "harbor-run", "art", "pic_speedboat.png")).convert("RGBA")
         assert im.getpixel((im.width // 2, im.height // 2))[0] > 180
 
 
@@ -355,7 +355,7 @@ def test_stop_keeps_what_is_painted(tmp_path, makers):
         doc = D.load(os.path.join(project, "modes", "storm-chase", D.FILE_NAME))
         art = os.path.join(project, "modes", "storm-chase")
         sizes = {p["id"]: Image.open(os.path.join(art, p["file"])).size for p in doc["assets"]["pictures"]}
-        assert sizes["pic_boat"] != (160, 96) and sizes["pic_plane"] == (110, 60)   # painted, and still drawn
+        assert sizes["pic_speedboat"] != (160, 96) and sizes["pic_smugglers"] == (110, 60)   # painted, and still drawn
         assert makers["calls"] == 3
 
 
@@ -422,6 +422,25 @@ def test_on_a_jersey_jack_title(tmp_path, makers, monkeypatch):
         slug = w.state("vmodes")["slug"]
         doc = json.load(open(JV.doc_path(WONKA, slug), encoding="utf-8"))
         assert doc["title"] == "PUMPKIN BURST" and JV.mode_file_of(WONKA, slug)
-        assert next(p for p in doc["assets"]["pictures"] if p["id"] == "pic_subject")["frames"] == 6
+        assert next(p for p in doc["assets"]["pictures"] if p["id"] == "pic_pumpkin")["frames"] == 6
         JV.refresh(WONKA)
         assert JV.machine_files(WONKA, slug)
+
+
+def test_parts_go_by_their_own_names():
+    for text, want in (("a round black mine with spikes", "mine"), ("smugglers in a dark boat", "smugglers"),
+                       ("a yeti throwing snowballs", "yeti"), ("", ""), ("ox", "")):
+        assert F._noun(text) == want
+
+
+def test_dark_things_get_a_light_edge_and_bright_ones_do_not():
+    from PIL import Image
+    from pinball_decryptor.core.video_mode import word_art as W
+    dark, bright = Image.new("RGBA", (40, 40), (12, 12, 14, 255)), Image.new("RGBA", (40, 40), (220, 200, 90, 255))
+    out = W.edged(dark)
+    assert out.size == (44, 44) and out.getpixel((1, 20))[0] > 150 and out.getpixel((22, 22))[:3] == (12, 12, 14)
+    assert W.edged(bright) is bright
+    night, day = Image.new("RGB", (64, 32), (20, 24, 40)), Image.new("RGB", (64, 32), (200, 200, 200))
+    assert abs(W._light(W.behind(night)) - W._light(night)) < 3 and W._light(W.behind(day)) < 160
+    fill, edge = W._ground_colours(night, ("#0a2240", "#2f6fa8"))
+    assert W._light(Image.new("RGB", (2, 2), fill)) > 48 and W._light(Image.new("RGB", (2, 2), edge)) > 105

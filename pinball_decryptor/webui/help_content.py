@@ -6241,6 +6241,16 @@ PREVIEW_HELP["modes"]["Video Modes"] = [
         "picture plays, give each phase its background, and see what it all costs on the machine before anything "
         "goes on a card.",
     ]),
+    ("Make one from a sentence", [
+        "**New video mode**, then **Describe it**: type what happens, like \"a speedboat chases smugglers through a "
+        "stormy harbor for 40 seconds, dodging mines\", and click **Plan it**. PAD picks the kind of game (chase, aim "
+        "and fire, boss fight, button mash, tug of war, rhythm or dodge), sets its numbers, and says who and what is "
+        "in it. Words it has no use for are marked before anything is painted.",
+        "Change any line of the plan, then click **Make it**. PAD paints each picture, cuts it out, makes the sounds, "
+        "and opens the game in the editor. Press **Play** to try it with the keyboard.",
+        "**Stop** ends it early and keeps the game with what is done: the other pictures stay drawn shapes. It all "
+        "runs on this PC. The first time, it downloads the models it needs and says how large they are.",
+    ]),
     ("Bring art in", [
         "**Bring art in…** reads a picture, a numbered run of PNGs (pick any file of the run), an animated GIF, a "
         "sprite sheet cut by a grid or at its empty gutters, or a few seconds of a video. A video is cut out by a "

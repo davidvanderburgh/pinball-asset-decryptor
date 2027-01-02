@@ -61,9 +61,20 @@ build by sha1 (`test_a_spike3_titles_own_modes_read_and_every_word_is_its_progra
 
 - **Spike 3 award points are not in the game program.** Awards are `BDLMode...Award` objects
   driven by Godot data, there are no score settings, and the round-number runs in the data are
-  Godot timing constants. So `award_add` and `start_slot` stay `?`, and the tables hold mode
-  titles, timers and operator settings. The 32-bit-only award finders in `stock_scan_cpp` are
-  left alone.
+  Godot timing constants. So `award_add` stays `?`, and the tables hold mode titles, timers
+  and operator settings. The 32-bit-only award finders in `stock_scan_cpp` are left alone.
+- **What starts a mode is read (PAD-2826).** `spike3_starts.py` finds the mode START virtual
+  (v[50] on Pokemon, v[30] on Star Wars, v[11] on Fallout and Transformers), follows each call
+  of it back to the mode objects it can be made on, and names the rule, mode or switch the call
+  is in. A mode whose start can't be told apart (code that starts "the next stage" of several
+  modes) gets no start line, and its page says the app did not find it. The same pass adds the
+  operator settings a mode reads through a virtual (its ball save) or a helper only it uses.
+  Modes named now: Pokemon LE and Pro 25 of 28, Star Wars LE and Pro 57 of 61, Transformers
+  27 of 39, Fallout 11 of 31.
+- **The Spike 2 C++ games get the same lines (PAD-2826).** `spike2_starts.py` reads 32-bit ARM with the
+  same rules. Played on the emulator, King Kong LE 1.03 and Jurassic Park LE 1.16 started five named modes,
+  each from the call site the table gives. A mode whose number the game keeps in memory (King Kong's Pit
+  multiballs, Star Wars' planet missions) stays "did not find": the program alone does not say which it is.
 - **The loop-head tracker fix also feeds PAD-2000.** `written_in` now follows registers across
   a loop head. That only added clip owners, and each one matches its clip's name:
   - Fallout's `VaultMB_*` -> Vault Multiball (11 -> 13 own copies in the PAD-2000 test);

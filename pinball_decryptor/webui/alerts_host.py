@@ -64,6 +64,8 @@ class AlertsHost:
         return json.dumps(dict(self.kept, bests=self.watcher.keep(), problems=self.problems.keep()))
 
     def _save(self):
+        if self.phone.gone:                                 # the files are another program's now (PAD-2776)
+            return
         now = self._dump()
         if now == self._saved:
             return

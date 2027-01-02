@@ -943,6 +943,8 @@ class App:
         for this process to exit, so the app sat there with its window up
         and the helper gave up after three minutes.  Same for the macOS swap,
         which waits for the pid with no limit at all."""
+        if getattr(self, "ctx", None) is not None:
+            self.ctx.updating = True        # PAD-2776: PAD in the tray ends too
         self._on_close()
         host = getattr(getattr(self, "ctx", None), "host", None)
         quit_ = getattr(host, "quit_for_update", None)

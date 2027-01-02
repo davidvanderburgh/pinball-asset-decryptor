@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import machine_check, net
+from . import net
 from .champion_photos import clean_initials
 from .league import base_game, title_of
 from .phone_page import _names, _scores, _whole, _words
@@ -79,6 +79,7 @@ class Sender:
         self._lock = threading.Lock()
         self._thread = None
         self._sent = []                                     # when the last hour's were sent
+        self._now = None                                    # the one being sent, until it is sent or given up
 
     def put(self, topic, notice):
         """False when it is dropped: too many wait already."""
@@ -97,6 +98,26 @@ class Sender:
     def close(self):
         self._closed.set()
 
+    def stop(self, timeout=2.0):
+        """End for good, once what is on its way is there or has failed, or *timeout* is over (PAD-2776)."""
+        self.close()
+        with self._lock:
+            thread = self._thread
+            if thread is not None and self._waiting.empty():
+                self._waiting.put_nowait(None)              # wakes it
+        if thread is not None:
+            thread.join(timeout)
+
+    def left(self):
+        """``[(topic, notice)]``: what was not sent when this ended, for the program that goes on with it."""
+        out = [self._now] if self._now is not None else []
+        try:
+            while True:
+                one = self._waiting.get_nowait()
+                out += [one] if one is not None else []
+        except queue.Empty:
+            return out
+
     def forget(self):
         """What still waits is not sent."""
         try:
@@ -108,14 +129,20 @@ class Sender:
     def _work(self):
         while not self._closed.is_set():
             try:
-                topic, notice = self._waiting.get(timeout=60)
+                self._now = self._waiting.get(timeout=60)
             except queue.Empty:
                 with self._lock:
                     if self._waiting.empty():
                         self._thread = None
                         return
                 continue
+            if self._now is None:                           # woken to end
+                continue
+            topic, notice = self._now
             why = self._one(topic, notice)
+            if why is None:                                 # ended between two tries: it is still to be sent
+                return
+            self._now = None
             if self._closed.is_set():
                 return
             try:
@@ -124,7 +151,7 @@ class Sender:
                 pass
 
     def _one(self, topic, notice):
-        """'' when *notice* was sent, else why not."""
+        """'' when *notice* was sent, else why not; None when this ended before it was known."""
         now = self._clock()
         self._sent = [t for t in self._sent if now - t < 3600]
         if len(self._sent) >= MOST_AN_HOUR:
@@ -133,8 +160,8 @@ class Sender:
             return ""                                       # tests and capture runs never reach the service
         why = ""
         for wait in (0,) + tuple(self._retry_after):
-            if wait and self._closed.wait(wait):
-                break
+            if wait and self._closed.wait(wait) or self._closed.is_set():
+                return None
             try:
                 (self._send or post)(topic, notice)
             except Refused as e:
@@ -369,6 +396,7 @@ class Problems:
     def found(self, mid, findings):
         """The findings (core/machine_check.py ``run``) that are new since the last look, or got worse, worst first.
         One that is gone is forgotten, so it is news again when it comes back."""
+        from . import machine_check                         # the card tools: PAD in the tray does without (PAD-2776)
         worth = [f for f in findings if f["level"] >= machine_check.LOOK]
         with self._lock:
             before = self._known.pop(mid, {})

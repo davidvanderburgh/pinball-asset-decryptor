@@ -72,6 +72,11 @@ class UiLoop:
     def stopped(self):
         return self._stopped
 
+    @property
+    def ident(self):
+        """The loop thread's id, or None before :meth:`start`."""
+        return self._thread.ident if self._thread is not None else None
+
     def in_loop(self):
         return threading.current_thread() is self._thread
 

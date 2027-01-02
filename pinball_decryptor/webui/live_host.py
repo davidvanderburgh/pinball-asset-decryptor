@@ -11,8 +11,7 @@ import threading
 import time
 
 from . import compat
-from .translate import game_title
-from ..core import config, desktop, league, live_pages, players, qr, staged_modes, topper
+from ..core import config, desktop, league, live_pages, players, qr, topper
 from ..core.atomic_file import write_json_atomic
 
 
@@ -56,6 +55,9 @@ def project_modes(mfr, source, project):
     """``(words of the game's name, [the names of the modes])`` of the open project."""
     if mfr is None or not project or not os.path.isdir(project):
         return "", []
+    # here and not above: the card tools, which PAD in the tray does without (PAD-2776)
+    from .translate import game_title
+    from ..core import staged_modes
     from ..plugins.stern import mode_project
     found = mode_project.list_modes(project)[0]             # Spike 2 and 3 keep them in the project itself
     if found:
@@ -87,6 +89,8 @@ class LiveHost:
         self._drawn = {}
 
     def _save(self):
+        if self.phone.gone:                                 # the files are another program's now (PAD-2776)
+            return
         path = settings_path()
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)

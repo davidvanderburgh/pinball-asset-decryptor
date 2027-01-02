@@ -8018,6 +8018,14 @@ at the user manager's table + 20p + 4 (co-op's `users` line, PAD-1108; first tab
 order as 8-4-4-4-12 hex, null for a player not logged in. The players are the most `pm_player()` seen up while
 `pm_in_game()` in that game.
 
+PAD-2827 (Jim-Beam): reports and live events carry `"names"` too, one per player, player 1 first: the name typed on
+PAD's phone page, else a logged-in player's Insider initials, `""` for neither; left out when nobody has one. The
+initials are in the game's memory from the login on. The user manager starts with a vector of pointers to its users'
+records; a record starts with the 16-byte id and has the initials' string at the offset scorefeed.cfg's `initials` line
+names (`coop_play.insider_initials`: Spike 2 0x40, or 0x3c on older builds; Spike 3 0xb0). `feed_name` reads them once
+a second at most, every address checked. They never reach the turn banner or the voice. Without the line, the reports
+carry ids and typed names alone.
+
 PAD-1344 (C0untDeM0net: the mini games started from the game selection menu, like "The Shark Is Broken" on Jaws,
 were indistinguishable from standard games): after `game_number` come `"game_type"` - what the start menu (CHOOSE
 YOUR MODE OF PLAY) made the game: `"standard"`, or `"challenge"`, `"competition"`, `"tournament"`, `"head_to_head"`,
@@ -8168,7 +8176,7 @@ the player's number after it answers a WAV (16-bit mono, 22,050 Hz, 3 s at most)
 At each turn the runtime shows the name over the game's picture for 3.5 s, and mixes the WAV into what the game writes
 to its sound card, with the game's own sound at 45% meanwhile. Player 1's waits for the answer to `game_start`, 4 s at
 most; when that post fails the names are forgotten, since they may be the last game's. Events and reports carry
-`"names":[...]` while names are held. A card with the live feed has `captions.padgfx` for the letters; without it
+`"names":[...]` while names are held (and a logged-in player's Insider initials where none is typed, PAD-2827). A card with the live feed has `captions.padgfx` for the letters; without it
 the names are only spoken. mode.log's lines begin `names:`. Tests: `tests/test_pad2467_names_runtime.py`.
 
 The sample overlay (`examples/score_feed_overlay/`: `overlay_server.py`, standard-library Python, takes the posts and
@@ -8712,7 +8720,7 @@ gets a `saved.cfg` with only that line). The initials come from the HIGHEST SCOR
 final score and wasn't there before the game is that player's. Two players with the same score are told apart by order.
 
 The names stay in the recordings on the machine and on the computer that collects them. The crash report doesn't carry
-them; the score feed carries only the names typed on the phone page.
+them; the score feed carries the names typed on the phone page and logged-in players' Insider initials (PAD-2827).
 
 ## Crash records (PAD-1788)
 

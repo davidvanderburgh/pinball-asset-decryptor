@@ -26,6 +26,13 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--key-server":
         from pinball_decryptor.keyserver.tray import main as _keys
         sys.exit(_keys(sys.argv[2:]))
+    # PAD-2776: PAD in the tray, and its helper that talks to the machine.
+    if len(sys.argv) > 1 and sys.argv[1] == "--pages-tray":
+        from pinball_decryptor.tray.icon import main as _pages
+        sys.exit(_pages(sys.argv[2:]))
+    if len(sys.argv) > 1 and sys.argv[1] == "--pages-machine":
+        from pinball_decryptor.tray.helper import main as _hands
+        sys.exit(_hands())
     # Dev-only: when /next item worktrees exist, offer to run one of them
     # instead of this checkout (no-op everywhere else — see worktree_picker).
     from pinball_decryptor.worktree_picker import dev_pick_checkout

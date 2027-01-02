@@ -68,6 +68,13 @@ HELP_CONTENT = {
          "to one.\n\n"
          "- The words can be in any order, and part of a word is enough.\n"
          "- A callout is found by what it says, once it has been transcribed."),
+        ("When PAD stops responding",
+         "Pick ⚙ > **Refresh**, or press **F5** or **Ctrl+R** (**Cmd+R** on a Mac). It loads the window again, on the "
+         "same tab. Your project and your changes stay. An open dialog closes.\n\n"
+         "- If PAD itself is busy or stuck, a box says so. **Keep waiting** leaves it to finish. **Restart PAD** closes it "
+         "and opens it again, which stops a job that is running.\n"
+         "- In the video mode editor **F5** plays the phase, so use **Ctrl+R** there.\n"
+         "- If it keeps happening, send **Report a problem** after the Refresh. The log it sends says what PAD was stuck on."),
     ],
     "Extract": [
         ("What Extract does",
@@ -217,6 +224,19 @@ HELP_CONTENT = {
             "- **Use in this slot** saves the part in the project's **Cut songs** folder and "
             "makes it the sound's replacement. Your own file is not changed.\n"
             "- To change it later, open **Use part of a song…** on the same sound again.",
+        ]),
+        ("Mix desk", [
+            "**Mix desk…** joins several sounds into one, such as a medley of three songs with a callout over it. "
+            "Right-click a sound and pick it, or press **Mix…** above the replacement.",
+            "- **Add to the row…** puts sounds one after the other. Drag a block to move it. "
+            "The round button between two blocks picks a cut or a crossfade.\n"
+            "- **Add over it…** lays a sound over the row, at the white line. Drag it to another time. "
+            "**Lower the row under it** makes the music quieter while it plays.\n"
+            "- Click a block to choose which part of its file plays, how loud it is and how it fades in and out.\n"
+            "- **Play** plays the mix just as it will be saved.\n"
+            "- **Use in this slot** saves the mix in the project's **Mix desk** folder and "
+            "makes it the sound's replacement. Your own files are not changed.\n"
+            "- To change it later, open **Mix desk…** on the same sound again.",
         ]),
         ("Voice studio", [
             "**Voice studio…** makes a callout for the selected sound, without another program.",
@@ -790,8 +810,8 @@ HELP_CONTENT = {
         ]),
         ("Draft from a movie", [
             "**Draft from a movie…** makes a first retheme for you. Choose your movie, and your songs if you like. "
-            "PAD finds a part of the movie for every clip, a spoken line for every callout and a part of a song for every "
-            "piece of music.",
+            "PAD finds a part of the movie for every clip, a spoken line for every callout and music for every piece of "
+            "the game's music.",
             "- Each part is as long as the clip it replaces. **Match** says how much it looks like the game's clip.\n"
             "- The game's clip and yours play side by side. **Keep** or **Drop** each one, ask for **Another**, or press "
             "**Change…** to pick the moment yourself.\n"
@@ -799,6 +819,9 @@ HELP_CONTENT = {
             "- **Keep these** keeps every row in the list that you have not decided on.\n"
             "- **Callouts** shows what the game says beside what somebody says in your movie. **Find a line in the movie…** "
             "lists every line with a word you type.\n"
+            "- **Music** comes from the movie too. PAD finds where music plays and takes the voices out. A part that is "
+            "shorter than the game's tune repeats. Songs you add fill what the movie has no music for. Without the **Music** "
+            "tick, only your songs are used.\n"
             "- **Use the clips I kept** puts them in their slots. Until then nothing is replaced. **Undo** on the tab takes "
             "the clips back. The window has a button that takes back the songs and lines.\n"
             "- The movie's music is taken out from under the lines you use, and each is made as loud as its callout.\n"
@@ -2114,6 +2137,11 @@ HELP_CONTENT = {
             "- **The drawn machine** beside the remote buttons shows each press. The button blinks while the machine is "
             "asked and lights when the machine takes the press. A red outline means the press was refused. You can "
             "click the drawn buttons too.",
+            "- **Keep the phone and TV pages on when PAD is closed** keeps the phone page, the TV pages, score alerts, trophies, names, "
+            "League night and chat votes going from a small PAD icon by the clock. Off by default. Click the icon to open PAD; "
+            "a game being played carries on. Pick **Quit** in the icon's menu to stop the pages. After you restart the "
+            "computer, open PAD once. Alerts about machine problems and service, and the smart plugs' schedule, still need "
+            "PAD open.",
             "- **Phone page** gives you a code to scan. Your phone then shows the machine's scores, its screen and the "
             "remote buttons, on your home network only.",
             "- **Players** (Phone page) keeps a list of the people who play your machine, each with a handicap from **-3** "
@@ -2137,7 +2165,7 @@ HELP_CONTENT = {
             "when one is due. PAD reads the plays from a machine it has remote access to. For any other one, type the "
             "number the machine shows.",
             "- **Phone alerts** send your phone a notice when someone beats a score of yours, when a game ends on a new high "
-            "score, when a machine has a problem, or when it is due for service. They work away from home, while PAD is open on this computer. Turn them "
+            "score, when a machine has a problem, or when it is due for service. They work away from home. Turn them "
             "on under Phone page. The phone needs the free ntfy app.",
             "- **Player names** are typed on the phone page before a game, for up to four players. The machine shows and "
             "speaks each player's name when their turn starts, and Play statistics lists the game under those names. "
@@ -2181,7 +2209,7 @@ HELP_CONTENT = {
             "hub. Tick it, type your server's address, then Write:\n\n"
             "- After every game the machine posts one JSON message to the address: the game, how many "
             "played, each player's final score, and for each player who was logged in to Insider "
-            "Connected their account's id (the same id every game, so your server can put a name to it). "
+            "Connected their initials and their account's id (the same id every game). "
             "A game reset with Start held down mid-game is not sent.\n"
             "- The address is plain **http://**, your server's **IP address** (like "
             "`http://192.168.1.50:8080/scores`), as the machine looks no names up and does not do https. "
@@ -2202,7 +2230,9 @@ HELP_CONTENT = {
             "| `time` | the machine's clock, in Unix seconds (null when it was never set) |\n"
             "| `players` | how many played |\n"
             "| `scores` | each player's final score, player 1 first |\n"
-            "| `insider` | each player's Insider Connected account id, null for a player not logged in |\n\n"
+            "| `insider` | each player's Insider Connected account id, null for a player not logged in |\n"
+            "| `names` | each player's name: the one typed on the phone page, else a logged-in player's Insider Connected "
+            "initials, empty for a player with neither (left out when nobody has one) |\n\n"
             "**What your server receives (API contract)**, on the Score feed card once it is ticked, shows the "
             "whole request as the machine sends it to your address, the body laid out, every field with its type, "
             "and what your server should answer.\n\n"

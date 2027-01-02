@@ -34,6 +34,10 @@ COMPANY = "Pinball Asset Decryptor"
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY_ICON = os.path.join(HERE, "key.ico")
 
+PAD_ICON = os.path.join(os.path.dirname(HERE), "icon.ico")
+#: PAD in the tray (tray/__init__.py TITLE; this file runs alone in a build)
+PAGES = "PAD Pages"
+
 _RT_ICON = 3
 _RT_GROUP_ICON = 14
 _RT_VERSION = 16
@@ -213,13 +217,13 @@ def _resources(k, path):
         k.FreeLibrary(h)
 
 
-def make(python_dir, icon=KEY_ICON):
-    """Write ``PAD Key Server.exe`` into ``python_dir`` from the pythonw.exe
+def make(python_dir, icon=KEY_ICON, name=DESCRIPTION):
+    """Write ``<name>.exe`` into ``python_dir`` from the pythonw.exe
     there; returns its path.  Raises on any failure (a build step)."""
     if sys.platform != "win32":
-        raise OSError("PAD Key Server.exe is made on Windows only")
+        raise OSError("%s.exe is made on Windows only" % name)
     src = os.path.join(python_dir, "pythonw.exe")
-    dst = exe_path(python_dir)
+    dst = os.path.join(python_dir, name + ".exe")
     tmp = dst + ".tmp"
     k = _k32()
     keep = [r for r in _resources(k, src)
@@ -229,10 +233,10 @@ def make(python_dir, icon=KEY_ICON):
         group, images = icon_resources(f.read())
     block = version_block(fixed, {
         "CompanyName": COMPANY,
-        "FileDescription": DESCRIPTION,
+        "FileDescription": name,
         "FileVersion": pyver,
-        "InternalName": DESCRIPTION,
-        "OriginalFilename": EXE_NAME,
+        "InternalName": name,
+        "OriginalFilename": name + ".exe",
         "ProductName": PRODUCT,
         "ProductVersion": pyver,
     })
@@ -282,6 +286,8 @@ def main(argv=None):
               "<bundled python folder>")
         return 2
     print(make(argv[0]))
+    # PAD-2776: PAD in the tray, by PAD's own icon
+    print(make(argv[0], PAD_ICON, PAGES))
     return 0
 
 

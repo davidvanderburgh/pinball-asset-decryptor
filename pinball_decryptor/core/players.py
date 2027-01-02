@@ -17,7 +17,7 @@ import secrets
 import threading
 import time
 
-from . import player_names, ssh_card
+from . import player_names
 from .atomic_file import write_text_atomic
 
 MOST = 200
@@ -39,6 +39,7 @@ def offered(mfr):
     reaches Spooky's pinHeck games."""
     key = getattr(mfr, "key", "")
     # parity: SAM's serial plug is wired to send only, and Whitestar's scores leave by one pin: no name reaches those
+    from . import ssh_card                                  # the card tools: PAD in the tray does without (PAD-2776)
     return key in ssh_card.MAKERS or key == "pedretti" or key == "stern" and mfr.current_era in ("spike1", "spike2", "spike3")
 
 

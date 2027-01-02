@@ -1,6 +1,6 @@
 // Boot: load the state, render the shell, follow the event stream.
 import { html, render } from "./vendor/preact-htm.js";
-import { loadAll, connect, POLL, stopPolling } from "./core/store.js";
+import { loadAll, connect, findCallsPort, POLL, stopPolling } from "./core/store.js";
 import { Shell, applyZoom } from "./shell.js";
 import { dismissPageBoot } from "./core/pageboot.js";
 import { startMotion } from "./core/motion.js";
@@ -41,6 +41,7 @@ async function boot() {
   startTicks();
   render(html`<${Shell} />`, root);
   connect();
+  findCallsPort();
   tellUsed();
   // PAD-2541: the screensaver's clock, fetched once the app has long been up
   setTimeout(() => import("./arcade/saver.js").then((m) => m.startSaver()).catch(() => { /* no screensaver */ }), 8000);

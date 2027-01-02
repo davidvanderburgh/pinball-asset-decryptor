@@ -32,7 +32,7 @@ WEBUI = os.path.join(PKG, "webui")
 I18N = os.path.join(WEBUI, "static", "i18n")
 
 #: Python sources whose strings reach the page
-PY_ROOTS = [WEBUI, os.path.join(PKG, "app.py"), os.path.join(PKG, "unattended.py"), os.path.join(PKG, "core")]
+PY_ROOTS = [WEBUI, os.path.join(PKG, "app.py"), os.path.join(PKG, "unattended.py"), os.path.join(PKG, "core"), os.path.join(PKG, "tray")]
 JS_ROOT = os.path.join(WEBUI, "static", "js")
 PLUGINS = os.path.join(PKG, "plugins")
 KEYS_FILE = os.path.join(REPO, "tools", "p2k_emu", "keys.json")

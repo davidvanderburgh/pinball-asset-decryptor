@@ -10,12 +10,19 @@ Routes
   POST /api                   one call: {"m": "ns.method", "a": [...], "k": {...}}
   POST /api/prefs             the page's saved pad.* keys: {"set": {...}, "del": [...]}
   POST /api/reply             a modal's answer: {"id": ..., "v": ...}
+  POST /api/refresh           the Refresh button: does the app answer (refresh.py); off the loop
+  POST /api/restart           close the app and start it again, whether it answers or not
   POST /api/splash            the loading screen is drawn / has the ball (splash_handover.py)
   GET  /api/state             the whole UI state and the event number it is at
   GET  /events?since=N        Server-Sent Events after N (or ?poll=1: JSON)
   GET  /media?p=<path>        a local file (audio, video, picture) with Range
   GET  /thumb?p=&w=&h=        a small copy of a picture file for a list cell (core/thumb_cache.py)
   GET  /clip?p=&w=&h=[&strip=1&d=]  a clip's first frame, or a sheet of frames through it (core/clip_strip.py)
+
+CALLS HAVE A PORT OF THEIR OWN (PAD-2819).  A browser engine opens about six connections to one address and port, and a
+paused player can keep one for as long as it is on the page: with the last one taken no click reached the app, which looked
+like a freeze.  The same routes answer on a second port, which the page uses for its calls once it has found it open, so
+players can never take their place.
 """
 
 import json
@@ -30,7 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from ..core import clip_strip, thumb_cache
-from . import ui_prefs
+from . import refresh, ui_prefs
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "static")
@@ -72,6 +79,10 @@ def _keep(query):
     return "no-cache" if (query.get("v") or ["0"])[0] not in ("", "0") else "no-store"
 
 
+#: what the page's calls port is told to it with
+CALLS_MARKER = "<!--pad-calls-->"
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "PAD"
     protocol_version = "HTTP/1.1"
@@ -99,9 +110,18 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         for k, v in dict({"Cache-Control": "no-store"}, **(headers or {})).items():
             self.send_header(k, v)
+        page = self._page_origin()
+        if page:
+            self.send_header("Access-Control-Allow-Origin", page)
+            self.send_header("Vary", "Origin")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def _page_origin(self):
+        """On the calls port: the app's own page, when it is the one asking.  No other site may read an answer."""
+        port, origin = self.server.page_port, self.headers.get("Origin") or ""
+        return origin if port and origin in ("http://127.0.0.1:%d" % port, "http://localhost:%d" % port) else ""
 
     def _json(self, obj, status=HTTPStatus.OK):
         self._send(status, json.dumps(obj, separators=(",", ":")))
@@ -132,6 +152,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(HTTPStatus.NO_CONTENT, b"", "image/png")
         if not self._authorised(query):
             return self._send(HTTPStatus.FORBIDDEN, b'{"error":"token"}')
+        if path == "/api/here":
+            return self._json({"ok": True})
         if path == "/api/state":
             return self._json(self.app.state_snapshot())
         if path == "/events":
@@ -167,6 +189,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(self.app.registry.dispatch(payload))
         if url.path == "/api/prefs":
             return self._json({"ok": ui_prefs.apply(payload)})
+        if url.path == "/api/refresh":
+            return self._json(refresh.check(self.app, bool(payload.get("first"))))
+        if url.path == "/api/restart":
+            return self._json({"ok": refresh.restart(self.app)})
         if url.path == "/api/splash":
             return self._json(self.app.splash.step(payload))
         if url.path == "/api/reply":
@@ -182,6 +208,8 @@ class _Handler(BaseHTTPRequestHandler):
         splash = getattr(self.app, "splash", None)
         if splash is not None:
             html = splash.page(html)
+        calls = self.server.calls_port
+        html = html.replace(CALLS_MARKER, "<script>window.__padCalls = %d;</script>" % calls if calls else "", 1)
         self._send(HTTPStatus.OK, ui_prefs.page(html), "text/html; charset=utf-8")
 
     def _static(self, rel):
@@ -438,6 +466,8 @@ class _Server(ThreadingHTTPServer):
     # Callers that may queue while the app is busy starting. Python's own 5 is fewer than a page asks for at once: Windows
     # turned the next one away, and with one script missing the app never came up in its window (PAD-2541: 1 start in 70).
     request_queue_size = 128
+    #: on the page's server, the port its calls may use; on that one, the page's.  0 when there is only one server.
+    calls_port = page_port = 0
 
     def server_bind(self):
         # HTTPServer.server_bind looks the host name up (socket.getfqdn),
@@ -467,20 +497,32 @@ class WebServer:
     def __init__(self, pad, host="127.0.0.1", port=0):
         self._httpd = _Server((host, port), _Handler)
         self._httpd.pad = pad
-        self._thread = None
+        self._threads = []
+        # no second port is no reason not to start: calls then share the first
+        try:
+            self._calls = _Server((host, 0), _Handler)
+        except OSError:
+            self._calls = None
+        else:
+            self._calls.pad = pad
+            self._calls.page_port, self._httpd.calls_port = self.port, self._calls.server_address[1]
 
     @property
     def port(self):
         return self._httpd.server_address[1]
 
     def start(self):
-        self._thread = threading.Thread(target=self._httpd.serve_forever,
-                                        name="pad-http", daemon=True)
-        self._thread.start()
+        for httpd, name in ((self._calls, "pad-calls"), (self._httpd, "pad-http")):
+            if httpd is not None:
+                t = threading.Thread(target=httpd.serve_forever, name=name, daemon=True)
+                t.start()
+                self._threads.append(t)
 
     def stop(self):
-        try:
-            self._httpd.shutdown()
-            self._httpd.server_close()
-        except Exception:                           # noqa: BLE001
-            pass
+        for httpd in (self._httpd, self._calls):
+            try:
+                if httpd is not None:
+                    httpd.shutdown()
+                    httpd.server_close()
+            except Exception:                       # noqa: BLE001
+                pass

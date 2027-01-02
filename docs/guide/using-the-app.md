@@ -266,6 +266,9 @@ build.
   - **Snap to the beat** puts the ends on a beat of the song when you drag them. It is on by default; hold Alt to put them anywhere. A time you type is used as it is.
   - **As long as the original** makes it the length of the sound it replaces.
   - The part is saved in the project's `Cut songs` folder. Your own file is not changed.
+- **Mix desk...** (right-click a sound, or **Mix...** above the replacement) joins several sounds into one, such as a medley of three songs with a callout over it.
+  - Put sounds in the row with a cut or a crossfade between them, and lay others over it. Each part has its own loudness and fades.
+  - The mix is saved in the project's `Mix desk` folder. Open it on the same sound again to change it.
 - **Make a sound…** makes a new effect or a piece of music from your words. See [Making a sound](#making-a-sound).
 - **Split vocals and music...** (right-click a sound) makes two files from a song: the vocals on their own, and the music without them. Both are saved in the project's `Split songs` folder, and either one can be the replacement. Each part shows its waveform with level bars as it plays, and a click on it jumps to that spot.
 
@@ -641,7 +644,7 @@ original has it.
   - The window says how many minutes a clip takes on your PC before you start. You can close the window while it works.
   - **Make another** makes a different clip and keeps the ones before. **Use this clip** puts the one you see in the slot and saves it in the project's `Moving pictures` folder.
   - The first time, PAD downloads the clip maker once (about 7.9 GB). It needs a PC with 12 GB of memory or more, and about 9 GB of it free. The processor does the work, and nothing is uploaded.
-- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and one of your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
+- **Draft from a movie…** finds a part of your own movie for every clip, a line of it for every callout, and music from it or from your songs for every piece of music. See [Draft from a movie](#draft-from-a-movie-a-first-retheme).
 - **Cut out the subject…** removes the background from your replacement, for a slot where the game's own clip is see-through. See [Cut out the subject](#cut-out-the-subject-remove-the-background).
 - **Wipe** (the switch over the preview) lays your clip over the original. Drag the line to compare them; one **Play** runs both, and you hear your clip.
 
@@ -994,15 +997,28 @@ close the window while it works.
 
 On the Video tab, press **Draft from a movie…**. Choose your movie, your songs
 or both, then press **Make the draft**. PAD proposes a part of the movie for
-every clip, a spoken line for every callout and a part of a song for every piece
-of music. Untick **Clips** or **Callouts** to leave those out.
+every clip, a spoken line for every callout and music for every piece of the
+game's music. Untick **Clips**, **Callouts** or **Music** to leave those out.
 
 - Each part is as long as the clip it replaces, and has the slot's shape. **Match** says how much it looks like the game's clip: Good, Fair or Weak.
 - The game's clip and yours play side by side. Pick **Keep** or **Drop** for each one. **Another** shows the next best part, and **Change…** opens the movie so you can pick the moment, the length and the crop yourself.
 - The keys K, D and A do the same as **Keep**, **Drop** and **Another**.
 - **Keep these** keeps every row in the list you have not decided on. Show only **Good** first to keep just the good ones.
-- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the songs and the callouts' lines.
+- **Use the clips I kept** cuts them at full quality and puts them in their slots. Nothing is replaced before that. **Undo** on the Video tab takes the clips back, and **Take the songs back** in the window does it for the music and the callouts' lines.
 - Clips you have replaced already are left alone, unless you tick **Also draft what I have replaced already**. Clips with see-through parts get no proposal.
+
+**Music from the movie itself**
+
+PAD listens to the movie, finds where music plays and gives every piece of the
+game's music its own part: a loud and busy tune gets a loud and busy part. The
+voices are taken out, so you hear the music alone.
+
+- The first draft downloads a small model that hears where music plays. Everything runs on your computer, and the movie is never sent anywhere.
+- A part shorter than the game's tune repeats until the tune is full.
+- No two pieces of music get the same part. A part where somebody still talks louder than the music is replaced by another one.
+- **Another** gives the next free part. **From** and **Starts at** let you pick the movie or a song, and the moment, yourself.
+- Songs you add fill what the movie has no music for. Untick **Music** to use only your songs.
+- It takes about a minute to find the music of a whole movie. The voices are taken out after that, while you look at the draft.
 
 **Callouts from the movie's own lines**
 
@@ -1371,7 +1387,10 @@ card image with every change since the extract, from every session.
 - **Suggested handicap:** after five games against other players, the app can suggest a level. It changes only when you say so.
 - **Champion photos** (Phone page, every machine with **Score feed** but Chicago Gaming, Tales of the Arabian Nights, Stern Spike 1, SAM and Whitestar): after a high score, the phone page offers to take a photo.
   The machine shows it beside the initials and the score between games. Remove any photo under **Champion photos** on the Phone page.
-- **Where champion photos are kept:** on this computer only. The machine shows them while PAD is open and the phone page is on.
+- **Where champion photos are kept:** on this computer only. The machine shows them while the phone page is on.
+- **Keep the phone and TV pages on when PAD is closed** (Network tab): the phone page, TV pages, score alerts, trophies, names, League night and chat votes go on from a small PAD icon by the clock. Off by default.
+- **The PAD icon by the clock:** click it to open PAD. A game being played carries on, with its score and names. **Quit** in its menu stops the pages.
+- **After a restart of the computer:** open PAD once, and the icon is back. Alerts about machine problems and service, and the smart plugs' schedule, only work while PAD is open.
 - **League night** (Network tab, machines with **Score feed** but Stern SAM and Whitestar) runs a night for 2 or more players.
   Add the players and the machines, pick a format, and PAD draws each round.
   Scores fill in when a game ends if the machine's score feed sends to this computer, or you can type them.
@@ -1423,12 +1442,13 @@ card image with every change since the extract, from every session.
   On Stern Spike 2 and Spike 3, a trophy can also be for playing one of the game's own modes to its end.
 - **Trophies by initials:** on a machine whose **Score feed** asks for the players' initials, the initials put in after the game count as the names. The modes of that game earn their trophies then.
 - **When a trophy is given:** a score counts when the game is over. Challenge games and team games earn no score trophies. Only games played after you made the trophy count.
-- **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play.
+- **Trophies without the app open:** on Stern Spike 2 and Spike 3 machines that record their games, PAD gives the trophies when it next copies those games. On other machines, trophies for a mode need the app open while you play, or **Keep the phone and TV pages on when PAD is closed** ticked.
 - **Twitch chat** (Network tab) lets the viewers of your stream vote on what happens next in the game.
   They type the number of a choice in your chat, and the vote shows on the machine's screen.
   It works on every machine that sends its scores over the network, so Stern Spike 1, Stern SAM and Stern Whitestar machines can't take votes.
 - **Setting up Twitch chat:** type your channel's name and tick **Let chat vote**. No password is needed.
-  Set the machine's score feed to this computer and to send during the game, then Write the card and keep PAD open while you play.
+  Set the machine's score feed to this computer and to send during the game, then Write the card.
+- **While chat votes:** keep PAD open, or tick **Keep the phone and TV pages on when PAD is closed**.
 - **What chat can pick:** your own modes, awards such as a ball save, and handicaps such as swapped flippers.
   Untick anything you don't want. The game's own modes and the extra ball are off by default.
 - **What each game offers:** PAD lists only what your game can do.

@@ -24,6 +24,9 @@ it then needs only ``value stock_slot_start``.
 
 One name is listed once: a mode a port names on two routes (Godzilla's Planet X Multiball is both
 rule 7 and mini-wizard 3) takes the first of wizard, go, rule, block, gmode.
+
+PAD-2845: a game program can hold a mode its model never starts in a game (Godzilla Pro: Super Train). The port says so
+with ``value practice_out_<route>_<n> 1``. :func:`practice_modes` leaves those out; the Emulate tab keeps them.
 """
 import re
 
@@ -108,13 +111,32 @@ def modes(port_text):
     return out
 
 
-def modes_for_port(path):
-    """:func:`modes` of a port file; [] when there is none."""
+def practice_modes(port_text):
+    """:func:`modes` a player can reach on this model: without the ones the port marks ``practice_out_<route>_<n>``
+    (by name, so a mode on two routes cannot come back by the other)."""
+    names, out = {}, set()
+    for kind, key, rest in _rows(port_text or ""):
+        m = re.match(r"practice_out_([a-z]+_\d+)$", key) if kind == "value" else None
+        if m and rest.split()[:1] not in ([], ["0"]):
+            out.add(m.group(1))
+        m = re.match(r"(wizard|block|gmode)_name_(\d+)$", key) if kind == "text" else None
+        if m:
+            names["%s_%s" % m.groups()] = _strip_comment(rest)
+            if m.group(1) == "wizard":
+                names["go_" + m.group(2)] = _strip_comment(rest)
+        if kind == "rule" and key.isdigit():
+            names["rule_" + key] = _strip_comment(re.sub(r"^\S+\s*(@0x[0-9a-fA-F]+\s*)?", "", rest))
+    gone = {_norm(names[k]) for k in out if k in names}
+    return [m for m in modes(port_text) if _norm(m["label"]) not in gone]
+
+
+def modes_for_port(path, practice=False):
+    """:func:`modes` of a port file (*practice*: :func:`practice_modes`); [] when there is none."""
     if not path:
         return []
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            return modes(f.read())
+            return (practice_modes if practice else modes)(f.read())
     except OSError:
         return []
 

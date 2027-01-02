@@ -49772,7 +49772,8 @@ static void see_tick(void)
 #define STARTM_SEEN_MS 10000u              /* PAD-2379: how long a gmode's start may take to show as running */
 /* PAD-2004: `after` - a start-menu pick's start waits this long after its ball starts (the game's own ball start first) */
 static struct { int on, pending, waited, called; char route[8]; unsigned n; unsigned long at, after; unsigned ticks;
-                char text[96]; } startm;              /* PAD-2289: `text` - a clip's name, a sound's record key */
+                char text[96];                        /* PAD-2289: `text` - a clip's name, a sound's record key */
+                int practice; } startm;               /* PAD-2845: a practice ball's start, not the Emulate tab's */
 
 static const char *startm_name(const char *route, unsigned n, char *buf, unsigned cap)
 {
@@ -49874,6 +49875,8 @@ static int startm_call(const char *route, unsigned n, const char **why)
 
 static void msel_ball_tick(void);        /* PAD-2004, below */
 static void prc_tick(void);              /* PAD-2004 round 2, below */
+static void pfree_begin(void);           /* PAD-2845, below */
+static void pfree_end(int ok);
 static void ftq_tick(void);              /* Simon (2026-12-12), below */
 static void on_startm_tick(pm_reg *regs)
 {
@@ -49901,6 +49904,7 @@ static void on_startm_tick(pm_reg *regs)
         startm.text[i] = 0;
         startm.pending = ok && startm.route[0];
         startm.called = 0;
+        startm.practice = 0;
         if (!startm.pending) say("start a mode: the request \"%s\" was not understood", b);
         startm.waited = 0;
         startm.at = pm_ms();
@@ -49950,7 +49954,9 @@ static void on_startm_tick(pm_reg *regs)
         return;
     }
     refused = block_refusals;
+    if (startm.practice) pfree_begin();                       /* PAD-2845: its own start award is left out */
     ok = startm_call(startm.route, startm.n, &why);
+    if (startm.practice) pfree_end(ok);
     if (ok && block_refusals != refused) {                    /* PAD-2506: called, and turned away by a mode of ours */
         say("start a mode: %s not started - %s holds the game's modes off", startm_name(startm.route, startm.n, nm, sizeof nm),
             block_who);
@@ -49997,6 +50003,7 @@ static void startm_queue(const char *route, unsigned n, unsigned long after)
     startm.n = n;
     startm.pending = 1;
     startm.called = 0;
+    startm.practice = 0;
     startm.waited = 0;
     startm.at = pm_ms();
     startm.after = after;
@@ -50998,12 +51005,92 @@ static void prc_save_tick(void)
     if (!pm_ball_save(total)) say("practice mode: the game did not take the practice ball save");
 }
 
+/* ---- PAD-2845: a practice mode starts with the score the ball had -------------------------------------------------
+ * DoomWalrus666: "Monster Zero mode, player started with 25 million points before the mode began". A mode's own start
+ * pays for getting there (Monster Zero 25,000,000, most Godzilla modes 100,000 to 500,000), and practice calls that
+ * same start. So while practice calls it, the game's award function (`site caward_add`) adds 0: the award's own totals,
+ * which the mode's end shows, stay in step with the score. What is paid another way - a port with no such site, a start
+ * that adds to the score itself, a process the start launched - is taken off the score again, until the ball leaves
+ * the shooter lane: nothing the player did can score before that. With no lane to read only the start's own call is
+ * covered. The Emulate tab's Start a mode is not practice and keeps the award. */
+static struct { int armed, calling, watch; unsigned player, ends; uint64_t base, out; } pfree;
+
+#if PM_A64
+typedef uint64_t (*pfree_award_fn)(pm_addr, pm_addr, uint64_t, pm_addr);
+static pfree_award_fn pfree_award_orig;
+static uint64_t pfree_award_wrap(pm_addr award, pm_addr zero, uint64_t value, pm_addr src)
+#else
+typedef uint64_t (*pfree_award_fn)(unsigned, unsigned, uint64_t, unsigned);      /* value in r2:r3, src at [sp] */
+static pfree_award_fn pfree_award_orig;
+static uint64_t pfree_award_wrap(unsigned award, unsigned zero, uint64_t value, unsigned src)
+#endif
+{
+    if (pfree.calling || (pfree.watch && msel_lane() > 0)) { pfree.out += value; value = 0; }
+    return pfree_award_orig(award, zero, value, src);
+}
+
+static void pfree_arm(void)
+{
+    if (pfree.armed) return;
+    pfree.armed = 1;
+    if (fn("caward_add")) pfree_award_orig = (pfree_award_fn)hook_wrap(fn("caward_add"), (void *)pfree_award_wrap);
+    say("practice mode: a mode's own start award is %s", pfree_award_orig ? "left out (the game's award function)"
+        : "taken off the score again");
+}
+
+/* the score above the ball's own, taken off. What was taken */
+static uint64_t pfree_take(void)
+{
+    uint64_t now = pm_score(pfree.player);
+    return now > pfree.base ? pm_score_sub(pfree.player, now - pfree.base) : 0;
+}
+
+static void pfree_say(uint64_t took)
+{
+    if (!(took += pfree.out)) return;
+    pfree.out = 0;
+    say("practice mode: %s's own start award (%llu) is left out - player %u's score is %llu", msel_mode[prc.mode].name,
+        (unsigned long long)took, pfree.player, (unsigned long long)pm_score(pfree.player));
+}
+
+static void pfree_begin(void)
+{
+    pfree.player = pm_player();
+    pfree.ends = stock_ball_ends;
+    pfree.base = pm_score(pfree.player);
+    pfree.out = 0;
+    pfree.watch = 0;
+    pfree.calling = 1;
+}
+
+static void pfree_end(int ok)
+{
+    pfree.calling = 0;
+    if (!ok || !pfree.player) return;
+    pfree_say(pfree_take());
+    pfree.watch = msel_lane() > 0;
+}
+
+/* every practice tick */
+static void pfree_tick(void)
+{
+    if (!pfree.watch) return;
+    if (!pm_in_game() || stock_ball_ends != pfree.ends || pm_player() != pfree.player || msel_lane() <= 0) {
+        pfree.watch = 0;
+        return;
+    }
+    pfree_say(pfree_take());
+}
+
 static void prc_start_ball(void)
 {
     psv.given = 0;                            /* round 7: this ball's PRACTICE BALL SAVE is still to come */
     psv.lane_was = 0;
     pidle.press = pm_ms() | 1;                /* PAD-2069: PRACTICE AUTO QUIT counts from each practice ball */
     startm_queue(msel_mode[prc.mode].route, msel_mode[prc.mode].n, MSEL_AFTER_MS);
+    startm.practice = 1;                      /* PAD-2845 */
+    pfree.watch = 0;
+    pfree.out = 0;
     prc.state = PRC_QUEUED;
     prc.at = pm_ms();
     prc.quiet = 0;
@@ -51160,6 +51247,7 @@ static void prc_tick(void)
     if (!pm_player()) { prc_off("the game ended"); return; }
     if (prc.menu) return;                      /* the menu has the game's thread: nothing to start or end */
     prc_save_tick();                           /* round 7: PRACTICE BALL SAVE at the ball's launch */
+    pfree_tick();                              /* PAD-2845: a start award paid a moment later */
     if (prc_reset_seen() && !pm_in_game()) {   /* PAD-2021: no game_over and the player byte kept: the reset's end */
         prc_off("the game was reset with Start + left flipper");
         return;
@@ -52410,6 +52498,7 @@ static void prc_ball_end(void)
 static void prc_arm(void)
 {
     chg_getters_hook();
+    pfree_arm();                             /* PAD-2845 */
     balls_at_arm();                          /* PAD-2141: Spike 3's balls reads say the practice game's rounds */
     if (coop_ball_msg < 0) coop_ball_find();
     msel_live = 1;

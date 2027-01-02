@@ -2336,7 +2336,8 @@ def game_modes(project):
         prof = CP.project_title(project) if project else None
         if prof is None:
             return []
-        return [" ".join(str(m.get("label", "")).split()).upper()[:39] for m in GMS.modes_for_port(MP.port_path(prof))]
+        return [" ".join(str(m.get("label", "")).split()).upper()[:39]
+                for m in GMS.modes_for_port(MP.port_path(prof), practice=True)]
     except Exception:                                   # noqa: BLE001 - no port: the page says so
         return []
 

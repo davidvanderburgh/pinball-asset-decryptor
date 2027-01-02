@@ -744,6 +744,7 @@ text block_name_17      Battle vs Ghidorah and Gigan
 site block_start_18     0x00101be4 0xe92d4ff0 0xe24dd014
 data block_obj_18       0x007a2528
 text block_name_18      Super Train
+value practice_out_rule_18 1          # PAD-2845: the Pro starts Super Train only from the developer adjustments
 site block_start_19     0x000ef42c 0xe92d43f0 0xe24dd014
 data block_obj_19       0x007a25e8
 text block_name_19      O2 Destroyer

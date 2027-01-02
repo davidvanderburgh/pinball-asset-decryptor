@@ -485,6 +485,11 @@ def _audits(mfr):
     return machine_audits.offered(mfr.key)
 
 
+def _attract_sounds(mfr):
+    """PAD-2836: Stern's items carry a sound (PAD-1747); of the shared page's makers, JJP's do."""
+    return _on(mfr, "spike2", "spike3") or mfr.key == "jjp"     # parity: PAD-2836 the other runtimes play silent items
+
+
 CORE_ROWS = [
     ("Test a card before flashing it", lambda m: bool(m.capabilities.flash_image)),      # PAD-2605 every maker with Flash
     ("Build for a bigger SD card", lambda m: _on(m, "spike2", "spike3")),     # PAD-2509
@@ -497,6 +502,7 @@ CORE_ROWS = [
     ("Wi-Fi options", _core("wifi_card")),
     ("Remote buttons", _core("remote_buttons")),
     ("Score feed", _score_feed),
+    ("Attract items with sound", _attract_sounds),        # PAD-1747 Stern, PAD-2836 JJP
     ("Mode boards", _mode_boards),
     ("Challenge of the week", _mode_boards),         # PAD-2604, PAD-2629
     ("Shots light up on the playfield", _core("shot_places")),     # PAD-2564 Spike 2, PAD-2574 Spike 3, JJP, PB, Spooky, BoF

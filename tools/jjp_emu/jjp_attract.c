@@ -7,9 +7,15 @@
  *
  *   attract_item = <picture or clip of the mode folder> [seconds]     a line each, up to AT_MAX, in order
  *   attract_item = text <seconds> <line>[|<line>...]                  a text card: the lines, centred on black
+ *   ... sound=<file>                                                  after the seconds (before a card's words):
+ *                                                                     the sound heard with it (PAD-2836)
  *   attract_every = <seconds>                                         the game's own attract between rounds (60)
  *   attract_champions = off                                           the challenge tables (score_table) stay
  *                                                                     out of attract
+ *
+ * A clip's own track is not decoded here: PAD's app cuts it out beside the clip and names it in sound=.  It starts
+ * with the clip's first picture.  The game's music, speech and fanfares are quiet until the item is down; its effects
+ * are not, as they are how a coin and Start are heard.
  *
  * A picture shows `seconds` (6 when absent); a clip plays to its end, or for `seconds` when given.  A flipper
  * button, Start, the service menu or a game takes the item down at once.  The text card is in title.cfg's
@@ -26,12 +32,25 @@ static struct at_item {
     int ms;                        /* 0 on a clip: to its end */
     int week;                      /* PAD-2629: challenge of the week card, 1 up: its words are made as it goes up */
     void *bmp; int bw, bh, bad;
+    char snd[160]; void *volatile se;      /* PAD-2836: its sound; made by media_loader */
 } at_items[AT_MAX + WK_CARDS];
 static int nat_items, at_every_s = 60, at_champions = 1, at_loaded, at_hook;
 static int at_cur = -1, at_in, at_l, at_r;
 static long at_next_at, at_until, at_started;
 static video_t *at_vid;
+static int at_snd_on;                      /* PAD-2836: 0 not asked for yet, 1 asked, 2 playing */
 static void *at_font; static unsigned at_rgba = 0xffffffff;
+
+/* PAD-2836: `sound=<file>` at p -> into out; where it ends, or p when there is none */
+static const char *at_snd_word(const char *p, char *out, size_t n)
+{
+    if (strncmp(p, "sound=", 6)) return p;
+    size_t w = 0;
+    for (p += 6; *p && *p != ' ' && *p != '\t'; p++) if (w + 1 < n) out[w++] = *p;
+    out[w] = 0;
+    while (*p == ' ' || *p == '\t') p++;
+    return p;
+}
 
 static void at_cfg(const char *k, const char *v)
 {
@@ -56,6 +75,7 @@ static void at_cfg(const char *k, const char *v)
         const char *p = v + n; long s = 0;
         while (*p >= '0' && *p <= '9') { if (s < 100000) s = s * 10 + (*p - '0'); p++; }
         while (*p == ' ' || *p == '\t') p++;
+        p = at_snd_word(p, it->snd, sizeof it->snd);
         it->kind = 2; it->ms = (int)((s > 0 ? s : 6) * 1000);
         for (const char *q = p; *q && it->nlines < AT_TEXT_LINES; ) {
             const char *e = strchr(q, '|'); size_t L = e ? (size_t)(e - q) : strlen(q);
@@ -72,6 +92,9 @@ static void at_cfg(const char *k, const char *v)
         double s = v[n] ? atof(v + n) : 0;
         it->ms = (int)(s * 1000);
         if (!it->kind && it->ms <= 0) it->ms = 6000;
+        const char *p = v + n;
+        while ((*p >= '0' && *p <= '9') || *p == '.' || *p == ' ' || *p == '\t') p++;
+        at_snd_word(p, it->snd, sizeof it->snd);
     }
     nat_items++;
 }
@@ -136,9 +159,53 @@ static void at_load(void)                            /* render thread: bitmaps a
     al.set_flags(fl);
 }
 
+/* PAD-2836: media_loader's: a file used by several items is read once */
+static int at_wants_sounds(void)
+{
+    for (int i = 0; i < nat_items; i++) if (*at_items[i].snd) return 1;
+    return 0;
+}
+static void at_make_sounds(void)
+{
+    static pm_t at_pm = { .file = "title.cfg" };
+    for (int i = 0; i < nat_items; i++) {
+        struct at_item *it = &at_items[i];
+        for (int k = 0; k < i && *it->snd && !it->se; k++) if (!strcmp(at_items[k].snd, it->snd)) it->se = at_items[k].se;
+        if (*it->snd && !it->se) it->se = make_own_sound(&at_pm, it->snd, 5, "");
+    }
+}
+/* the game's own sounds under an item's: 1 quiet, 0 back.  The music's gain is asked for again at each change, in case
+ * the game sets it only when it changes */
+static void at_hush(int on)
+{
+    at_mute = on ? SG_FANFARE | SG_SPEECH : 0;
+    sg_apply(on ? "an attract item with a sound" : "the attract item is down");
+    if (music_mx) al_set_mixer_gain(music_mx, music_gain);
+}
+/* the item's sound, as its picture goes up (a clip's: with its first picture) */
+static void at_sound(struct at_item *it)
+{
+    if (at_snd_on || !*it->snd || (it->kind == 1 && !(at_vid && at_vid->seq))) return;
+    at_snd_on = 1;
+    if (!it->se) {
+        lg("attract item %d sound: %s %s", at_cur + 1, it->snd, media_done ? "cannot be played on this game" : "is not read yet: silent this time");
+        return;
+    }
+    at_snd_on = 2;
+    at_hush(1);
+    play(it->se);
+    lg("attract item %d sound: %s plays", at_cur + 1, it->snd);
+}
+
 static void at_stop(const char *why)
 {
     if (at_cur < 0) return;
+    if (at_snd_on == 2) {
+        stop_ours(at_items[at_cur].se);
+        lg("attract item %d sound: %s stopped", at_cur + 1, at_items[at_cur].snd);
+        at_hush(0);
+    }
+    at_snd_on = 0;
     lg("attract item %d down: %s", at_cur + 1, why);
     if (at_vid) { video_stop(at_vid); at_vid = NULL; }
     at_cur = -1;
@@ -182,7 +249,7 @@ static int at_frame(void)
         struct at_item *it = &at_items[at_cur];
         int over = t >= at_until || (it->kind == 1 && at_vid && (at_vid->ended || (at_vid->failed && !at_vid->seq)));
         if (it->kind == 1 && at_vid && at_vid->failed && !at_vid->seq) it->bad = 1;
-        if (!over) return 1;
+        if (!over) { at_sound(it); return 1; }
         int next = at_cur + 1;
         at_stop(t < at_until && it->bad ? "the clip would not play" : t < at_until ? "the clip ended" : "its time");
         for (; next < nat_items; next++) if (at_begin(next, t)) return 1;

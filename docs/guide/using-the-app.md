@@ -1187,6 +1187,11 @@ On Jersey Jack, Spooky, Pinball Brothers, Barrels of Fun, American Pinball and
 Dutch Pinball games, **Play** shows your own
 attract items.
 
+On Stern and Jersey Jack games each item can have a sound. Press the button
+that says **Silent** on its row and pick the clip's own sound or a sound file
+of yours. The sound stops when the item leaves the screen. On Jersey Jack
+games **Play** lets you hear it too.
+
 For a whole new game of your own, **Replace the game's attract** takes off
 every screen of the game's except its high score and champion screens, and
 puts a title card of yours first (type your game's name on it, PRESS START

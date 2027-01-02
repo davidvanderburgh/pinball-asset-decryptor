@@ -567,10 +567,31 @@ def media_kind(fn):
     return None
 
 
+def _attract_sound(rest, table):
+    """PAD-2836: the `sound=<file>` *rest* starts with -> (problem or None, its file or "", what follows it)."""
+    if not rest.startswith("sound="):
+        return None, "", rest
+    word, _, after = rest[6:].partition(" ")
+    if not table.get("sound_file"):
+        return "this game's attract items have no sound of their own", "", after
+    if not word:
+        return "sound= needs a sound file of the mode folder", "", after
+    if "/" in word or "\\" in word:
+        return "%s: a file of the mode folder, by its name alone" % word, "", after
+    if len(word) > ATTRACT_FILE_CHARS:
+        return "the sound's file name is longer than %d letters" % ATTRACT_FILE_CHARS, "", after
+    if "." not in word or word.rsplit(".", 1)[-1].lower() not in table["sound_file"]:
+        return "%s is not a sound this game plays (%s)" % (word, ", ".join(table["sound_file"])), "", after
+    return None, word, after.strip()
+
+
 def parse_attract_item(v, exts=None):
-    """title.cfg `attract_item = <picture or clip> [seconds]` or `text [seconds] <line>|<line>` ->
-    (problem or None, {kind: picture|clip|text, file, seconds, lines}). *exts* = {media kind: extensions}
-    a runtime plays (MEDIA_EXTS by default). seconds 0 = a picture's 6, a clip to its end."""
+    """title.cfg `attract_item = <picture or clip> [seconds] [sound=<file>]` or
+    `text [seconds] [sound=<file>] <line>|<line>` ->
+    (problem or None, {kind: picture|clip|text, file, seconds, lines, sound}). *exts* = {media kind: extensions}
+    a runtime plays (MEDIA_EXTS by default; no sound_file in it = its items are silent). seconds 0 = a picture's 6,
+    a clip to its end."""
+    table = exts or MEDIA_EXTS
     w = (v or "").strip()
     if not w:
         return "needs a picture, a clip or text", None
@@ -579,6 +600,9 @@ def parse_attract_item(v, exts=None):
     if first.lower() == "text":
         m = re.match(r"^(\d+)\s+(.*)$", rest)
         secs, words = (int(m.group(1)), m.group(2)) if m else (0, rest)
+        bad, sound, words = _attract_sound(words, table)
+        if bad:
+            return bad, None
         lines = [x.strip() for x in words.split("|")]
         if not words.strip() or not any(lines):
             return "text needs words: text <seconds> <line>|<line>", None
@@ -588,27 +612,34 @@ def parse_attract_item(v, exts=None):
             return "a text line takes up to %d letters" % ATTRACT_LINE_CHARS, None
         if secs > ATTRACT_MAX_SECONDS:
             return "seconds is 1 to %d" % ATTRACT_MAX_SECONDS, None
-        return None, {"kind": "text", "file": "", "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": lines}
+        return None, {"kind": "text", "file": "", "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": lines,
+                      "sound": sound}
     if "/" in first or "\\" in first:
         return "%s: a file of the mode folder, by its name alone" % first, None
     if len(first) > ATTRACT_FILE_CHARS:
         return "the file name is longer than %d letters" % ATTRACT_FILE_CHARS, None
     ext = first.rsplit(".", 1)[-1].lower() if "." in first else ""
-    table = exts or MEDIA_EXTS
     kind = next((k for k in ("picture_file", "video_file") if ext in table.get(k, ())), None)
     if kind is None:
         return "%s is not a picture or clip this game plays (%s)" % (
             first, ", ".join(table.get("picture_file", ()) + table.get("video_file", ()))), None
-    secs = 0
+    secs, sound = 0, ""
+    at = re.search(r"(?:^|(?<=\s))sound=", rest)
+    if at:
+        bad, sound, after = _attract_sound(rest[at.start():], table)
+        if bad or after:
+            return bad or "nothing goes after the sound", None
+        rest = rest[:at.start()].strip()
     if rest:
         if not re.match(r"^\d+$", rest):
-            return "after the file, only its seconds", None
+            return "after the file, only its seconds%s" % (" and its sound" if table.get("sound_file") else ""), None
         secs = int(rest)
         if not 1 <= secs <= ATTRACT_MAX_SECONDS:
             return "seconds is 1 to %d" % ATTRACT_MAX_SECONDS, None
     if kind == "picture_file":
-        return None, {"kind": "picture", "file": first, "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": []}
-    return None, {"kind": "clip", "file": first, "seconds": secs, "lines": []}
+        return None, {"kind": "picture", "file": first, "seconds": secs or ATTRACT_PICTURE_SECONDS, "lines": [],
+                      "sound": sound}
+    return None, {"kind": "clip", "file": first, "seconds": secs, "lines": [], "sound": sound}
 
 
 def is_sound_file(v):
@@ -2030,13 +2061,14 @@ def attract_items(mode_dir):
 
 
 def attract_file_problems(mode_dir, items, exts=None):
-    """PAD-2136: each attract_item's picture or clip must be in the mode folder (the build copies the folder's
-    media). *items* = [(line, value)]."""
+    """PAD-2136: each attract_item's picture or clip, and its sound (PAD-2836), must be in the mode folder (the
+    build copies the folder's media). *items* = [(line, value)]."""
     out = []
     for n, v in items:
         p, it = parse_attract_item(v, exts)
-        if p is None and it["file"] and not os.path.isfile(os.path.join(mode_dir, it["file"])):
-            out.append("title.cfg:%d: attract_item %s, but there is no %s in the mode folder" % (n, it["file"], it["file"]))
+        for f in (it["file"], it["sound"]) if p is None else ():
+            if f and not os.path.isfile(os.path.join(mode_dir, f)):
+                out.append("title.cfg:%d: attract_item %s, but there is no %s in the mode folder" % (n, it["file"] or "text", f))
     return out
 
 

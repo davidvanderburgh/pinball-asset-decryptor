@@ -27,6 +27,8 @@ TABS = {
     ("stern", "spike1"): ("emulate_spike1", "spike1_emulate_card_var", _ext(".img", ".raw", ".vhd", ".iso")),
     ("stern", "sam"): ("emulate_sam", "sam_emulate_file_var", _core("sam", "supported_file")),
     ("stern", "whitestar"): ("emulate_sam", "sam_emulate_file_var", _core("sam", "supported_file")),
+    ("sega", ""): ("emulate_sam", "sam_emulate_file_var", _core("sam", "supported_file")),
+    ("data_east", ""): ("emulate_sam", "sam_emulate_file_var", _core("sam", "supported_file")),
     ("jjp", ""): ("emulate_jjp", "jjp_emulate_iso_var", _ext(".iso")),
     ("spooky", ""): ("emulate_spooky", "spooky_emulate_file_var", _core("spooky", "supported_file")),
     ("pb", ""): ("emulate_pb", "pb_emulate_file_var", _core("pb", "supported_file")),

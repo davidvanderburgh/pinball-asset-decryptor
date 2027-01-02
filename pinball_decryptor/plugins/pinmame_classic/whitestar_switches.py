@@ -1,8 +1,8 @@
-"""The switch names a Stern Whitestar game carries, read from its display chip (PAD-2809).
+"""The switch names a Sega or Stern Whitestar game carries, read from its display chip (PAD-2809).
 
 The display board draws the switch test, so the names are in its chip: a table of 2-byte
 big-endian pointers, row 0 "NONE" and row n switch n, with the texts in the same 16 KB
-bank, which the display's CPU sees at 0x4000.  Read in all 11 games looked at.
+bank, which the display's CPU sees at 0x4000.  Read in all 14 games looked at.
 
 The trough is numbered from the far end, and its last switch is the one over the
 kicker ("VUK OPTO"), which is where a ball leaves it.
@@ -20,6 +20,8 @@ USUAL_TROUGH = (14, 13, 12, 11)
 USUAL_LANE = 16
 
 _BALL = re.compile(r"\d-BALL TROUGH #\s*(\d+)")
+#: not South Park's "UNDERTROUGH SVUK", which is under the playfield
+_VUK = re.compile(r"\d-BALL TROUGH\b.*\bVUK\b")
 
 
 def _rows(data, at, bank):
@@ -59,7 +61,7 @@ def read(data):
         lane = next((n for n, t in names.items() if t == "SHOOTER LANE"), None)
         if "START BUTTON" not in names.values() or lane is None or not balls:
             continue
-        vuk = [n for n, t in names.items() if "TROUGH" in t and "VUK" in t and n not in balls]
+        vuk = [n for n, t in names.items() if _VUK.match(t) and n not in balls]
         trough = sorted(balls, key=balls.get, reverse=True)
         return SwitchMap(names, tuple(vuk + trough), lane, True)
     return SwitchMap(trough=USUAL_TROUGH, lane=USUAL_LANE)

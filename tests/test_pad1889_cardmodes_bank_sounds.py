@@ -65,7 +65,6 @@ def _hl_slot_body():
 
 def test_health_slot_takes_the_preload_before_the_library():
     body = _hl_slot_body()
-    nxt = body.index("RTLD_NEXT")
-    assert body.index("RTLD_DEFAULT") < nxt < body.index("dlopen(lib")
+    assert "scope_first(sym, lib" in body and "dlsym(" not in body       # the walk: tests/test_pad2843_*.py
     # the game's own PLT address is never taken as the thing to call on (it would loop back into the hook)
-    assert body.count("MAP_GAME)) next = 0") == 2
+    assert body.count("MAP_GAME)) next = 0") == 1

@@ -65,10 +65,9 @@ def _system_use(f, data, budget):
         data = f.read(nxt[1])
 
 
-def _record_name(f, rec):
-    """The name of a directory record: Rock Ridge's when it has one."""
+def _rock_ridge_name(f, rec):
+    """The Rock Ridge name of a directory record, or None without one."""
     n = rec[32]
-    plain = rec[33:33 + n]
     use = rec[33 + n + (1 - n % 2):]
     out, found = b"", False
     for skip in (0, 7):             # 7: the SUSP "SP" skip some writers use
@@ -78,8 +77,32 @@ def _record_name(f, rec):
                 found = True
         if found:
             return out.decode("utf-8", "replace")
-    name = plain.decode("latin1")
-    return name.split(";")[0].rstrip(".")
+    return None
+
+
+def _record_name(f, rec):
+    """The name of a directory record: Rock Ridge's when it has one."""
+    name = _rock_ridge_name(f, rec)
+    if name is None:
+        name = rec[33:33 + rec[32]].decode("latin1").split(";")[0].rstrip(".")
+    return name
+
+
+def _joliet_name(_f, rec):
+    name = rec[33:33 + rec[32]].decode("utf-16-be", "replace")
+    return name.split(";")[0]
+
+
+def _joliet_volume(f):
+    """The Joliet volume descriptor (the long-name tree), or None."""
+    for i in range(17, 64):
+        f.seek(i * SECTOR)
+        vd = f.read(SECTOR)
+        if len(vd) < SECTOR or vd[1:6] != b"CD001" or vd[0] == 255:
+            return None
+        if vd[0] == 2 and vd[88:91] in (b"%/@", b"%/C", b"%/E"):
+            return vd
+    return None
 
 
 def list_files(f):
@@ -93,19 +116,54 @@ def list_files(f):
     pvd = f.read(SECTOR)
     if len(pvd) < 190:
         raise IsoError("the ISO is cut short")
+    return _walk(f, pvd, _record_name)
+
+
+def list_every_file(f):
+    """Every file of the open ISO *f* under its full name, or :class:`IsoError`.
+
+    For copying an ISO whole: where :func:`list_files` skips what a damaged or
+    cut-off image no longer holds, this refuses it, and it refuses an ISO that
+    only has the shortened ISO 9660 names.  Rock Ridge names, else Joliet's."""
+    found = list_files(f)           # says what is wrong with a non-ISO
+    long_names = []
+
+    def rock_ridge(f, rec):
+        name = _rock_ridge_name(f, rec)
+        long_names.append(name is not None)
+        return name or _record_name(f, rec)
+
+    f.seek(16 * SECTOR)
+    pvd = f.read(SECTOR)
+    out = _walk(f, pvd, rock_ridge, strict=True)
+    if found and not any(long_names):
+        joliet = _joliet_volume(f)
+        if joliet is None:
+            raise IsoError("it only has shortened file names")
+        out = _walk(f, joliet, _joliet_name, strict=True)
+    return out
+
+
+def _walk(f, volume, name_of, strict=False):
+    """The files of one volume descriptor's tree.  *strict* raises for what
+    would otherwise be skipped as damaged."""
     end = f.seek(0, io.SEEK_END)
-    root = (struct.unpack_from("<I", pvd, 156 + 2)[0],
-            struct.unpack_from("<I", pvd, 156 + 10)[0])
+    root = (struct.unpack_from("<I", volume, 156 + 2)[0],
+            struct.unpack_from("<I", volume, 156 + 10)[0])
     out, seen, count = [], set(), 0
     stack = [("", root[0], root[1], 0)]
     while stack:
         path, lba, size, depth = stack.pop()
         if lba in seen or depth > MAX_DEPTH or size > MAX_DIR_BYTES:
+            if strict:
+                raise IsoError("the folder %s is damaged" % (path or "/"))
             continue
         seen.add(lba)
         f.seek(lba * SECTOR)
         data = f.read(size)
         if not data and depth == 0:
+            raise IsoError("the ISO is cut short")
+        if strict and len(data) < size:
             raise IsoError("the ISO is cut short")
         pos, pending = 0, None
         while pos < len(data):
@@ -116,6 +174,8 @@ def list_files(f):
             rec = data[pos:pos + n]
             pos += n
             if n < 34 or len(rec) < n or 33 + rec[32] > n:
+                if strict:
+                    raise IsoError("the folder %s is damaged" % (path or "/"))
                 continue
             if rec[32] == 1 and rec[33] in (0, 1):      # "." and ".."
                 continue
@@ -125,7 +185,9 @@ def list_files(f):
             elba, esize = (struct.unpack_from("<I", rec, 2)[0],
                            struct.unpack_from("<I", rec, 10)[0])
             flags = rec[25]
-            name = _record_name(f, rec).replace("/", "_")
+            name = name_of(f, rec).replace("/", "_")
+            if strict and name in ("", ".", ".."):
+                raise IsoError("the folder %s is damaged" % (path or "/"))
             if not name:
                 continue
             if flags & 2:
@@ -133,6 +195,8 @@ def list_files(f):
                 continue
             off = elba * SECTOR
             if off + esize > end:
+                if strict:
+                    raise IsoError("the ISO is cut short")
                 pending = None      # points past the end: a cut-off download
                 continue
             if pending is not None and pending.path == path + "/" + name:

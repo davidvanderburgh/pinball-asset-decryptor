@@ -189,7 +189,7 @@ SAM_PLAYFIELD = 64
 
 
 class SamGame:
-    """A SAM or Whitestar game in its player (webui/emulate_sam_core.py)."""
+    """A SAM, Whitestar, Sega or Data East game in its player (webui/emulate_sam_core.py)."""
 
     def __init__(self, player, table):
         self.player, self._table = player, table
@@ -208,8 +208,9 @@ class SamGame:
                 action = n
             rows.append({"n": n, "name": name,
                          "group": "Cabinet" if n > SAM_PLAYFIELD or n in fixed else "Playfield"})
-        keys = {n: what for n, what in SAM_KEYS.items()
-                if what != "back" or info.get("board") != "whitestar"}      # parity: that board has no Back button
+        # parity: a Whitestar board has no Back button, a Data East one no Minus either
+        gone = {"whitestar": ("back",), "de": ("back", "minus")}.get(info.get("board"), ())
+        keys = {n: what for n, what in SAM_KEYS.items() if what not in gone}
         rows += [{"n": n, "name": what, "group": "Cabinet"} for n, what in keys.items()]
         rows += [{"n": ns[0], "name": what + " flipper", "group": "Cabinet"} for what, ns in SAM_FLIPPERS.items()]
         roles = dict({what: [n] for n, what in keys.items()}, **SAM_FLIPPERS)

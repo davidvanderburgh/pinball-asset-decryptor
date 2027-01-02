@@ -1,4 +1,5 @@
-"""Plays one Stern SAM or Whitestar game in PinMAME, in a process of its own (PAD-2512, PAD-2809).
+"""Plays one Stern SAM, Sega or Stern Whitestar, or Data East game in PinMAME, in a process of its own
+(PAD-2512, PAD-2809, PAD-2812).
 
 The Emulate tab starts this as ``--sam-play <game file> --dir <folder>`` and talks to
 it over its pipes, one JSON object a line.  A process of its own because libpinmame
@@ -6,7 +7,7 @@ runs one game per process (a capture may be running in the app) and a crash in i
 must not take the app along.
 
 In (stdin): ``{"do": "key", "key": "start", "down": true}`` for the buttons PinMAME
-reads itself (:data:`KEYS`, :data:`WHITESTAR_KEYS`), ``{"do": "switch", "n": 84, "down": true}`` for any other
+reads itself (:data:`KEYS`, :data:`WHITESTAR_KEYS`, :data:`DE_KEYS`), ``{"do": "switch", "n": 84, "down": true}`` for any other
 switch, ``{"do": "launch"}``, ``{"do": "drain"}``, ``{"do": "quit"}``.  A closed stdin
 quits too, so an app that dies leaves no game running.
 
@@ -31,6 +32,8 @@ import sys
 import threading
 import time
 
+from .sam_switches import BallPath
+
 #: the buttons PinMAME's SAM driver reads from the keyboard on every tick (so setting
 #: their switches does nothing), as PinMAME key codes: src/wpc/sam.c, SAM_COMPORTS
 KEYS = {
@@ -47,11 +50,15 @@ WHITESTAR_KEYS = {
 #: the switches it sets from those on every tick, whatever the game has there: on
 #: Terminator 3 number 55 is the gun's trigger
 WHITESTAR_BUTTONS = {4: "coin3", 5: "coin", 6: "coin2", 54: "start", 55: "slam", 56: "tilt"}
+#: the same on a Data East board: src/wpc/s11.h, DE_COMPORTS.  Its coin door has a black and a
+#: green button
+DE_KEYS = {
+    "start": 27, "coin": 31, "coin2": 32, "coin3": 29, "coin4": 28,
+    "plus": 33, "select": 34, "tilt": 75, "slam": 77,
+}
+DE_BUTTONS = {1: "tilt", 2: "coin4", 3: "start", 4: "coin", 5: "coin2", 6: "coin3", 7: "slam"}
 LEFT_FLIPPER, RIGHT_FLIPPER = 84, 82
 
-#: the same two coils on every SAM game (the coil names in 24 of 24 ROMs) and on every
-#: Whitestar one (11 of 11)
-COIL_KICKER, COIL_AUTO_LAUNCH = 1, 2
 COILS = 32
 
 #: a press shorter than this can fall between two of the game's looks at its switches
@@ -62,6 +69,13 @@ MIN_HOLD = 0.12
 #: pressed again
 START_AGAIN = 4.0
 START_UNTIL = 75.0
+#: a Data East game that takes Start kicks its ball up to 5 s later, and a press before that
+#: would add a player.  It ignores Start for its first 5 to 10 s, and the coins too: the ones
+#: put in that early (DE_COINS) are pressed again with it.  Jurassic Park ignores them for 20
+#: to 26 s and then takes 12 to kick, so a press that late (DE_LATE) is given longer
+DE_COINS = 30.0
+DE_START_AGAIN = 8.0
+DE_LATE, DE_LATE_AGAIN = 15.0, 14.0
 #: a Start the game takes kicks a ball in under a second; later than this it is waiting
 START_SLOW = 2.0
 
@@ -70,15 +84,21 @@ class Balls:
     """Where the balls are.  *put(switch, closed)* sets a switch in the game.
 
     *behind* is how many more wait behind a full trough, where no switch sees them.
-    *catch()* may take a kicked ball before it reaches the lane (see :class:`Ark`)."""
+    *catch()* may take a kicked ball before it reaches the lane (see :class:`Ark`).
+    *release* is the switch one ball is let onto before the kicker takes it, and *outhole*
+    the one a drained ball lands on (see :class:`.sam_switches.BallPath`)."""
 
-    def __init__(self, trough, lane, put, now=time.monotonic, behind=0, catch=None):
+    def __init__(self, trough, lane, put, now=time.monotonic, behind=0, catch=None, release=0, outhole=0):
         self.trough, self.lane, self._put, self._now = tuple(trough), lane, put, now
         self.behind, self._catch = behind, catch
         self.home = len(self.trough)        # balls on the trough's switches
         self.in_lane = False
         self.in_play = 0
         self._lane_at = None                # when the kicked ball reaches the lane
+        self.release, self.outhole = release, outhole
+        self.released = self._rolling = False       # a ball is on *release*, or on its way there
+        self.out = self._back = 0           # balls in the outhole, and on their way from it
+        self._at = None                     # when the rolling or returning one arrives
 
     def fill(self):
         for n in self.trough:
@@ -86,7 +106,21 @@ class Balls:
 
     def kick(self):
         """The trough's kicker fired: a ball goes to the shooter lane."""
-        if self.in_lane or self._lane_at is not None or not self.home:
+        if self.in_lane or self._lane_at is not None:
+            return False
+        if self.release:
+            if not self.released:
+                return False
+            self.released = False
+            self._put(self.release, 0)
+        elif not self._leave():
+            return False
+        self._lane_at = self._now() + 0.2
+        return True
+
+    def _leave(self):
+        """A ball leaves the trough at the kicker's end."""
+        if not self.home:
             return False
         if self.behind:
             self.behind -= 1                # rolls into the gap: every switch stays closed
@@ -94,10 +128,37 @@ class Balls:
             self.home -= 1
             # the ones behind roll down to the kicker, so the far switch opens
             self._put(self.trough[self.home], 0)
-        self._lane_at = self._now() + 0.2
         return True
 
+    def lock_out(self):
+        """The lock-out fired: one ball rolls to where the kicker takes it."""
+        if not self.release or self.released or self._rolling or not self._leave():
+            return False
+        self._rolling, self._at = True, self._now() + 0.2
+        return True
+
+    def outhole_kick(self):
+        """The outhole's coil fired: a ball goes from it into the trough."""
+        if not self.out or self._back:
+            return False
+        self.out, self._back, self._at = self.out - 1, 1, self._now() + 0.2
+        self._put(self.outhole, 0)
+        return True
+
+    def _arrive(self):
+        self._at = None
+        if self._rolling:
+            self._rolling, self.released = False, True
+            self._put(self.release, 1)
+        elif self._back:
+            self._back = 0
+            self._return()
+            if self.out:                    # the next one rolls in
+                self._put(self.outhole, 1)
+
     def tick(self):
+        if self._at is not None and self._now() >= self._at:
+            self._arrive()
         if self._lane_at is not None and self._now() >= self._lane_at:
             self._lane_at = None
             if self._catch is not None and self._catch():
@@ -117,15 +178,25 @@ class Balls:
         if not self.in_play:
             return False
         self.in_play -= 1
-        if self.home == len(self.trough):
-            self.behind += 1
-            return True
-        self._put(self.trough[self.home], 1)
-        self.home += 1
+        if self.outhole:
+            self.out += 1
+            if not self._back:
+                self._put(self.outhole, 1)
+        else:
+            self._return()
         return True
 
+    def _return(self):
+        """A ball rolls into the trough."""
+        if self.home == len(self.trough):
+            self.behind += 1
+            return
+        self._put(self.trough[self.home], 1)
+        self.home += 1
+
     def as_dict(self):
-        return {"home": self.home + self.behind, "lane": self.in_lane, "play": self.in_play}
+        home = self.home + self.behind + self.released + self._rolling + self.out + self._back
+        return {"home": home, "lane": self.in_lane, "play": self.in_play}
 
 
 class Motor:
@@ -393,15 +464,17 @@ class Sound:
 class Game:
     """One running game: PinMAME, the ball model and the buttons."""
 
-    def __init__(self, lib, switches, send, sound, now=time.monotonic, keymap=None):
+    def __init__(self, lib, switches, send, sound, now=time.monotonic, keymap=None, path=BallPath(), flippers=None):
         self.lib, self.send, self.sound, self._now = lib, send, sound, now
+        self.path, self.flippers = path, flippers or {}
         self.keymap = keymap or KEYS
         self.map = switches
         self.keys = set()                   # PinMAME key codes held now
         self.wanted = {}                    # switch -> closed, as last set
         self.ark = Ark.of(switches.names, self._switch, now)
         self.balls = Balls(switches.trough, switches.lane, self._switch, now,
-                           *((Ark.HOLDS, self.ark.catch) if self.ark else ()))
+                           *((Ark.HOLDS, self.ark.catch) if self.ark else ()),
+                           release=path.release, outhole=path.outhole)
         self.held = Held(self._hold, now)
         self.coils = collections.deque()    # fired, not handled yet (PinMAME's thread adds)
         self.frame = None
@@ -410,6 +483,8 @@ class Game:
         self.kicked = False
         self._start_at = None               # a Start press waiting for the game to take it
         self._start_first = 0.0             # when it was first pressed
+        self._coins = collections.deque(maxlen=4)   # coins a starting Data East game may miss
+        self._again = collections.deque()   # (when, key, down) still to press again
         self._t = {}
 
     def _switch(self, n, closed):
@@ -447,12 +522,16 @@ class Game:
         if do == "key" and d.get("key") in self.keymap:
             what = ("key", self.keymap[d["key"]])
             (self.held.press if d.get("down") else self.held.release)(what)
+            if (self.path.game_on and d["key"].startswith("coin") and d.get("down")
+                    and not self.kicked and self._now() - self.began < DE_COINS):
+                self._coins.append(d["key"])
             if d["key"] == "start" and d.get("down") and not self.kicked:
                 if self._start_at is None:
                     self._start_first = self._now()
                 self._start_at = self._now()
         elif do == "switch":
-            what = ("switch", int(d.get("n") or 0))
+            n = int(d.get("n") or 0)
+            what = ("switch", self.flippers.get(n, n))
             if 0 < what[1] < 100:
                 (self.held.press if d.get("down") else self.held.release)(what)
         elif do == "launch":
@@ -461,18 +540,26 @@ class Game:
             self.balls.drain()
         return True
 
+    def _patience(self):
+        """How long to wait for the ball before Start is pressed again."""
+        if not self.path.game_on:
+            return START_AGAIN
+        return DE_START_AGAIN if self._start_at - self.began < DE_LATE else DE_LATE_AGAIN
+
     def _start_again(self):
         """Press an early Start again until the game takes it (see START_AGAIN)."""
+        while self._again and self._now() >= self._again[0][0]:
+            _when, key, down = self._again.popleft()
+            (self.held.press if down else self.held.release)(("key", self.keymap[key]))
         if self._start_at is None:
             return
         now = self._now()
         if self.kicked or now - self.began > START_UNTIL:
             self._start_at = None
-        elif now - self._start_at >= START_AGAIN:
+        elif now - self._start_at >= self._patience():
             self._start_at = now
-            what = ("key", self.keymap["start"])
-            self.held.press(what)
-            self.held.release(what)
+            for i, key in enumerate([*self._coins, "start"]):
+                self._again += (now + i * 0.3, key, True), (now + i * 0.3 + 0.15, key, False)
 
     def step(self):
         # PinMAME only reports a coil's change to someone who asks for its state
@@ -480,13 +567,20 @@ class Game:
         while self.coils:
             n = self.coils.popleft()
             self.send({"t": "coil", "n": n})
-            if n == COIL_KICKER:
+            if n == self.path.kicker:
                 # a kick with no Start just before it is the game looking for a ball
-                if self._start_at is not None and self._now() - self._start_at < START_SLOW:
+                if self._start_at is not None and (
+                        self.path.game_on or self._now() - self._start_at < START_SLOW):
                     self.kicked = True
                 self.balls.kick()
-            elif n == COIL_AUTO_LAUNCH:
+            elif n == self.path.game_on:
+                self.kicked = True
+            elif n == self.path.launch:
                 self.balls.launch()
+            elif n == self.path.lock_out:
+                self.balls.lock_out()
+            elif n == self.path.outhole_kick:
+                self.balls.outhole_kick()
             elif self.ark and n == Ark.COIL_DIVERTER:
                 self.ark.diverter()
         if self.ark:
@@ -610,7 +704,7 @@ def _listen(staged, say):
 class SamGame:
     """What :func:`play` needs to know of a SAM game file."""
 
-    board, keymap, buttons = "sam", KEYS, {}
+    board, keymap, buttons, flippers = "sam", KEYS, {}, {}
 
     def __init__(self, path, match):
         self.path, self.match, self.romset = path, match, match.romset
@@ -635,9 +729,10 @@ class SamGame:
 
 
 class WhitestarGame:
-    """The same of a Whitestar ROM zip."""
+    """The same of a Sega or Stern Whitestar ROM zip."""
 
     board, keymap, buttons = "whitestar", WHITESTAR_KEYS, WHITESTAR_BUTTONS
+    flippers = {}                                       # a game's own flipper switches -> PinMAME's
 
     def __init__(self, path, match):
         self.path, self.match, self.romset = path, match, match.romset
@@ -656,7 +751,7 @@ class WhitestarGame:
     def listen(self, say):
         try:
             from . import whitestar_play_log
-            self.heard = whitestar_play_log.Heard(self.path)
+            self.heard = whitestar_play_log.Heard(self.path, one_table=self.board == "de")
         except Exception as e:                          # noqa: BLE001 - the game can still be played
             say({"log": "off", "why": "This game's sounds can't be listed: %s." % str(e).rstrip(".")})
             return False
@@ -670,14 +765,31 @@ class WhitestarGame:
         return self.heard.feed(self._commands.read())
 
 
+class DataEastGame(WhitestarGame):
+    """The same of a ROM zip from Data East's board, Sega's first four games with it."""
+
+    board, keymap, buttons = "de", DE_KEYS, DE_BUTTONS
+
+    def stage(self, folder):
+        from . import data_east, de_switches, whitestar
+        whitestar.stage(self.path, self.match, folder)
+        rows, program = data_east.display(self.path, self.match)
+        switches = de_switches.read(program, rows)
+        self.flippers = de_switches.flippers(switches.names)
+        return switches
+
+
 def open_game(path):
-    """The :class:`SamGame` or :class:`WhitestarGame` in *path*, or None."""
-    from . import sam, whitestar
+    """The :class:`SamGame`, :class:`WhitestarGame` or :class:`DataEastGame` in *path*, or None."""
+    from . import data_east, sam, whitestar
     match = sam.identify(path)
     if match is not None:
         return SamGame(path, match)
     match = whitestar.identify(path)
-    return WhitestarGame(path, match) if match is not None else None
+    if match is not None:
+        return WhitestarGame(path, match)
+    match = data_east.identify(path)
+    return DataEastGame(path, match) if match is not None else None
 
 
 def play(path, folder, ctl, muted, lines, out, play_log=False):
@@ -693,7 +805,8 @@ def play(path, folder, ctl, muted, lines, out, play_log=False):
 
     what = open_game(path)
     if what is None:
-        return fail("This isn't a Stern SAM or Whitestar game file.")
+        return fail("This isn't a game the app can play here. It plays a Stern SAM code file, or the ROM zip of a "
+                    "Stern Whitestar game, a Sega game or a Data East game with a dot matrix display.")
     if what.why:
         return fail(what.why)
     if not P.has_libpinmame():
@@ -717,7 +830,7 @@ def play(path, folder, ctl, muted, lines, out, play_log=False):
         fn = getattr(lib, name)
         fn.argtypes, fn.restype = [ctypes.c_int], ctypes.c_int
     sound = Sound(ctl, muted, lambda text: send({"t": "say", "text": text}))
-    game = Game(lib, switches, send, sound, keymap=what.keymap)
+    game = Game(lib, switches, send, sound, keymap=what.keymap, path=switches.path, flippers=what.flippers)
     states = []
     cfg = P.PinmameConfig()
     cfg.audioFormat, cfg.sampleRate = 0, 48000
@@ -732,7 +845,8 @@ def play(path, folder, ctl, muted, lines, out, play_log=False):
     send({"t": "ready", "title": what.match.title, "exact": what.match.exact, "board": what.board,
           "buttons": {str(n): key for n, key in what.buttons.items()},
           "names": {str(n): name for n, name in switches.names.items()},
-          "trough": list(switches.trough), "lane": switches.lane, "read": switches.read})
+          "trough": [n for n in (*switches.trough, switches.path.release, switches.path.outhole) if n], "lane": switches.lane, "read": switches.read,
+          "kicks": [n for n in (switches.path.kicker, switches.path.launch) if n]})
     q = queue.Queue()
     threading.Thread(target=_commands, args=(lines, q), daemon=True).start()
     time.sleep(0.3)

@@ -1,5 +1,5 @@
 """Emulate SAM tab (PAD-2512): play a Stern SAM game (2006 to 2014) on this computer, or a
-Whitestar one (1999 to 2006, PAD-2809).
+Whitestar one (1999 to 2006, PAD-2809), a Sega one or a Data East one (PAD-2812).
 
 The game runs in PinMAME in a process of its own (``webui/emulate_sam_core.Player``).  The
 display is on the tab itself: it is a small dot matrix, and the play keys then go to the
@@ -20,9 +20,26 @@ from ..emulate_playlog import Keep
 from ..gamepad_inapp import SAM_COILS, WHITESTAR_COILS, InApp, SamGame
 from .base import TabService, rpc
 
-#: what the tab says, by the era it is shown for
+def _rom_zip(maker, volume, which=""):
+    """What the tab says for a maker whose game is a zip of its ROMs."""
+    return {
+        "log": maker.replace("Stern ", "") + ": ",
+        "intro": ("Play a %s game%s on this computer, from its ROM zip.\n"
+                  "The display is below, and the keyboard is the machine's buttons." % (maker, which)),
+        "file_label": "ROM zip",
+        "file_hint": "the game's ROM zip",
+        "file_tip": ("A zip with all of the game's ROM files in it. The original or one you built here. "
+                     "The file is only read."),
+        "sound_tip": "Changes the game's sound while it plays." + volume,
+        "pick": "Pick the game's ROM zip first.",
+        "browse": ("Select a %s game" % maker, [("%s game" % maker, "*.zip"), ("All files", "*.*")]),
+    }
+
+
+#: what the tab says, by Stern's era or the maker it is shown for
 TEXTS = {
     "sam": {
+        "log": "SAM: ",
         "intro": ("Play a Stern SAM game on this computer, from its code file.\n"
                   "The display is below, and the keyboard is the machine's buttons."),
         "file_label": "Code file",
@@ -34,19 +51,9 @@ TEXTS = {
         "pick": "Pick the game's code file first (.bin).",
         "browse": ("Select a Stern SAM game", [("Stern SAM game", "*.bin *.ebi *.zip"), ("All files", "*.*")]),
     },
-    "whitestar": {
-        "intro": ("Play a Stern Whitestar game on this computer, from its ROM zip.\n"
-                  "The display is below, and the keyboard is the machine's buttons."),
-        "file_label": "ROM zip",
-        "file_hint": "the game's ROM zip",
-        "file_tip": ("A zip with all of the game's ROM files in it. The original or one you built here. "
-                     "The file is only read."),
-        "sound_tip": ("Changes the game's sound while it plays. The Red and Green buttons set the game's "
-                      "own volume."),
-        "pick": "Pick the game's ROM zip first.",
-        "browse": ("Select a Stern Whitestar game",
-                   [("Stern Whitestar game", "*.zip"), ("All files", "*.*")]),
-    },
+    "whitestar": _rom_zip("Stern Whitestar", " The Red and Green buttons set the game's own volume."),
+    "sega": _rom_zip("Sega", ""),
+    "data_east": _rom_zip("Data East", "", " with a dot matrix display"),
 }
 STARTING = "Starting the game…"
 WAITING = ("Waiting for the game to start. Some games check their mechanisms for about 40 seconds first. "
@@ -73,7 +80,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
 
     @property
     def LOG_PREFIX(self):
-        return "Whitestar: " if self._era == "whitestar" else "SAM: "      # parity: dispatch, each board has its own name
+        return TEXTS[self._era]["log"]
 
     PHASES = sam.PHASES
     PLAYLOG = "stern:play_names_sam"                # PAD-2754: the Sound and video log
@@ -108,7 +115,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
         self.set(**{k: text[k] for k in ("intro", "file_label", "file_hint", "file_tip", "sound_tip")})
 
     def on_manufacturer(self, mfr):
-        self._texts(getattr(mfr, "current_era", ""))
+        self._texts(getattr(mfr, "current_era", "") or getattr(mfr, "key", ""))
         self._pad_sync()
         if not getattr(self, "_visible", False):
             self._restore_default_phases()
@@ -252,7 +259,9 @@ class EmulateSAMTab(RigTabMixin, TabService):
         if player is None:
             raise OSError("the game is not running")
         # parity: dispatch, each board has its own coils
-        coils = WHITESTAR_COILS if player.info.get("board") == "whitestar" else SAM_COILS
+        board = player.info.get("board")
+        coils = (WHITESTAR_COILS if board == "whitestar" else
+                 dict.fromkeys(player.info["kicks"], "kick") if board == "de" else SAM_COILS)
         return InApp(SamGame(player, SamGame.of(player.info)), coils)
 
     # -- the page's display and buttons -------------------------------------
@@ -278,7 +287,7 @@ class EmulateSAMTab(RigTabMixin, TabService):
         return player.send(do="switch", n=int(what), down=bool(down))
 
     def _toggle_door(self):
-        # parity: a Whitestar board has no switch for the door
+        # parity: only a SAM board has a switch for the door
         if self._player is None or not self._last_up or self.get("board") != "sam":
             return False
         self._door = not self._door

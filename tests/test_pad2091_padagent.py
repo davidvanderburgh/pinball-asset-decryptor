@@ -146,7 +146,7 @@ def rig(agent_bin, tmp_path):
 
     def start():
         p = subprocess.Popen([agent_bin, "-c", str(cfg), "-s", str(store), "-l", str(tmp_path / "agent.log"),
-                              "-u", name, "-1"])
+                              "-u", name, "-d", str(tmp_path / "cache") + "/", "-1"])
         procs.append(p)
         game.accept()
         return game
@@ -360,3 +360,66 @@ def test_players_carry_an_avatar_link(rig):
     r = g.login(ANN)
     prof = r["json"]["user"]["profile"]
     assert prof["avatar_url"].startswith("http://127.0.0.1:9/") and len(prof["avatar_sha256"]) == 64
+
+
+def test_the_cards_title_code_answers_before_any_game_report(rig):
+    """PAD-2839: Pokemon asks for its players' progress at start-up and drops an answer naming another title, and
+    with it every catch of the first game. The card names the code; a report naming another one still wins."""
+    start, _store, log = rig
+    with open(log.parent / "cfg" / "padinsider.cfg", "a") as f:
+        f.write("title POK\n")
+    g = start()
+    assert g.handshake()["team"] == [ANN]
+    assert g.get(1, "/api/v2/game/player_properties", user_uuid=ANN)["json"]["game_title"] == "POK"
+    g.post(2, "/api/v3/game/session_start", {"game_settings": {"game_title_code": "PKM"}})
+    assert g.get(3, "/api/v2/game/player_properties", user_uuid=ANN)["json"]["game_title"] == "PKM"
+
+
+def _fetch(g, url, path):
+    g.send(33, struct.pack("<QQIII", 7, 0, 1, 1, 0) + _s(url) + _s(path))
+    typ, body = g.recv()
+    assert typ == 34
+    f = struct.unpack_from("<QQQQIIIII", body)
+    return f[1], f[5], f[7]                       # bytes, http, state (5 done, 2 failed)
+
+
+def test_an_achievements_icon_is_put_where_the_game_asks(rig):
+    start, _store, log = rig
+    icons, cache = log.parent / "cfg" / "icons", log.parent / "cache"
+    icons.mkdir()
+    (icons / "pad_ach_1.png").write_bytes(b"picture")
+    (icons / "pad_ach_2.png").write_bytes(b"second")
+    (log.parent / "cfg" / "secret").write_text("x")
+    base = "http://127.0.0.1:9/pad-icons/"
+    g = start()
+    g.handshake()
+    to = cache / "Connectivity" / "Achievements" / "pad_ach_1.png"
+    for _ in range(2):                            # the second time it is there already
+        assert _fetch(g, base + "pad_ach_1.png", str(to)) == (7, 200, 5)
+        assert to.read_bytes() == b"picture"
+        # the game never asks for the list's first picture, so the others on the card come along
+        assert (to.parent / "pad_ach_2.png").read_bytes() == b"second"
+    outside = log.parent / "outside.png"
+    for url, path in ((base + "pad_ach_1.png", str(outside)), (base + "pad_ach_1.png", "%s/../outside.png" % cache),
+                      (base + "../secret", str(cache / "s.png")), (base + "pad_ach_9.png", str(cache / "n.png")),
+                      (base, str(cache / "e.png")), ("http://127.0.0.1:9/other.png", str(cache / "o.png")),
+                      (base + "pad_ach_1.png", "")):
+        assert _fetch(g, url, path) == (0, 404, 2), (url, path)
+    assert not outside.exists() and [p.name for p in cache.iterdir()] == ["Connectivity"]
+
+
+def test_a_best_score_never_drops_and_a_set_of_bits_only_grows(rig, tmp_path):
+    start, _store, _log = rig
+    (tmp_path / "cfg" / "properties.txt").write_text("x_best 256\nx_seen 2048\nx_last 12\n")
+    g = start()
+    g.handshake()
+    g.login(ANN)
+
+    def play(req, *values):
+        events = [{"evt": "PROP_X_" + n, "value": v} for n, v in values]
+        g.post(req, "/ingest/v1/game/game_events", {"user_uuid": ANN, "events": events})
+        return g.get(req + 1, "/api/v2/game/player_properties", user_uuid=ANN)["json"]["player_properties"]["property_list"]
+
+    assert play(1, ("BEST", 50), ("BEST", 20), ("SEEN", 1), ("SEEN", 4), ("LAST", 9), ("LAST", 3)) == {
+        "x_best": 50, "x_seen": 5, "x_last": 3}
+    assert play(5, ("BEST", 40), ("SEEN", 2), ("LAST", 1)) == {"x_best": 50, "x_seen": 7, "x_last": 1}

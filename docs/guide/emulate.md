@@ -426,6 +426,8 @@ The differences:
 - **Sharper picture** draws a Spike 3 game in 4K. Its own screen is 1080p
   already, so there is no 1080p to pick. **Make sharper videos…** works for
   these cards too, once the card is unlocked on the Extract tab.
+  - A small picture shows the video being made, and the finished ones line up
+    beside it.
 
 ## Stern SAM
 

@@ -2115,6 +2115,8 @@
 "these {} lines": "diese {} Sätze",
 "this line": "diesen Satz",
 "This project has no callouts to listen to yet.": "Dieses Projekt hat noch keine Ansagen zum Anhören.",
+"None of the callouts could be listened to. Their original sounds are missing from this project folder. Extract the game again to get them back.": "Keine der Ansagen konnte angehört werden. Ihre Originalklänge fehlen in diesem Projektordner. Extrahieren Sie das Spiel erneut, um sie zurückzubekommen.",
+"None of the callouts could be listened to. They hold no sound the app can read.": "Keine der Ansagen konnte angehört werden. Sie enthalten keinen Ton, den die App lesen kann.",
 "Type what it says": "Eingeben, was gesagt wird",
 "Unsorted": "Nicht zugeordnet",
 "Unsorted ({})": "Nicht zugeordnet ({})",

@@ -49,7 +49,10 @@ Per-OS mechanics:
     the app starts unelevated (PAD-1563), so formatting gets a one-shot
     UAC prompt (``Start-Process -Verb RunAs``).
   * macOS   — ``diskutil eraseDisk MS-DOS JJPUSB MBR`` (no root needed for
-    external media) and ``hdiutil attach`` for the ISO.
+    external media) and ``hdiutil attach`` for the ISO.  eraseDisk only asks
+    for the unmount, and macOS's own loginwindow can refuse it on a stick
+    just plugged in (PAD-2840), so a refusal is followed by a forced unmount
+    and another try.
   * Linux   — ``pkexec`` runs parted + mkfs.vfat (root needed for block
     devices); ``udisksctl`` provides the unprivileged loop-mount of the ISO
     and the stick mount/power-off.
@@ -76,7 +79,8 @@ import time
 from ...core.admin import PS_UTF8, UAC_DECLINED_MARK, is_admin, ps_runas
 from ...core.card_map import CardMap
 from ...core.pipeline_base import BasePipeline, PipelineError
-from ...core.rawdevice import _card_error_detail, is_device_path
+from ...core.rawdevice import (_card_error_detail, is_device_path,
+                               macos_force_unmount, system_disk_refusal)
 
 # FAT volume label — matches the name JJP's own Mac instructions pick.
 STICK_LABEL = "JJPUSB"
@@ -708,10 +712,50 @@ def format_stick_windows(device_path, log, tool=None):
     return root
 
 
+#: diskutil could not get the stick to itself: the unmount was refused
+#: (-69888), or the disk was taken again before it was opened (-69877).
+_MAC_HELD_RE = re.compile(
+    r"-69888|-69877|in use by process|couldn.t unmount|resource busy", re.I)
+_MAC_HOLDER_RE = re.compile(r"in use by process \d+ \(([^)\n]+)\)")
+#: How often the erase is tried in all when the stick is held.
+_MAC_ERASE_TRIES = 4
+
+
+def _mac_held_text(holders):
+    """What to tell the user when macOS never let go of the stick."""
+    return ("The Mac would not let go of the USB stick, so it could not be "
+            "formatted%s.\n\nUnplug the stick, wait a few seconds, plug it "
+            "back in and make the stick again. If it happens again, close "
+            "any program or Finder window that is using the stick, or "
+            "restart the Mac.\n\nThe ISO is fine, so you don't need to build "
+            "it again. This stick is not ready: don't use it in the machine."
+            % (" (in use by %s)" % ", ".join(holders) if holders else ""))
+
+
 def format_stick_macos(device_path, log):
-    rc, out = _run_cmd(
-        ["diskutil", "eraseDisk", "MS-DOS", STICK_LABEL, "MBR", device_path],
-        timeout=300)
+    refused = system_disk_refusal(device_path)
+    if refused:
+        raise PipelineError(
+            PHASES[0],
+            "%s is this Mac's own disk, not a USB stick. Nothing was written "
+            "to it. Plug the stick in, click Refresh and pick it."
+            % device_path)
+    erase = ["diskutil", "eraseDisk", "MS-DOS", STICK_LABEL, "MBR",
+             device_path]
+    holders = []
+    for left in reversed(range(_MAC_ERASE_TRIES)):
+        rc, out = _run_cmd(erase, timeout=300)
+        if rc == 0 or not _MAC_HELD_RE.search(out):
+            break
+        log("The stick is in use: %s" % out, "info")
+        holders += [h for h in _MAC_HOLDER_RE.findall(out)
+                    if h not in holders]
+        if not left:
+            raise PipelineError(PHASES[1], _mac_held_text(holders))
+        log("Unmounting the stick by force and trying again...", "info")
+        ok, said = macos_force_unmount(device_path)
+        if not ok:
+            log("The forced unmount failed: %s" % said, "info")
     if rc != 0:
         raise PipelineError(
             PHASES[1], "diskutil eraseDisk failed:\n%s" % out)

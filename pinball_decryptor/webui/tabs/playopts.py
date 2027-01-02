@@ -361,6 +361,7 @@ class PlayOptionsTab(TabService):
         chosen, its portrait as framed - ``{"png": data URL}``, or ``{"error": why}``. *version* "tour" (round 28): the
         fighters as the tournament plays them."""
         import base64
+        from ...plugins.stern import split_battle as SB
         from ...plugins.stern import battle_build as BB
         project, cfg = self._battle_cfg()
         if cfg is None:

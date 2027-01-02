@@ -87,7 +87,7 @@ def main():
                 shoot("fighters_tour")
                 print("one fighter's own-values buttons:", page.locator(".bt-fsame").count())
                 page.locator(".bt-fighter button:has-text('Preview')").first.click()
-                page.wait_for_selector("img[src^='data:image/png']", timeout=30000)
+                page.wait_for_selector("img[alt=''][src^='data:image/png'][style*='100%']", timeout=30000)
                 shoot("preview_tour")
                 page.locator("button:text-is('Close')").first.click()      # the preview's: its dialog is inside the other
                 page.locator(".bt-fsame").first.click()

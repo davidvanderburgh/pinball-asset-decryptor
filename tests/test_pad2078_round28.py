@@ -134,6 +134,16 @@ def test_the_recommended_health_reads_the_picked_version():
     assert normal[0][1:] == t[0][1:] and normal[1] == t[1]
 
 
+def test_the_preview_draws_the_picked_versions_size(tmp_path):
+    import types
+    from pinball_decryptor.webui.tabs.playopts import PlayOptionsTab
+    t = types.SimpleNamespace(_battle_cfg=lambda: (str(tmp_path), battle(("tour.fighters.0.0.size", 60))))
+    draw = lambda screen, v: PlayOptionsTab.battle_preview(t, 0, 0, 0, 0, screen, v)                    # noqa: E731
+    got = {(x, v): draw(x, v) for x in ("fight", "select") for v in ("normal", "tour")}
+    assert all(r.get("png", "").startswith("data:image/png") for r in got.values()), got
+    assert got["fight", "normal"] != got["fight", "tour"]
+
+
 # ---- the machine's own rules, compiled for the desk
 @pytest.fixture(scope="module")
 def desk(tmp_path_factory):

@@ -19,6 +19,9 @@ Output layout::
           anim_*.mp4                        (cinematics + sub-table anims)
         fonts/
           font_*.png                        (glyph sprite sheets)
+        pictures/
+          pic*.png, anim*/frame*.png        (one pixel a dot: Write puts
+                                             these back in the game ROM)
         sounds/                             (DCS games only)
           track_*.wav                       (whole tracks, often mixes)
         audio/                              (DCS games only)
@@ -42,7 +45,7 @@ from ...core.staged_originals import discard as discard_snapshots
 from . import dcs_chips
 from . import dcs_decode
 from . import dcs_pipeline
-from . import wpc_extract
+from . import wpc_art, wpc_extract, wpc_images, wpc_project
 from .formats import detect_game, list_game_roms
 from .games import GAME_DB
 
@@ -171,6 +174,23 @@ class ExtractPipeline(BasePipeline):
         except wpc_extract.WpcDecodeError as e:
             raise PipelineError("Find tables", str(e))
 
+        # ---- the pictures and words Write puts back (PAD-2782) ----
+        pictures = frames = 0
+        try:
+            pictures, frames = wpc_images.extract(
+                rom_bytes, self.output_dir,
+                key + "/" + wpc_project.PICTURES_DIR,
+                self._progress, self._check_cancel)
+            self._log("  %d pictures and %d animation frames you can replace "
+                      "-> %s/" % (pictures, frames, wpc_project.PICTURES_DIR),
+                      "success")
+        except wpc_art.ArtError as e:
+            self._log("  No pictures to replace: %s" % e, "warning")
+        if frames and not pictures:
+            self._log("  The full screens of this game are stored in a way "
+                      "PAD can't read, so only its animation frames can be "
+                      "replaced.", "warning")
+
         # ---- scan_summary.txt ----
         summary_path = os.path.join(game_dir, "scan_summary.txt")
         with open(summary_path, "w", encoding="utf-8") as f:
@@ -219,6 +239,8 @@ class ExtractPipeline(BasePipeline):
                       # parity: PAD supplies the tool on Windows and the Mac only
                       "info" if sys.platform.startswith("linux") else "warning")
 
+        lines = wpc_project.extract_text(self.output_dir, self._log)
+
         # ---- Cleanup / checksums ----
         self._set_phase(cleanup_phase)
         self._log("Generating baseline checksums...", "info")
@@ -233,6 +255,14 @@ class ExtractPipeline(BasePipeline):
         if dcs_sound_count:
             dcs_help += ("\n  audio/u*.wav — the single sounds on the sound "
                          "chips. The Replace Audio tab lists these.")
+
+        change_help = ""
+        if pictures or frames:
+            change_help += ("\n  pictures/*.png — every picture at one pixel "
+                            "a dot. Change them on the Replace Images tab.")
+        if lines:
+            change_help += ("\n  text/strings.tsv — the words on the "
+                            "display. Change them on the Text tab.")
 
         self._log("Done.", "success")
         self._done(
@@ -255,7 +285,7 @@ class ExtractPipeline(BasePipeline):
             f"the WPC animation table, one MP4 per sequence.\n"
             f"  fonts/font_*.png — sprite-sheet strips of the DMD "
             f"glyph atlases (alphabet, numerals, punctuation)."
-            + dcs_help)
+            + change_help + dcs_help)
 
     # ------------------------------------------------------------------
     # DCS audio extraction

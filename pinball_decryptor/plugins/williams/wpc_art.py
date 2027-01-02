@@ -31,6 +31,7 @@ fit.
 
 import collections
 import functools
+import itertools
 
 import numpy as np
 
@@ -279,11 +280,37 @@ def _read_art(raw):
             if all((b.at, b.at + b.stride * b.height) in clean for b in f.planes):
                 pictures[f.name] = f
                 run.append(f.name)
-        if len(run) > 1:
-            runs.append((name, run))
+        # a clip goes into pictures of one size and one number of shades
+        parts = [list(g) for _k, g in itertools.groupby(
+            run, key=lambda n: (pictures[n].width, pictures[n].height, len(pictures[n].planes)))]
+        parts = [p for p in parts if len(p) > 1]
+        runs += [(name if len(parts) == 1 else "%s (%d)" % (name, n), p) for n, p in enumerate(parts, 1)]
     if not pictures:
         raise ArtError("This game keeps its pictures in a way PAD can't read.")
     return Art(raw, rom, table, planes, pictures, runs, sorted(spans))
+
+
+def reread(art, raw):
+    """*art* again from the ROM *raw* that :func:`write` made of it: the same entries, by their new pointers."""
+    rom = _wd.WpcRom(raw)
+    rom.base_page_index = art.rom.base_page_index
+    planes, seen = {}, {}
+    rom.data = _Reach(raw)
+    for n, was in art.planes.items():
+        at = _wd.resolve_table_ptr(rom, art.table + 3 * n)
+        if at is None:
+            raise ArtError("A picture's pointer leads nowhere in the new game ROM.")
+        bare = was.packing == BARE
+        if (at, bare) not in seen:
+            plain = _bare(raw, at) if bare else None
+            seen[at, bare] = (BARE, plain[0], None, plain[1] - at) if plain else None if bare else _packed(rom, at)
+        if seen[at, bare] is None:
+            raise ArtError("A picture can't be read in the new game ROM.")
+        packing, bits, kind, size = seen[at, bare]
+        under = planes[n - 2].shown if n - 2 in planes else bytes(PLANE)
+        planes[n] = Plane(n, at, size, packing, bits, kind, _over(bits, kind, under), True)
+    rom.data = raw
+    return Art(raw, rom, art.table, planes, art.pictures, art.runs, art.used)
 
 
 def _apart(spans):

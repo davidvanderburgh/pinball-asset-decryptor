@@ -42,8 +42,9 @@ const TIP = {
   saveFile: "Saves shows to a .json file, to keep as a backup or load into another project.",
   saveNone: "There are no shows of yours to save yet.",
   record: "Record what the game in the emulator shows on this cabinet's lights now (attract, or a game): start this project's card with Run in emulator first. The recording stays in this project and plays on any cabinet's lights, this one's or another game's.",
+  attract: "Starts this project's card in the emulator without your changes, records its cabinet lights in attract mode for a minute, and makes a show of them for you to change. The emulator stops when it is done.",
   recPick: "A recording of this game's own lights: play it here, then make it a show of yours.",
-  fromRec: "A show of yours that plays this recording, over and over: pick its song, cut it, or copy it to another game's project.",
+  fromRec: "A show of yours that plays this recording, over and over: pick what it plays with, cut it, or copy it to another game's project.",
   recDel: "Takes it out of this project. Shows that play it go dark.",
   recName: "The pattern or recording this step plays.",
   recFrom: "Where in it the step starts.",
@@ -58,13 +59,15 @@ const TIP = {
   partHere: "Use where the playhead is now.",
   partName: "A name for the pattern.",
   patName: "The pattern's name. Shows that play it follow a new name.",
-  patShow: "Adds a show that plays this pattern over and over. Then pick its song.",
+  patShow: "Adds a show that plays this pattern over and over. Then pick what it plays with.",
   patSave: "Saves this pattern to a .json file, for another project.",
   newPattern: "A pattern with every light off, to color light by light.",
   del: "Take this show out of the project.",
   name: "The show's name, for you (the log names it too).",
+  when: "What starts this show. Attract mode: it plays while nobody is playing. While a game is played: it plays when no song with a show of its own is on. A song: the game starts the show whenever it plays this sound, from the song's start. Songs you replaced or added in the Audio tab are listed too.",
   song: "The song this show plays with: the game starts the show whenever it plays this sound, from the song's start. A song you replaced plays here as you replaced it. Songs you added in the Audio tab, for a music mode or to play in turn, are listed under the song they join, and each can have a show of its own. One without its own plays the original song's show.",
   loop: "When its steps are over before the song is, start them again. Off: the game's own lights come back after the last step.",
+  loopWhen: "When its steps are over, start them again. Several shows for attract mode, or for a game, take turns. Off: it plays once each time attract mode or a game starts.",
   play: "Play the show with its song, as the machine will.",
   stop: "Stop, back to the start.",
   scrub: "Where in the show and the song you are: drag, or press the timeline.",
@@ -141,6 +144,9 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const laneLen = (steps) => (steps || []).reduce((a, s) => a + (Number(s.ms) || 0), 0);
 // PAD-2637: a song's id in the list: its slot, and which added file of it ("3|m2t3")
 const songId = (x) => !x || x.slot == null ? "" : x.ver ? `${x.slot}|${x.ver}` : String(x.slot);
+// PAD-2835: what a show plays with in the picker: attract mode, a game, or its song
+const withId = (x) => (x && x.when) || songId(x);
+const whenOf = (s, x) => (x && x.when && (s.whens || []).find((w) => w.key === x.when)) || null;
 const songOf = (s, x) => (songId(x) && (s.songs || []).find((y) => songId(y) === songId(x))) || null;
 // PAD-2643: whether the game has two shows a song, Original and Remix (Fallout has one)
 const twoSets = (s) => ((s.stock_meta && s.stock_meta.sets) || ["original", "remix"]).length > 1;
@@ -570,6 +576,13 @@ export default function LightsTab() {
       await new Promise((ok) => setTimeout(ok, 100));
     }
   };
+  // PAD-2835: the show just made of the game's attract lights is the one to look at (not one made before this page opened)
+  const madeN = (s.rec_made || {}).n || 0, madeSeen = useRef(madeN);
+  useEffect(() => {
+    if (madeN === madeSeen.current) return;
+    madeSeen.current = madeN;
+    setPick(s.rec_made.i); setStockPick(null); setRecPick(null); setSel(null); clock.stop();
+  }, [madeN]);
   useEffect(() => { setAiNotes((n) => (n.i === si ? n : [])); }, [si, s.project]);
   const flush = async () => {                         // the edit still waiting to be saved, saved now
     clearTimeout(timer.current);
@@ -648,7 +661,9 @@ export default function LightsTab() {
     return items.length ? { label: "From another project", submenu: items }
                         : { label: "From another project", disabled: true, title: TIP.noOthers };
   };
-  const recMenu = (e) => openMenu(e.currentTarget, [{ header: "Record the game's lights for" },
+  const recMenu = (e) => openMenu(e.currentTarget, [
+    { label: "Bring in the attract lights", title: TIP.attract, disabled: shows.length >= s.max, onClick: () => flush().then(() => call("lights.attract_lights")) },
+    { header: "Record the game's lights for" },
     ...[[30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"]].map(([n, label]) => ({ label, title: TIP.record,
       onClick: () => call("lights.record", n) }))]);
   const newMenu = (e) => {
@@ -656,7 +671,7 @@ export default function LightsTab() {
     call("lights.other_shows").catch(() => []).then((others) => openMenu(at, [
       ...(s.presets || []).map((p) => ({
         label: p.key === "blank" ? "Blank" : `From “${p.label}”`,
-        onClick: () => call("lights.new_show", p.key, show ? songId(show) || null : null).then((i) => { if (i >= 0) setPick(i); }) })),
+        onClick: () => call("lights.new_show", p.key, show ? withId(show) || null : null).then((i) => { if (i >= 0) setPick(i); }) })),
       { label: "Blank pattern, light by light", title: TIP.newPattern, onClick: () => call("lights.new_pattern", "Pattern", 2000).then((x) => made(x)) },
       { sep: true }, ...(s.maker ? [] : [fromOthers(others || [])]),
       { label: "From a file…", title: TIP.fromFile, disabled: shows.length >= s.max,
@@ -700,11 +715,11 @@ export default function LightsTab() {
             return html`<button type="button" key=${i} data-ak=${i} role="option" aria-selected=${i === si} class=${cx("li xl-li", i === si && "sel")}
               onClick=${() => { setPick(i); setStockPick(null); setRecPick(null); clock.stop(); }}>
               <span class="xl-li-name ellip">${x.name}</span>
-              <span class="small muted ellip">${sg ? sg.name : "no song"} · ${secs(x.length || 0)}</span>
+              <span class="small muted ellip">${sg ? sg.name : (whenOf(s, x) || {}).label || "no song"} · ${secs(x.length || 0)}</span>
               ${((s.problems || [])[i] || []).length ? html`<span class="warn-ink small">!</span>` : null}
             </button>`;
           })}
-          ${!shows.length ? html`<div class="small muted">No shows yet. New show… makes one: pick its song, then its steps.</div>` : null}
+          ${!shows.length ? html`<div class="small muted">No shows yet. New show… makes one: pick what it plays with, then its steps.</div>` : null}
         </div>
         ${(s.stock || []).length ? html`<div class="xl-stock-hd small muted">The game's own</div>
           <div class="list xl-stock" role="listbox" aria-label="The game's own expression light shows">
@@ -748,7 +763,7 @@ export default function LightsTab() {
             onInput=${(e) => clock.seek(Number(e.target.value))} />
           <span class="mono small xl-clock">${secs(clock.t)} / ${secs(total)}</span>
         </div>
-        ${!song ? html`<span class="small muted">${(gameShow && missingWhy) || "Pick the show's song to hear it with the lights."}</span>` : null}
+        ${!song ? html`<span class="small muted">${(gameShow && missingWhy) || (whenOf(s, show) ? "No song goes with it, so it plays here without sound." : "Pick the show's song to hear it with the lights.")}</span>` : null}
       <//>
       ${gameShow ? html`<${Card} title="The game's own show" cls="xl-edit">
         <div class="xl-grid">
@@ -793,18 +808,19 @@ export default function LightsTab() {
         </div>
         ${oops ? html`<${Note} kind="warn">${oops}<//>` : null}
         <${PartPicker} key=${rec.name} total=${rec.period * rec.frames} t=${clock.t} save=${(a, b, name) => call("lights.cut_pattern", rec.name, a, b, name)} />
-        ${isPattern ? null : html`<${Note}>What the game showed on its cabinet lights while it was recorded in the emulator, played here on this cabinet's lights. Make it a show of yours to put it with a song. Copied to another game's project, it plays on that cabinet's lights.<//>`}
+        ${isPattern ? null : html`<${Note}>What the game showed on its cabinet lights while it was recorded in the emulator, played here on this cabinet's lights. Make it a show of yours to put it with a song, attract mode or a game. Copied to another game's project, it plays on that cabinet's lights.<//>`}
       <//>` : html`<${Card} title="Show" cls="xl-edit">
         <div class="xl-grid">
           <span class="lbl" ...${tip(TIP.name)}>Name</span>
           <${Field} sm value=${show.name} title=${TIP.name} onCommit=${(v) => edit((d) => { d.name = String(v).slice(0, (s.limits || {}).name || 31); })} />
-          <span class="lbl" ...${tip(TIP.song)}>Plays with</span>
-          <${SearchSelect} value=${songId(show)} width=${320} title=${TIP.song} label="Plays with" ...${FIND_SONG}
-            options=${[{ value: "", label: "(pick a song)" }, ...(s.songs || []).map((g) => ({ value: songId(g),
+          <span class="lbl" ...${tip(s.maker ? TIP.song : TIP.when)}>Plays with</span>
+          <${SearchSelect} value=${withId(show)} width=${320} title=${s.maker ? TIP.song : TIP.when} label="Plays with" ...${FIND_SONG}
+            options=${[{ value: "", label: (s.whens || []).length ? "(pick one)" : "(pick a song)" }, ...(s.whens || []).map((w) => ({ value: w.key, label: w.label })), ...(s.songs || []).map((g) => ({ value: songId(g),
               label: `${g.name}${g.seconds ? ` (${secs(g.seconds * 1000)})` : ""}${g.replaced ? " - replaced: " + g.file : ""}` }))]}
             onChange=${(v) => edit((d) => {
               const g = (s.songs || []).find((x) => songId(x) === v);
-              delete d.ver; delete d.file;
+              delete d.ver; delete d.file; delete d.when;
+              if ((s.whens || []).some((w) => w.key === v)) { d.when = v; d.slot = null; return; }
               d.slot = v === "" ? null : g ? g.slot : parseInt(v, 10);
               if (g && g.ver) { d.ver = g.ver; d.file = g.file; }
             })} />
@@ -818,7 +834,7 @@ export default function LightsTab() {
           </span>
           ${s.auto_note ? html`<span class="lbl"></span><span class="small muted">${s.auto_note}</span>` : null}
           <span class="lbl"></span>
-          <${Check} checked=${!!show.loop} label="Start again when its steps are over" title=${TIP.loop} onChange=${(v) => edit((d) => { d.loop = !!v; })} />
+          <${Check} checked=${!!show.loop} label="Start again when its steps are over" title=${show.when ? TIP.loopWhen : TIP.loop} onChange=${(v) => edit((d) => { d.loop = !!v; })} />
         </div>
         ${probs.map((p) => html`<${Note} kind="warn">${p}<//>`)}
         ${oops ? html`<${Note} kind="warn">${oops}<//>` : null}

@@ -144,10 +144,11 @@ def _c_driver(cfg):
         rt[rt.index("/* ---- CAB FX BEGIN"):rt.index("/* ---- CAB FX END */")], struct,
         "static unsigned cab_u[N_CAB]; static int n_cab, n_cab_ver, cab_vreq[16], can = 1, cab_owner;",
         "static unsigned cabs_pending; static unsigned long cabs_pending_at;",
-        "static struct { int on, show; } cab_run = { 1, 0 }; static struct { unsigned request; unsigned long at; }"
+        "static struct { int on, show, state; } cab_run = { 1, 0 }; static struct { int now, any; unsigned char done[16]; } cab_state; enum { CAB_ATTRACT = 1, CAB_IN_GAME }; static struct { unsigned request; unsigned long at; }"
         " cab_wait, cab_cur;",
         "static long now; static const char *stopped; static long out[N_CAB];",
         "static int lamps_checked(void) { return 1; } static void cabs_requests(void) {} static void cab_files_tick(void) {}",
+        "static void cab_state_tick(void) {} static int cab_state_others(void) { return 0; } static int cab_state_next(void) { return 0; }",
         "static void cabs_start(int s, unsigned r) { (void)s; (void)r; } static long cab_song_ms(void) { return now; }",
         "static void cabs_stop(const char *w) { stopped = w; }",
         "static void lamp_paint_as(int k, unsigned c, int *o, int l) { (void)o; (void)l; out[k] = (long)c; }",

@@ -3438,6 +3438,8 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  *   show <sound ids> <loop 0|1> <name>       a show, played whenever the game plays one of those sounds (a,b,c: the
  *                                            ids that start the song; 0: by name only, pm_cab_show); loop 1 = over
  *                                            and over while the sound plays
+ *   when <attract|game>                      PAD-2835: the show above plays in attract mode, or while a game is played,
+ *                                            with no sound of its own (`show 0 ...`): see STATE SHOWS below
  *   blades <fx> <ms> <a> <b> <rate> <blend>  a step of the blades' lane (fx: CX_NAMES; colours 0xRRGGBB)
  *   speakers <fx> <ms> <a> <b> <rate> <blend>   a step of the speaker lights' lane
  *   split <blades|speakers>                  PAD-2675: this lane's right side has steps of its own, blades_r / speakers_r
@@ -3482,7 +3484,14 @@ static unsigned cx_blend(const struct cx_step *st, const struct cx_step *prev, i
  * turn, a mode handing the music back). A voice the game re-uses still shows its last sound's count for a tick or two,
  * so the show takes the count only once it has moved off its first reading and advances with the game's clock (until
  * then, and on a port without the channel lines, its own clock from the request). No channel playing the request for
- * CAB_GONE_MS ends the show. */
+ * CAB_GONE_MS ends the show.
+ *
+ * STATE SHOWS (PAD-2835: a Spike 3 owner asked to change the lights of attract mode, which no sound starts): a show with
+ * a `when` line plays while the game is in that state, once it has been for CAB_STATE_MS, on its own clock. It is under
+ * every other show: a song's, or one a mode starts by name, takes the lights over and it comes back when that is over.
+ * Several for one state play in turn. loop 1 = it comes round again; 0 = once each time the state begins. Attract is the
+ * game's own word for it (the mode mask's attract bit, not the match's bits, as the attract flipper sounds read it), a
+ * game is pm_in_game: in a tilt, or the match, the lights are the game's. */
 static int str_starts(const char *s, const char *prefix);   /* below */
 #define CABS_MAX     128                      /* PAD-2637: 32 before the added songs had shows of their own */
 #define CAB_STEPS    128
@@ -3492,7 +3501,7 @@ static const char *const CABS_DIRS[] = { "/usr/local/padmode/", "/dump/" };   /*
 static const char *cabs_dir = "/dump/";
 #define CAB_SIDS     8
 #define CAB_LANES    6
-struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, split[2], tiers, n[CAB_LANES]; struct cx_step st[CAB_LANES][CAB_STEPS]; };
+struct cab_show { char name[32]; unsigned sid[CAB_SIDS]; int n_sid, loop, when, split[2], tiers, n[CAB_LANES]; struct cx_step st[CAB_LANES][CAB_STEPS]; };
 /* lanes 2 and 3 are the right sides of a split lane 0 and 1 (PAD-2675), 4 and 5 the bottom speakers of lanes 1 and 3
  * when they are apart from the top ones (PAD-2677) */
 static struct cab_show cabs[CABS_MAX];
@@ -3543,10 +3552,16 @@ static const struct pm_mode cab_owner = { "the card's expression light show", 0,
 #define CAB_GONE_MS  250
 #define CAB_RATE     44100u
 static struct {
-    int on, show, said, seen, locked;
+    int on, show, said, seen, locked, state;         /* state: a state show's (PAD-2835), 0 a song's or a mode's */
     unsigned request, first, last;                   /* the voice's first count, its count the tick before */
     unsigned long t0, last_t, seen_t;                /* the request's start; the tick before; a channel last seen */
 } cab_run;
+
+#define CAB_ATTRACT  1
+#define CAB_IN_GAME  2
+#define CAB_STATE_MS 1000
+#define CAB_STATE_SAID 40
+static struct { int now, turn, said, any; unsigned long since; unsigned char done[CABS_MAX]; } cab_state;
 
 /* the played-sample count of a voice of the channel playing `request`, or -1 (none plays it, or no channel lines) */
 static long cab_voice_count(unsigned request)
@@ -3766,7 +3781,7 @@ static int cab_src_of(const char *name, int n_left, int wide)
 }
 
 /* a lane's step at `el` ms into the show: its index (n = over), and the ms into it */
-static int cab_step_at(const struct cab_show *c, int lane, unsigned long el, unsigned *t, int *over)
+static int cab_step_at(const struct cab_show *c, int lane, unsigned long el, unsigned *t, int *over, int loop)
 {
     unsigned long total = 0, at;
     int i, n = c->n[lane];
@@ -3774,7 +3789,7 @@ static int cab_step_at(const struct cab_show *c, int lane, unsigned long el, uns
     *over = 0;
     if (!n) return -1;
     if (el >= total) {
-        if (!c->loop) { *over = 1; return n; }
+        if (!loop) { *over = 1; return n; }
         el %= total;
     }
     for (i = 0, at = 0; i < n; i++) {
@@ -3801,34 +3816,36 @@ static void cabs_stop(const char *why)
     if (!cab_run.on) return;
     cab_run.on = 0;
     cabs_release();
-    say("expression lights: show \"%s\" over (%s) after %lu ms", cabs[cab_run.show].name, why, pm_ms() - cab_run.t0);
+    if (!cab_run.state || (cab_state.said < CAB_STATE_SAID && ++cab_state.said)) say("expression lights: show \"%s\" over (%s) after %lu ms", cabs[cab_run.show].name, why, pm_ms() - cab_run.t0);
 }
 
-static void cabs_start_at(int show, unsigned request, unsigned long t0)
+static void cabs_start_at(int show, unsigned request, unsigned long t0, int state)
 {
+    int *said = state ? &cab_state.said : &cab_run.said, most = state ? CAB_STATE_SAID : 60;
     if (show < 0 || show >= n_cabs || !(can & PM_CAN_LAMPS) || !n_cab) return;
     if (cab_run.on) cabs_release();
     cab_run.on = 1;
     cab_run.show = show;
     cab_run.request = request;
+    cab_run.state = state;
     cab_run.t0 = cab_run.last_t = t0;
     cab_run.seen = cab_run.locked = 0;
     cab_run.first = cab_run.last = 0;
-    if (cab_run.said < 60 && ++cab_run.said)
+    if (*said < most && ++*said)
         say("expression lights: show \"%s\" (%d blade step(s), %d speaker step(s)%s) %s", cabs[show].name,
             cabs[show].n[0], cabs[show].n[1], cabs[show].loop ? ", over and over" : "",
-            request ? "with its sound" : "by name");
-    if (cab_run.said < 60 && (cabs[show].split[0] || cabs[show].split[1]))
+            state == CAB_ATTRACT ? "in attract mode" : state ? "while a game is played" : request ? "with its sound" : "by name");
+    if (*said < most && (cabs[show].split[0] || cabs[show].split[1]))
         say("expression lights:   left and right apart: %d blade step(s) and %d speaker step(s) for the right side",
             cabs[show].n[2], cabs[show].n[3]);
-    if (cab_run.said < 60 && cabs[show].tiers)
+    if (*said < most && cabs[show].tiers)
         say("expression lights:   top and bottom speakers apart: %d step(s) for the bottom, %d for the right bottom",
             cabs[show].n[4], cabs[show].n[5]);
 }
 
 static void cabs_start(int show, unsigned request)
 {
-    cabs_start_at(show, request, pm_ms());
+    cabs_start_at(show, request, pm_ms(), 0);
 }
 
 /* PAD-2637: 1 = `request` starts song `g` (its own list, not the one the bank files stand in) */
@@ -3908,7 +3925,7 @@ static void cab_file_plays(unsigned request, int got, unsigned long at)
     if (got) cab_last[request] = (unsigned char)got;
     cab_cur.request = request;
     cab_cur.at = at;
-    if (show >= 0) cabs_start_at(show, request, at);
+    if (show >= 0) cabs_start_at(show, request, at, 0);
     else if (cab_run.on && cab_run.request == request) cabs_stop("the file playing now has no show");
 }
 
@@ -3930,7 +3947,7 @@ static void cab_files_tick(void)
         }
         /* a song that goes round and moves on to its next file, with no request */
         if (!cab_cur.request || !(got = cab_ver_show(v, cab_cur.request)) || got == cab_last[cab_cur.request]) continue;
-        if (cab_run.on ? cab_run.request != cab_cur.request : cab_voice_count(cab_cur.request) < 0) continue;
+        if (cab_run.on && !cab_run.state ? cab_run.request != cab_cur.request : cab_voice_count(cab_cur.request) < 0) continue;
         cab_file_plays(cab_cur.request, got, at);
     }
     if (cab_wait.request && pm_ms() - cab_wait.at > CAB_WAIT_MS) {
@@ -3978,6 +3995,60 @@ static void cabs_requests(void)
     cabs_live = hits + vhits > 0;
 }
 
+/* PAD-2835: what the game is doing: in attract mode, in a game, or 0 neither (a tilt, the match, its start-up) */
+static int cab_state_read(void)
+{
+    unsigned mask;
+    if (!data("mode_mask")) return 0;
+    if (pm_in_game()) return CAB_IN_GAME;
+    mask = *(volatile const unsigned short *)(unsigned long)data("mode_mask");
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10))
+           && !(mask & (unsigned)pm_port_value("mode_mask_game_end", 0x88)) ? CAB_ATTRACT : 0;
+}
+
+/* 1 when another show of the state's is waiting its turn: the one playing then goes through its steps once */
+static int cab_state_others(void)
+{
+    int c;
+    for (c = 0; c < n_cabs; c++)
+        if (c != cab_run.show && cabs[c].when == cab_state.now && !cab_state.done[c]) return 1;
+    return 0;
+}
+
+/* the next show of the state's, started: 1, or 0 when it has none left to play */
+static int cab_state_next(void)
+{
+    int k, c;
+    for (k = 0; k < n_cabs; k++) {
+        c = (cab_state.turn + k) % n_cabs;
+        if (cabs[c].when != cab_state.now || cab_state.done[c]) continue;
+        cab_state.turn = c + 1;
+        cabs_start_at(c, 0, pm_ms(), cab_state.now);
+        return cab_run.on;
+    }
+    return 0;
+}
+
+/* every tick, before a show is painted: the state's show starts and stops with it */
+static void cab_state_tick(void)
+{
+    int now, c;
+    if (!cab_state.any) return;
+    now = cab_state_read();
+    if (now != cab_state.now) {
+        if (cab_run.on && cab_run.state)
+            cabs_stop(now == CAB_IN_GAME ? "a game started" : now ? "the game is back in attract mode"
+                      : cab_state.now == CAB_ATTRACT ? "attract mode is over" : "the game is over, or tilted");
+        cab_state.now = now;
+        cab_state.since = pm_ms();
+        cab_state.turn = 0;
+        for (c = 0; c < n_cabs; c++) cab_state.done[c] = 0;
+        return;
+    }
+    if (!now || cab_run.on || cab_wait.request || pm_ms() - cab_state.since < CAB_STATE_MS) return;
+    cab_state_next();
+}
+
 /* every tick: a show a song started, its lanes painted, its end */
 static void cabs_tick(void)
 {
@@ -4002,6 +4073,7 @@ static void cabs_tick(void)
             cabs_start(cab_of_req[pend] - 1, pend);
     }
     if (n_cab_ver) cab_files_tick();
+    cab_state_tick();                                    /* PAD-2835 */
     if (!cab_run.on) return;
     c = &cabs[cab_run.show];
     if ((at = cab_song_ms()) < 0) {                      /* its song stopped */
@@ -4011,10 +4083,16 @@ static void cabs_tick(void)
     el = (unsigned long)at;
     for (lane = 0; lane < CAB_LANES; lane++) {
         int used = lane < 2 || (lane < 4 ? c->split[lane - 2] : c->tiers && (lane == 4 || c->split[1]));
-        idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane]);
+        idx[lane] = cab_step_at(c, lane, el, &t[lane], &over[lane], c->loop && !(cab_run.state && cab_state_others()));
         if (used && idx[lane] >= 0 && !over[lane]) live = 1;
     }
-    if (!live) {
+    if (!live && cab_run.state) {                        /* PAD-2835: the state's next show, on this same tick */
+        if (!c->loop) cab_state.done[cab_run.show] = 1;
+        if (!cab_state_next()) { cabs_stop("its steps are over"); return; }
+        c = &cabs[cab_run.show];
+        for (lane = 0; lane < CAB_LANES; lane++)
+            idx[lane] = cab_step_at(c, lane, 0, &t[lane], &over[lane], 0);
+    } else if (!live) {
         cabs_stop("its steps are over");
         return;
     }
@@ -4046,8 +4124,8 @@ int pm_cab_show(const char *name)
 
 int pm_cab_show_stop(void)
 {
-    int was = cab_run.on;
-    cabs_stop("a mode stopped it");
+    int was = cab_run.on && !cab_run.state;              /* PAD-2835: attract's or the game's own show is not a mode's */
+    if (was) cabs_stop("a mode stopped it");
     return was;
 }
 
@@ -4249,8 +4327,14 @@ static void cabs_arm(void)
             while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
             str_copy(x->name, sizeof x->name, s, (unsigned)(e - s));
             for (f = 0; f < CAB_LANES; f++) x->n[f] = 0;
-            x->split[0] = x->split[1] = x->tiers = 0;
+            x->split[0] = x->split[1] = x->tiers = x->when = 0;
             c = n_cabs++;
+            continue;
+        }
+        if (c >= 0 && str_starts(s, "when ")) {          /* PAD-2835 */
+            s += 5;
+            cabs[c].when = str_starts(s, "attract") ? CAB_ATTRACT : str_starts(s, "game") ? CAB_IN_GAME : 0;
+            if (cabs[c].when) cab_state.any = 1;
             continue;
         }
         if (c >= 0 && str_starts(s, "split ")) {         /* PAD-2675 */
@@ -4302,7 +4386,10 @@ static void cabs_arm(void)
         n_cabs = 0;
         return;
     }
-    if (!fn("sound_worker") || !(worker_hooked || (worker_hooked = hook(fn("sound_worker"), on_sound_worker))))
+    if (cab_state.any && !data("mode_mask"))
+        say("expression lights: this port does not say when the game is in attract mode - those shows never start");
+    for (i = 0, k = 0; i < n_cabs; i++) k |= !cabs[i].when;      /* PAD-2835: only state shows need no sound */
+    if (k && (!fn("sound_worker") || !(worker_hooked || (worker_hooked = hook(fn("sound_worker"), on_sound_worker)))))
         say("expression lights: no sound_worker on this port - the %d show(s) play by name only", n_cabs);
     say("expression lights: %d show(s) of the card's over %d cabinet light(s)%s", n_cabs, n_cab,
         cabs_only ? " (only)" : "");

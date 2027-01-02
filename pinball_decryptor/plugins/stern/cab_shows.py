@@ -46,6 +46,9 @@ RIGHT = {"blades": "blades_r", "speakers": "speakers_r"}
 #: gives them steps of their own keeps the bottom one's under these keys, and ``speakers`` / ``speakers_r`` are then the
 #: top one's. ``speakers_rb`` (right bottom) is there exactly when both ``speakers_r`` and ``speakers_b`` are.
 BOTTOM = {"speakers": "speakers_b", "speakers_r": "speakers_rb"}
+#: PAD-2835: what a show plays with when it is not a song (``when``; absent: its song, ``slot``): the runtime's state
+#: shows, under every song's own. One state's shows play in turn.
+WHEN = {"attract": "Attract mode", "game": "While a game is played"}
 #: every key a list of steps can have, in the runtime's order (its lanes 0 to 5)
 STEP_KEYS = LANES + tuple(RIGHT.values()) + tuple(BOTTOM.values())
 
@@ -189,7 +192,12 @@ def norm_show(s):
     slot = s.get("slot")
     # a sound-bank record's idx, or PAD-1379 a music bank's song (sound_modes.bank_slot_key: below zero)
     slot = slot if isinstance(slot, int) and not isinstance(slot, bool) and slot >= -(1 << 32) else None
+    when = s.get("when") if s.get("when") in tuple(WHEN) else None      # PAD-2835
+    if when:
+        slot = None
     out = {"name": str(s.get("name") or "").strip()[:NAME_MAX] or "Show", "slot": slot, "loop": bool(s.get("loop"))}
+    if when:
+        out["when"] = when
     for lane in lanes_of(s):
         out[lane] = [norm_step(x) for x in (s.get(lane) if isinstance(s.get(lane), list) else [])][:STEPS_MAX]
     if "speakers_r" in out and "speakers_b" in out and "speakers_rb" not in out:
@@ -421,7 +429,8 @@ def copy_shows(shows, same_title, names, room, source_label="its game", most=SHO
     project's *shows* made ready for this one. ``(copied, left)``: the copies, named apart from *names* (the shows
     this project has) and at most *room* of them, and ``[(name, why)]`` for those left behind. Steps are colours and
     patterns over a lane, so they play on any cabinet; a show's song is its own project's sound, so on another game
-    (*same_title* false) a copy plays with no song until one is picked, and a show playing the game's own frames
+    (*same_title* false) a copy plays with no song until one is picked (one for attract mode or a game, ``when``, has
+    none to lose), and a show playing the game's own frames
     (:func:`uses_game`) cannot go to another game at all. *most*: how many shows a project of this game takes."""
     copied, left, taken = [], [], set(names)
     for s in shows:
@@ -442,6 +451,14 @@ def copy_shows(shows, same_title, names, room, source_label="its game", most=SHO
     return copied, left
 
 
+def played_words(shows):
+    """PAD-2835: what starts *shows*, for a Write's log: ``"2 with their song, 1 in attract mode"``."""
+    n = {w: sum(1 for s in shows if s.get("when") == w) for w in (None, *WHEN)}
+    words = ((None, "with %s song" % ("its" if n[None] == 1 else "their")), ("attract", "in attract mode"),
+             ("game", "while a game is played"))
+    return ", ".join("%d %s" % (n[w], text) for w, text in words if n[w])
+
+
 def length_ms(show):
     """The show's length: its longest lane's."""
     return max([sum(st["ms"] for st in show.get(lane) or []) for lane in lanes_of(show)] + [0])
@@ -453,8 +470,10 @@ def problems(show, slots=None, requests=None, files=None):
     out = []
     if not any(show[lane] for lane in lanes_of(show)):
         out.append("It has no steps: the game's own show plays.")
-    if show["slot"] is None:
-        out.append("It plays with no song: pick the song it goes with.")
+    if show.get("when"):
+        pass                                            # PAD-2835: attract mode, or a game: no song to have
+    elif show["slot"] is None:
+        out.append("It plays with no song: pick what it plays with.")
     elif slots is not None and show["slot"] not in slots:
         out.append("Its song is not one of this project's sounds any more.")
     elif files is not None and ver_now(show, files) is None:
@@ -487,7 +506,8 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
     cabinet's lights' source light in it, -1 none); a show playing one not there is left out. PAD-2637: a show of a file
     the owner added to its song (``ver``, resolved over *files*, :func:`song_files`) is a ``show 0`` that only the
     ``file`` lines after the shows start, each naming a recording of the song by what *sounds* (the card's
-    ``sounds.cfg`` text) plays it by (:func:`recordings`); one whose file is not on the card is left out. Returns
+    ``sounds.cfg`` text) plays it by (:func:`recordings`); one whose file is not on the card is left out. PAD-2835: a
+    show for attract mode or a game (``when``) is a ``show 0`` with a ``when`` line. Returns
     (text, [skipped names])."""
     lines = ["# PAD-1040: the card's expression light shows (pad_mode_runtime.c \"SONG SHOWS\")"]
     if only:
@@ -500,7 +520,7 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
         sids = list(sids_of.get(s["slot"], ())) if s["slot"] is not None else []
         game_ok = all(st["req"] in reqs for lane in lanes_of(s) for st in s[lane] if st["fx"] == GAME)
         rec_ok = all(r in (recs or {}) for r in recs_of(s))
-        if not sids or not any(s[lane] for lane in lanes_of(s)) or not game_ok or not rec_ok:
+        if not (sids or s.get("when")) or not any(s[lane] for lane in lanes_of(s)) or not game_ok or not rec_ok:
             skipped.append(s["name"])
             continue
         if s.get("ver"):
@@ -531,8 +551,11 @@ def cfg_text(shows, sids_of, only, stock=None, recs=None, sounds="", files=None)
         if s.get("ver"):
             vers.setdefault((s["slot"], s["ver"]), n_shows)
         n_shows += 1
-        lines.append("show %s %d %s" % ("0" if s.get("ver") else ",".join(str(x) for x in sids), 1 if s["loop"] else 0,
+        by_sound = not (s.get("ver") or s.get("when"))
+        lines.append("show %s %d %s" % (",".join(str(x) for x in sids) if by_sound else "0", 1 if s["loop"] else 0,
                                         s["name"]))
+        if s.get("when"):                                # PAD-2835
+            lines.append("when %s" % s["when"])
         for lane in LANES:
             if RIGHT[lane] in lanes_of(s):               # PAD-2675: its right side plays the _r steps
                 lines.append("split %s" % lane)

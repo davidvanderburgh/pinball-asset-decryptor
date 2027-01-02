@@ -94,7 +94,8 @@ def test_the_sdk_declares_it_and_the_runtime_watches_every_clip_call():
     for call in ("sv_sf = 1, sv_hook()", 'hook(fn("clip_play"), sf_on_clip_play)', 'hook(fn("layer_video"), sf_on_layer)'):
         assert call in src
     kit = (SDK / "examples" / "intricate_kit.h").read_text(encoding="utf-8")
-    assert "m->film = pm_start_film();" in kit
+    assert "m->film = kit_menu_waits(m);" in kit             # PAD-2829: the film, or the saved progress question
+    assert "return m->first ? pm_start_film() : pm_start_busy();" in kit
 
 
 def test_every_port_naming_its_films_names_real_words():

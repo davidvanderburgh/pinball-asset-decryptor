@@ -87,7 +87,8 @@ class PlayOptionsTab(TabService):
         modes = self._modes()
         project = modes.project() if modes is not None else ""
         if modes is not None:
-            for name in ("_publish_handicap", "_publish_comp", "_publish_timed", "_publish_idle", "_publish_ask", "_publish_wifi_qr", "_publish_access",
+            for name in ("_publish_handicap", "_publish_comp", "_publish_timed", "_publish_idle",
+                         "_publish_ask", "_publish_wifi_qr", "_publish_access",
                          "_publish_coop"):
                 try:
                     with one_look():

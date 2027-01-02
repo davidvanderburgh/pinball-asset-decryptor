@@ -197,7 +197,10 @@ uint64_t pm_score_add(unsigned p, uint64_t v)
 }
 uint64_t pm_shot(const char *name)
 {
+    /* PAD-2829: HARNESS_NO_BUTTON_SHOTS=1 is a game whose cabinet buttons are no shots (most Spike 3 builds) */
+    const char *e = getenv("HARNESS_NO_BUTTON_SHOTS");
     int i;
+    if (e && e[0] == '1' && strstr(name, "button")) return 0;
     for (i = 0; i < N_SHOTS; i++)
         if (!strcmp(SHOTS[i].name, name)) return SHOTS[i].mask;
     return 0;
@@ -1236,13 +1239,22 @@ static void sg_tick(void)
 }
 
 /* PAD-1404: a menu's buttons held back from the game - "BTNHIDE <shots> <mode>" each time the ask changes */
+static uint64_t btnhide_had;
 int pm_button_hide(uint64_t shots)
 {
-    static uint64_t had;
-    if (had != shots)
+    if (btnhide_had != shots)
         printf("%6lu BTNHIDE %llx %s\n", now_ms, (unsigned long long)shots, current && current->name ? current->name : "?");
-    had = shots;
+    btnhide_had = shots;
     return shots ? 4 : 0;
+}
+/* PAD-2829: the same by the buttons pm_input reads - "BTNHIDE input <which> <mode>" */
+int pm_input_hide(unsigned which)
+{
+    if (btnhide_had != (which ? 1ull << 63 | which : 0))
+        printf("%6lu BTNHIDE input %x %s\n", now_ms, which, current && current->name ? current->name : "?");
+    btnhide_had = 1ull << 63 | which;
+    if (!which) btnhide_had = 0;
+    return which ? 4 : 0;
 }
 /* PAD-503: a lit mode's claim on its shot - "LITCLAIM <shots> <mode>" each time a mode's claim changes */
 int pm_lit_claim(uint64_t shots)

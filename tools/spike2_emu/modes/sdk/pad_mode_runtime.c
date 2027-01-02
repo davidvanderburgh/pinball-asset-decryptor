@@ -27570,19 +27570,18 @@ static int btn_hide_ids(uint64_t shots, unsigned *ids, int cap)
     return n;
 }
 
-int pm_button_hide(uint64_t shots)
+/* hold the `n` switches in `ids` back; `asked`: what was asked for, told in the log once for each */
+static int btn_hide_set(const unsigned *ids, int n, uint64_t asked)
 {
     static uint64_t said;
     static int said_no;
-    unsigned ids[N_BUTTON_IDS];
-    int n, k, can;
-    if (!shots) {
+    int k, can;
+    if (!asked) {
         if (btn_hide_n) say("button hide: off - the game sees the buttons again from their next press or release");
         btn_hide_n = 0;
         said = 0;
         return 0;
     }
-    n = btn_hide_ids(shots, ids, N_BUTTON_IDS);
 #if PM_A64
     can = edge_hooked;                       /* PAD-1673: the 64-bit edge point's hider */
 #else
@@ -27591,7 +27590,7 @@ int pm_button_hide(uint64_t shots)
     if (!n || !can || !pm_in_game()) {
         btn_hide_n = 0;
         if (!said_no++)
-            say("button hide: %s", !n ? "no button shot of this card's buttons.cfg in the mask"
+            say("button hide: %s", !n ? "no button of this card's buttons.cfg was asked for"
                 : !can ? "this framework generation's switch drain is not traced - the game sees the buttons too"
                 : "not in a game");
         return 0;
@@ -27599,13 +27598,29 @@ int pm_button_hide(uint64_t shots)
     for (k = 0; k < n; k++) btn_hide_id[k] = ids[k];
     btn_hide_at = pm_ms();
     btn_hide_n = n;
-    if (shots != said) {
-        said = shots;
+    if (asked != said) {
+        said = asked;
         say("button hide: switches %u %u %u %u (of %d) held back from the game while the mode asks", ids[0],
             n > 1 ? ids[1] : 0u, n > 2 ? ids[2] : 0u, n > 3 ? ids[3] : 0u, n);
     }
     for (k = 0; k < n; k++) edge_take_held(ids[k]);  /* one already held as the menu opened */
     return n;
+}
+
+int pm_button_hide(uint64_t shots)
+{
+    unsigned ids[N_BUTTON_IDS];
+    return btn_hide_set(ids, shots ? btn_hide_ids(shots, ids, N_BUTTON_IDS) : 0, shots);
+}
+
+/* PAD-2829: the same by the buttons pm_input reads, for a build whose buttons are no shots */
+int pm_input_hide(unsigned which)
+{
+    unsigned ids[PM_BTN_N];
+    int k, n = 0;
+    for (k = 0; k < PM_BTN_N; k++)
+        if ((which >> k & 1u) && in_id[k]) ids[n++] = in_id[k];
+    return btn_hide_set(ids, n, which ? 1ull << 63 | which : 0);
 }
 
 /* PAD-1656: the input block's step, before the modes' ticks (on_tick) */
@@ -45920,11 +45935,15 @@ static void sv_ask_tick(void)
     n = go >= 0 ? event_count(go) : 0;
     if (n != sv_overs || (go < 0 && !up)) sv_over = 1;
     sv_overs = n;
+    if (sv_over == 1 && !pm_in_game()) sv_over = 2;     /* (the player stays up past the game over on some titles: what a mode
+                                                           saves then is still that game's) */
     n = gs >= 0 ? event_count(gs) : 0;
-    if (n != sv_games || (sv_over && up)) sv_game_begins();     /* (either may come first: nobody has answered yet) */
+    if (n != sv_games || (sv_over == 2 && up && pm_in_game())) {     /* (either may come first: nobody has answered yet) */
+        sv_game_begins();
+        if (up) sv_over = 0;
+    }
     sv_games = n;
     if (!up) return;
-    sv_over = 0;
     gen = sv_gen;
     n = bs >= 0 ? event_count(bs) : 0;
     if (n != sv_balls || up != sv_up) sv_ball = 1;

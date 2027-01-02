@@ -6,7 +6,7 @@
 #   TAG=<name> [SECS=300] bash menuproof.sh
 #
 # Steps: open (both flipper buttons, let go one after the other), L / R (a flipper button), A (Action), S (Start), hold
-# (both flippers together), coin, w<seconds>, shot:<name> (the glass, to $OUT/<name>.png), until:<regex> (a line of the
+# (both flippers together), coin, w<seconds>, store (what the modes saved, PAD-2829), shot:<name> (the glass, to $OUT/<name>.png), until:<regex> (a line of the
 # runtime's log, 60 s at most), set:<address>:<value> (a setting's live value, menuproof.py's LIVE_<key>), film:<name>:<seconds> (every frame of that long, to $OUT/<name>/, while the next steps run), drain, plunge.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); REPO=$(cd "$HERE/../../.." && pwd); S3=$REPO/tools/spike3_emu
@@ -56,6 +56,7 @@ play() {
       coin) $P coin "$SLOT" "${COINS:-4}" > /dev/null 2>&1; sleep 2 ;;
       drain|plunge) say "$($P "$s" "$SLOT" 2>&1 | tail -1)"; sleep 2 ;;
       w*) sleep "${s#w}" ;;
+      store) cp "$SD/connectivity.up/dump/pad_saved_progress" "$OUT/store.txt"; say "$(tr '\n' ';' < "$OUT/store.txt")" ;;
       until:*) for k in $(seq 1 240); do grep -aqE "${s#until:}" "$L" && break; sleep 0.25; done; say "seen: $(grep -aE "${s#until:}" "$L" | tail -1 | cut -c1-170)" ;;
       set:*) IFS=: read -r _ at v <<< "$s"; say "$(poke "$at" "$v")" ;;
       shot:*) sleep 0.7; f=$(last); [ -n "$f" ] && cp "$f" "$OUT/${s#shot:}.png" ;;

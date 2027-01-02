@@ -1020,6 +1020,10 @@ int pm_lit_claim(uint64_t shots);
  * themselves still flip (the node boards fire them). The number of switches held back; 0 = none (no button shot in
  * `shots`, not in a game, or a build whose switch drain the runtime cannot hide from: the game sees them too). */
 int pm_button_hide(uint64_t shots);
+/* PAD-2829: the same hold for a game that gives its flipper buttons no shots (most Spike 3 builds): `which` is the
+ * buttons pm_input() reads, 1u << PM_BTN_LEFT and so on. Renewed every tick, ended by pm_input_hide(0) and answered
+ * just as pm_button_hide is (there is one hold: the last of the two asked is the one that stands). */
+int pm_input_hide(unsigned which);
 
 /* ---- PAD-1656: the cabinet buttons as levels (MODE_SDK.md "The buttons right now") ---------------------------------
  * The button shots above say that something happened; a game played on the screen (a video mode) asks what the

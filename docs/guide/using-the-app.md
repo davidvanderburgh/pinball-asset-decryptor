@@ -1122,6 +1122,17 @@ Every player gets the same minutes of play, however often they drain.
 - **Change the minutes at the machine** with TIMED GAME in the service menu.
 - **Scores** of a timed game stay off the game's high scores and off Insider Connected. The score feed calls it a timed game, so League night and the mode leaderboards leave it out.
 
+### Ask about saved progress (Stern Spike 2 and 3)
+
+Custom modes can keep a player's progress between games, such as a story's
+chapter. This asks each player whether to use theirs.
+
+- **Make a mode that saves.** On the Modes tab, give a variable the reset **never: saved, each player's**. A player logged in to Insider Connected keeps their own progress. Everyone else's belongs to their player number.
+- **Switch the question on.** Tick **Ask about saved progress** on the Play options tab, then Write. It is off by default, and the option shows only when one of your modes saves progress.
+- **At the machine,** the question comes up at each player's first ball if they have something saved. Step with a flipper button, then press Start or the Action button. Launching the ball picks the answer shown.
+- **YES** carries on from what is saved. It is the answer shown first, and the one taken after 15 seconds.
+- **NO** starts that player from the beginning for this game. What was saved stays, and the next game asks again.
+
 ### Captions (Stern Spike 2 and 3)
 
 **Captions**, on the Play options tab, puts each callout's words on the game's

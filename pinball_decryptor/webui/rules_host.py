@@ -292,7 +292,8 @@ class RulesHost:
                 return house_rules.UNSURE % name, True, ""
             now = res["now"]
             text = ("%s already plays by %s." if res["status"] == "same" else
-                    "%s plays by %s now." + ("" if res.get("live") else " Its game is starting again.")) % (name, one["name"])
+                    "%s plays by %s now." if res.get("live") else
+                    "%s plays by %s now. Its game is starting again.") % (name, one["name"])
             if res["lacks"]:
                 text += " This game has no setting for: %s." % ", ".join(res["lacks"])
             return "", False, text

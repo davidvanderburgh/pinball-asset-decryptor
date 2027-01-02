@@ -96,6 +96,7 @@ if [ -n "$JJP_STALE" ]; then
         mountpoint -q "$m" && umount -l "$m" 2>/dev/null
     done
     rm -f "$BASE"/sda*.raw "$BASE/sda3.id"
+    rm -rf "$BASE"/edits[0-9]*      # a project's changes over it (PAD-2785)
 fi
 
 # ROOT ONLY (2026-09-15).  The JJP menu program links against a handful of the

@@ -49,9 +49,11 @@ from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
                               RawDeviceFile, _disk_offline_for_write,
                               _locked_volumes, format_size, is_device_path,
                               system_disk_refusal)
+from ...core import staged_originals
 from ...core.staged_originals import ORIG_DIR
 from ...core.transcribe import CALLOUTS_CSV
 from ..williams import wpc_extract
+from .wpc_pictures import PICTURES_DIR as _PICTURES_DIR
 from .formats import (detect_game, find_card_layout, find_data_partition,
                       find_game_partition, is_img_file, open_card,
                       read_mbr_partitions)
@@ -489,6 +491,12 @@ class ExtractPipeline(BasePipeline):
                 "\"Decode DMD scenes\" checkbox on the Extract tab to "
                 "enable).", "info")
 
+        # PAD-2782: the same ROM's pictures for the Images tab, one pixel a
+        # dot; these Write does put back.  In the baseline, so before it.
+        from . import wpc_pictures
+        pictures = wpc_pictures.extract(self.output_dir, self._log,
+                                        self._progress, self._check_cancel)
+
         self._set_phase(4)
         self._log("Generating baseline checksums...", "info")
         # Skip the dmd/ subtree -- its files are derived from the WPC
@@ -504,8 +512,15 @@ class ExtractPipeline(BasePipeline):
         wpc_text.extract_text(self.output_dir, self._log)
 
         dmd_help = ""
-        if dmd_results is not None:
+        if pictures:
             dmd_help = (
+                f"\nPictures:       {pictures}"
+                f"\n  {wpc_pictures.PICTURES_DIR}/*.png — every picture and "
+                f"animation frame of the dot-matrix display, one pixel a dot. "
+                f"Change them on the Images tab and Write puts them in the "
+                f"game.")
+        if dmd_results is not None:
+            dmd_help += (
                 f"\nDMD scenes:     {dmd_results['scenes']}"
                 f"\nAnimations:     {dmd_results['animations']}"
                 f"\nFonts:          {dmd_results['fonts']}"
@@ -1021,7 +1036,8 @@ class WritePipeline(BasePipeline):
             if os.path.isdir(folder) and any(fn.endswith(".mode") for fn in os.listdir(folder)):
                 mode_dir, port = folder, M.load_port(label)
         try:
-            mk.refresh(self.assets_dir, mode_dir, port, log=self._log)
+            mk.refresh(self.assets_dir, mode_dir, port, log=self._log,
+                       card_rom=lambda p: staged_originals.pristine_path(self.assets_dir, p))
         except mk.Refused as e:
             raise PipelineError("Write", f"{e}. Nothing was written; the "
                                 f"original image is unchanged.")
@@ -1072,10 +1088,19 @@ class WritePipeline(BasePipeline):
         # PAD-2162: the project's custom modes, built into pad_mods/ (and their
         # preload line into launch.sh) the same way; none clears an earlier build's.
         self._put_custom_modes()
-        # PAD-2159: the Text tab's edits into the game ROM, before the diff
-        from . import wpc_text
+        # PAD-2782, PAD-2159: the Images tab's display pictures and then the
+        # Text tab's edits into the game ROM, before the diff
+        from . import wpc_pictures, wpc_text
         try:
-            n_text = wpc_text.apply_text_edits(self.assets_dir, self._log)
+            n_pics, rebuilt = wpc_pictures.apply(self.assets_dir, self._log)
+        except (OSError, ValueError) as e:
+            raise PipelineError("Pictures", f"{e}. Nothing was written; the "
+                                f"original image is unchanged.")
+        if n_pics:
+            self._log(f"Pictures: {n_pics} put into the game ROM", "success")
+        try:
+            n_text = wpc_text.apply_text_edits(self.assets_dir, self._log,
+                                               rebuilt)
         except (OSError, ValueError) as e:
             raise PipelineError("Text", f"{e}. Nothing was written; the "
                                 f"original image is unchanged.")
@@ -3199,6 +3224,9 @@ def _diff_assets(assets_dir, baseline, log=None):
     consumed_on_disk = set()  # rel paths already accounted for by baseline
     for rel, orig_md5 in baseline.items():
         rel_norm = rel.replace("\\", "/")
+        # the display pictures are in the game's ROM by now (wpc_pictures)
+        if rel_norm.startswith(_PICTURES_DIR + "/"):
+            continue
         # Skip baseline entries that live under a `<bnk>/` decoded
         # subdir -- their .bnk parent now reflects any edits.
         if rel_norm in jps_subdir_files:
@@ -3271,7 +3299,8 @@ def _diff_assets(assets_dir, baseline, log=None):
     # ``pad_mods/`` holds C the Write compiles for the machine (PAD-877): its
     # sources never ship, the libraries built from them do.  ``modes/`` holds
     # the project's video modes (PAD-1676): built into pad_mods/, never shipped.
-    _skip_top = (set(_DERIVED_SUBDIRS) | {ORIG_DIR} | set(NON_ASSET_DIRS)
+    _skip_top = (set(_DERIVED_SUBDIRS) | {ORIG_DIR, _PICTURES_DIR}
+                 | set(NON_ASSET_DIRS)
                  | {M.MODS_DIR, VM.MODES_DIR})
     # PAD-2159: the Text tab's text/strings.tsv is the app's, not the game's
     # (unless the game ships a text/ folder of its own)

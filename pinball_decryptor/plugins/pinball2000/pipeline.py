@@ -287,6 +287,12 @@ def write_zip(source, chip_set, changed, output):
     bytes}``) in it, or a new one of the chips when *source* is no zip."""
     files = {chip_set.chips[kind].name: chip_set.chips[kind].file_bytes(data)
              for kind, data in changed.items()}
+    replace_in_zip(source, files, output, chip_set)
+
+
+def replace_in_zip(source, files, output, chip_set=None):
+    """*output*: the zip *source* with *files* ``{name: bytes}`` in the place
+    of its own, or a new one of the chips of *chip_set* when it is no zip."""
     part = output + ".part"
     try:
         with zipfile.ZipFile(_lp(part), "w", zipfile.ZIP_DEFLATED) as out:

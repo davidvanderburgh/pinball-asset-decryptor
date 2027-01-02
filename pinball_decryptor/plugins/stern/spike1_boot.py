@@ -2,8 +2,8 @@
 by tools/padvm/s1/s1_boot.c. tools/spike1_emu/mks1multi.py puts it on a card beside the versions.
 
 The compiled menu fits one stock program only (it is linked against that program's own functions), so it ships ready
-made, one per title, in tools/spike1_emu/boot/, and a card is built without a compiler. After a change to s1_boot.c or
-pb_menu.h: ``python -m pinball_decryptor.plugins.stern.spike1_boot <folder of the stock cards>``."""
+made, one per title, in tools/spike1_emu/boot/, and a card is built without a compiler. After a change to s1_boot.c,
+pb_menu.h or pb_sound.h: ``python -m pinball_decryptor.plugins.stern.spike1_boot <folder of the stock cards>``."""
 import glob
 import hashlib
 import json
@@ -14,6 +14,7 @@ from . import spike1_video_modes as S1
 
 HOOKS = ("_Z42sys_node_board_device_switch_update_inputshPKh=pad_update_inputs",
          "_ZL23sys_display_exec_threadPv:__libc_write=pad_panel_write", S1.TRANSFER + "=pad_transfer")
+AMP = ("_Z9amp_writePvS_i", "_Z9amp_writePvi")      # the sound thread's: WWE's takes one pointer less
 READY = os.path.join(S1._REPO, "tools", "spike1_emu", "boot")
 
 
@@ -62,7 +63,11 @@ def build_blob(title, game_elf, out, work, chain=None):
 
 def build_host(title, game_elf, out):
     """``out``: the title's stock program ``game_elf`` with the menu in it. Returns s1grow's summary."""
-    return _s1grow().grow(game_elf, blob(title), HOOKS, out, entry="pad_start")
+    s1grow = _s1grow()
+    with open(game_elf, "rb") as f:
+        has = s1grow.symbols(f.read())
+    amp = tuple(name + ":__libc_write=pad_i2s_write" for name in AMP if name in has)
+    return s1grow.grow(game_elf, blob(title), HOOKS + amp, out, entry="pad_start")
 
 
 def main(argv):

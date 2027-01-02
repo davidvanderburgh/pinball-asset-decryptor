@@ -181,7 +181,7 @@ function MenuCard({ s, w, busy }) {
   const silent = w.sound === false;
   const words = !!w.words_only;
   const footer = html`<${Button} onClick=${() => call("multiboot.menu_settings")} disabled=${busy}>Menu settings…<//>
-    <span class="small muted grow mb-foot-hint">${words ? "START on the machine boots the version shown."
+    <span class="small muted grow mb-foot-hint">${words ? "Select plays the confirm sound. START on the machine boots the version shown."
       : silent ? "Select in the preview holds the LOADING frame, as the machine will. This menu has no sound."
       : "Select in the preview plays the confirm sound and holds the LOADING frame, as the machine will."}</span>`;
   return html`<${Card} cls="mb-menu" title="Boot menu" sub=${words ? "as it shows on the machine's dots" : "drawn by the selector itself, redrawn on every change"} footer=${footer}>
@@ -191,7 +191,7 @@ function MenuCard({ s, w, busy }) {
     <div class="row wrap mb-strip">
       <div class="row mb-flips" onKeyDown=${flipKeys}>
         <${Button} size="sm" disabled=${!s.flippers} title=${w.flipper_tip} onClick=${() => call("multiboot.flip", -1)}>${w.flip_left || "◂ Left flipper"}<//>
-        ${words ? null : html`<${Button} size="sm" title=${w.select_tip} onClick=${() => call("multiboot.press_select")}>Select<//>`}
+        <${Button} size="sm" title=${w.select_tip} onClick=${() => call("multiboot.press_select")}>Select<//>
         <${Button} size="sm" disabled=${!s.flippers} title=${w.flipper_tip} onClick=${() => call("multiboot.flip", 1)}>${w.flip_right || "Right flipper ▸"}<//>
       </div>
       <span class="grow"></span>

@@ -3,8 +3,9 @@
 Several versions of one Spike 1 game on one SD card, and a menu on the dot display at power-up: the flippers choose,
 START boots, the countdown boots the version played last. `mks1multi.py` writes the card.
 
-STATUS: proven on the rig with a card built from Game of Thrones LE 1.37 and a changed copy of it. The other six titles
-have a menu host that builds from their stock program. Not run on a real machine.
+STATUS: proven on the rig, sounds included, with a card built from each of the seven titles and a second copy of it: Game
+of Thrones, Kiss, Whoa Nellie, WWE, Can Crusher, Ghostbusters and Primus. Not run on a real machine. The rig has no
+amplifier, so the volume following the operator's setting is from the program, not heard.
 
 ## What starts what
 
@@ -25,8 +26,23 @@ that was playing; the menu comes back at the next power-up. Anything that fails 
     /games/pad_boot/first        the first version's folder
     /games/pad_boot/images.conf  titles, heading, countdown
     /games/pad_boot/build.json   what PAD built it from (inspect reads it)
+    /games/pad_boot/media/       the menu's sounds: WAV files and media.json
     /games/pad_boot/files/<v>/   another version
     /data/pad_boot/<v>/nv        its settings and scores, a copy of the first's when it first runs
+
+## Sounds (PAD-2794)
+
+Music under the list, one per version if wanted, a click when the choice moves and a sound when one is chosen. They are
+made and written the way the other makers' are (`mks1multi.py media`, then `--media-dir`), and mixed by
+`core/video_mode/engine/pb_sound.h`, which the Chicago Gaming menu shares. The host takes the place of what its program
+sends to the amplifier (16-bit stereo, 44100 Hz), so the program's own sounds are not heard while the menu is up. A
+missing or bad file is silent; the menu comes up all the same.
+
+The amplifier's volume is one of the program's settings. The host runs on a copy, in memory, of the settings of the
+version played last, so the menu is as loud as the operator set that one and cannot change any version's settings. The
+tab's own volume goes on top: at 100 a file plays as it is, which is about as loud as the games.
+
+To hear it on the rig without a speaker, put a reader on `$S1_WORK/audio.fifo`.
 
 ## Limits
 

@@ -369,6 +369,12 @@ def _mode_video_mode(mfr):
     return importlib.util.find_spec("pinball_decryptor.plugins.%s.video_modes" % mfr.key) is not None
 
 
+def _video_mode_words(mfr):
+    """A video mode from a sentence (PAD-2783): on the Video Modes tab itself, so wherever that tab is."""
+    from pinball_decryptor.webui.window import WebWindow
+    return any(getattr(mfr.capabilities, f, False) for f in WebWindow.VIDEO_MODE_FLAGS)
+
+
 def _longer_sounds(mfr):
     c = mfr.capabilities
     return bool(c.replace_audio and (mfr.audio_grows() or not mfr.audio_forces_length_match()))
@@ -520,6 +526,7 @@ CORE_ROWS = [
     ("Save and load modes as a file", _mode_tool("mode_files")),       # PAD-2485 every maker with modes
     ("Copy a mode to another game", _mode_tool("mode_files")),         # PAD-2485
     ("Write a mode from a sentence", _core("mode_writer")),     # PAD-2607 Stern Spike 2 and 3, PAD-2630 the rest
+    ("Make a video mode from a sentence", _video_mode_words),     # PAD-2783 every maker with the Video Modes tab
     ("Practice mode", _core("practice")),       # PAD-2004 Stern, PAD-2132 JJP, Spooky, PB, PAD-2357 BoF, AP, DP
     ("Game controller", _core("gamepad", "supports")),   # PAD-2464 Stern Spike 2, PAD-2528 the rest
     ("Inactivity pauses timers", _core("idle_pause")),   # PAD-1022 Stern Spike 2, PAD-2164 JJP, Spooky, PB
@@ -618,6 +625,7 @@ CORE_ROWS = [
     ("Own high scores for a game on a multi-boot",                              # PAD-2500
      lambda m: _boot_menu(m, lambda be: be.keeps_apart or be.own_stores)),
     ("Boot menu on the network", lambda m: _boot_menu(m, lambda be: be.menu_network)),      # PAD-2500
+    ("Boot menu with music and sounds", lambda m: _boot_menu(m, lambda be: be.sound)),      # PAD-2793, PAD-2794 CGC and Spike 1
     ("Boot menu shown on Select card", _multi_boot),                            # PAD-2483
     ("A multi-boot picked on Extract opens in Multi-boot", _multi_boot),        # PAD-2483
     # what a game gains
@@ -709,7 +717,7 @@ NATIVE = [
 #: that lists its platforms by hand (_on) does not: the ticket that ships it adds
 #: them to the row. Either way the ticket takes its entry off here and off PARTLY;
 #: stale() finds the ones that did not, and a test fails on them.
-PORTS = {"A clip as a dot-matrix animation": [("PAD-2782", ["WPC"])]}
+PORTS = {}
 
 #: a tab that is there but does nothing on these platforms yet: no tick, so PORTS (or a gap) shows instead
 NOT_YET = [("Room lights", ["Spike 1", "SAM", "Whitestar"])]     # PAD-2529: Stern's adapter is Spike 2 and Spike 3's
@@ -751,7 +759,6 @@ CANT = [
     ("Emulator starts without a boot after an edit", {"JJP"},
      "the game's copy protection holds the game in the system's debugger, and Linux allows only one at a time, so its "
      "boot can't be frozen and kept: tried on a running Guns N' Roses and refused (PAD-2626)"),
-    ("Emulate your changes without a Write", {"JJP"}, "its game runs from the install ISO with its USB key"),
     ("Emulate your changes without a Write", {"CGC", "Spike 1"},
      "a Write there changes the card image in place, so there is no update to build and unpack again"),
     ("Rewind in the emulator", {"JJP"},
@@ -803,7 +810,7 @@ CANT = [
     *((row, {"Pedretti"}, "there is no multi-boot for these games to read (PAD-2514)")
       for row in ("Recover the games off a multi-boot", "Multi-boot games named on My machines", "Multi-boot updated from My machines",
                   "Own settings for a game on a multi-boot", "Own high scores for a game on a multi-boot",
-                  "Boot menu on the network", "Boot menu shown on Select card",
+                  "Boot menu on the network", "Boot menu with music and sounds", "Boot menu shown on Select card",
                   "A multi-boot picked on Extract opens in Multi-boot")),
     *((row, {"DP"}, "The Big Lebowski hands its one database from version to version, so settings and scores follow "
                     "the player to every build (PAD-2500)")

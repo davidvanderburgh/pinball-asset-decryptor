@@ -24,21 +24,34 @@ mkdir -p "$JJP_JAIL"
 # the jail kept the other image's root as its lower, and the run booted the wrong
 # game with no error).  Rebuilt when the rig is idle; refused while a game runs in
 # it, which is somebody else's run.
+#
+# JJP_LAYER (PAD-2785): the open project's changed files (layer.py), one more read-only
+# folder over the image's root.  Another layer, or none, over the same root is the same
+# machine: it keeps what the runs wrote (settings, scores, the one-time first boot).
+WANT=${JJP_LAYER:+$JJP_LAYER:}$JJP_ROOT
 if mountpoint -q "$JJP_JAIL"; then
     LOWER=$(findmnt -n -o OPTIONS "$JJP_JAIL" | tr ',' '\n' | sed -n 's/^lowerdir=//p')
-    if [ -n "$LOWER" ] && [ "$LOWER" != "$JJP_ROOT" ]; then
+    if [ -n "$LOWER" ] && [ "$LOWER" != "$WANT" ] && [ "${LOWER##*:}" = "$JJP_ROOT" ] \
+            && [ "$(jjp_game_count)" = 0 ]; then
+        echo "jail.sh: other changes over the same game; putting the jail together again"
+        bash "$HERE/unjail.sh" --keep-upper >/dev/null 2>&1
+        # its copies of the changed files go: they belong to the layer that is leaving
+        case "$LOWER" in *:*) python3 "$HERE/layer.py" clear --layer "$(dirname "${LOWER%%:*}")" --up "$JJP_OVL/up" ;; esac
+    elif [ -n "$LOWER" ] && [ "$LOWER" != "$WANT" ]; then
         if [ "$(jjp_game_count)" != 0 ]; then
-            echo "jail.sh: the jail is over $LOWER (another image) and a game runs in it; stop that run first" >&2
+            echo "jail.sh: the jail is over $LOWER (not $WANT) and a game runs in it; stop that run first" >&2
             exit 4
         fi
-        echo "jail.sh: the jail was over $LOWER, not $JJP_ROOT; rebuilding it"
+        echo "jail.sh: the jail was over $LOWER, not $WANT; rebuilding it"
         bash "$HERE/unjail.sh" >/dev/null 2>&1
     fi
 fi
 mountpoint -q "$JJP_OVL" || { mkdir -p "$JJP_OVL"; mount -t tmpfs -o "size=$JJP_OVL_SIZE" tmpfs "$JJP_OVL"; }
 mkdir -p "$JJP_OVL/up" "$JJP_OVL/work"
+[ -z "${JJP_LAYER:-}" ] || mountpoint -q "$JJP_JAIL" \
+    || python3 "$HERE/layer.py" clear --layer "$(dirname "$JJP_LAYER")" --up "$JJP_OVL/up"
 mountpoint -q "$JJP_JAIL" || mount -t overlay overlay \
-    -o "lowerdir=$JJP_ROOT,upperdir=$JJP_OVL/up,workdir=$JJP_OVL/work" "$JJP_JAIL"
+    -o "lowerdir=$WANT,upperdir=$JJP_OVL/up,workdir=$JJP_OVL/work" "$JJP_JAIL"
 
 # The same bind list PAD's decrypt pipeline uses, plus /dev/bus/usb for the
 # dongle and the two WSLg surfaces the game needs to draw and speak.

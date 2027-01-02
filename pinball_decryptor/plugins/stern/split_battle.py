@@ -1035,7 +1035,7 @@ def clean_fighter(f):
     ab = f.get("ability") if isinstance(f.get("ability"), dict) else {}
     kind = ab.get("kind") if ab.get("kind") in ABILITIES else "blast"
     lo, hi, dflt = ABILITIES[kind][2]
-    return {
+    out = {
         "name": _clip(f.get("name"), NAME_MAX).upper() or "FIGHTER",
         "sub": _clip(f.get("sub"), SUB_MAX),
         "bio": _clip(f.get("bio"), BIO_MAX),
@@ -1055,6 +1055,96 @@ def clean_fighter(f):
         "power_own": bool(f.get("power_own")),
         "power_fill": _dec(f.get("power_fill"), POWER_FILL[0], POWER_FILL[1], NUMBERS["power_fill"]),
     }
+    out["tour"] = clean_tour_fighter(out, f.get("tour"))
+    return out
+
+
+#: round 28 (DoomWalrus666: "change elements of the fighters based on whether it is normal version or tournament
+#: version"): what a fighter can have another value of in the tournament, by its path under the fighter, and the key of
+#: its ``tour`` that holds it. The names, pictures, sounds and bios are both versions'.
+TOUR_FIGHTER = {"power_own": "power", "power_fill": "power", "ability.kind": "ability", "ability.value": "ability",
+                "ability.name": "ability_name", "size": "size", "sprite.hold": "hold", "sprite.shake": "shake"}
+
+
+def clean_tour_fighter(f, t):
+    """Round 28: the tournament's own values *t* of the fighter *f* (cleaned), in range. Only the ones it has are in it:
+    the others are the normal battle's, and follow it. One that is the same as the normal battle's now is kept, so the
+    normal number can be stepped past it; :func:`set_path` drops it when the tournament's is set back."""
+    t = t if isinstance(t, dict) else {}
+    out = {}
+    if isinstance(t.get("power"), dict):
+        out["power"] = {"own": bool(t["power"].get("own")),
+                        "fill": _dec(t["power"].get("fill"), POWER_FILL[0], POWER_FILL[1], f["power_fill"])}
+    if isinstance(t.get("ability"), dict) and t["ability"].get("kind") in ABILITIES:
+        lo, hi, dflt = ABILITIES[t["ability"]["kind"]][2]
+        out["ability"] = {"kind": t["ability"]["kind"], "value": _int(t["ability"].get("value"), lo, hi, dflt)}
+    name = _clip(t.get("ability_name"), ABILITY_NAME_MAX).upper()
+    if name:
+        out["ability_name"] = name
+    if t.get("size") is not None:
+        out["size"] = _int(t["size"], FIGHTER_SIZE[0], FIGHTER_SIZE[1], f["size"])
+    if t.get("hold") is not None:
+        out["hold"] = clean_sprite({"hold": t["hold"]})["hold"]
+    if t.get("shake") is not None:
+        out["shake"] = bool(t["shake"])
+    return out
+
+
+def fighter_of(f, tour=False):
+    """Round 28: the fighter *f* (cleaned) as the normal battle plays it, or with *tour* as the tournament does: the same
+    fields with the tournament's own values in them."""
+    out = {k: copy.deepcopy(v) for k, v in f.items() if k != "tour"}
+    t = (f.get("tour") or {}) if tour else {}
+    if "power" in t:
+        out["power_own"], out["power_fill"] = t["power"]["own"], t["power"]["fill"]
+    if "ability" in t:
+        out["ability"].update(t["ability"])
+    if "ability_name" in t:
+        out["ability"]["name"] = t["ability_name"]
+    if "size" in t:
+        out["size"] = t["size"]
+    for k in ("hold", "shake"):
+        if k in t:
+            out["sprite"][k] = t[k]
+    return out
+
+
+def _tour_group(f, key):
+    """The value of ``tour``'s *key* that the fighter *f* (:func:`fighter_of`) plays by."""
+    return {"power": lambda: {"own": f["power_own"], "fill": f["power_fill"]},
+            "ability": lambda: {k: f["ability"][k] for k in ("kind", "value")},
+            "ability_name": lambda: f["ability"]["name"], "size": lambda: f["size"],
+            "hold": lambda: f["sprite"]["hold"], "shake": lambda: f["sprite"]["shake"]}[key]()
+
+
+def _set_tour_fighter(cfg, keys, value):
+    """Round 28: ``tour.fighters.<side>.<index>.<field>``: *cfg* (cleaned here) with that field the tournament's own, or
+    the normal battle's again when *value* is the normal one. With no field, None clears all the fighter's own ones."""
+    out = clean(cfg)
+    path = ".".join(str(k) for k in ["tour", "fighters"] + keys)
+    if len(keys) < 2 or keys[0] not in (0, 1) or not isinstance(keys[1], int) \
+            or not 0 <= keys[1] < len(out["fighters"][keys[0]]):
+        raise BattleError("No such field: %s" % path)
+    f, field = out["fighters"][keys[0]][keys[1]], ".".join(str(k) for k in keys[2:])
+    if not field and value is None:
+        f["tour"] = {}
+        return out
+    if field not in TOUR_FIGHTER or value is None:
+        raise BattleError("No such field: %s" % path)
+    key, now = TOUR_FIGHTER[field], fighter_of(f, True)
+    node, last = now, field
+    if "." in field:
+        part, last = field.split(".")
+        node = now[part]
+    node[last] = value
+    if field == "ability.kind" and value in ABILITIES:          # as the normal battle's: the kind's default value
+        node["value"] = ABILITIES[value][2][2]
+    f["tour"][key] = _tour_group(now, key)
+    f["tour"] = clean_tour_fighter(f, f["tour"])
+    mine, theirs = f["tour"].get(key), _tour_group(f, key)
+    if mine == theirs or (key == "power" and not mine["own"] and not theirs["own"]):
+        f["tour"].pop(key, None)
+    return out
 
 
 def clean_round(r, dflt):
@@ -1107,7 +1197,8 @@ def defaults(game, port_text=""):
 
 
 #: round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the fight numbers
-#: the Battle Tournament has a set of its own of (``tour_set``); the show (fighters, allies, fonts, music) is shared
+#: the Battle Tournament has a set of its own of (``tour_set``); the show (allies, fonts, music) is shared, and a fighter
+#: has the values of its own it plays the tournament with in its ``tour`` (round 28)
 TOUR_KEYS = ("n_rounds", "min_rounds", "health", "health_var", "round_health", "damage", "harm_var", "shot_harm",
              "power_fill", "card", "victory", "win_wait", "win_speed", "rounds", "combo")
 
@@ -1378,8 +1469,8 @@ def health_fight(cfg, port_text, tour=False):
         "harm": [(masks[s], tenths(n["shot_harm"][s])) for s, _who in harm_shots(cfg, n)
                  if s in n["shot_harm"] and s in masks] if n["harm_var"] else [],
         "fighters": [[(f["ability"]["kind"], f["ability"]["value"],
-                       max(1, tenths(f["power_fill"] if f["power_own"] else n["power_fill"]))) for f in side]
-                     for side in cfg["fighters"]],
+                       max(1, tenths(f["power_fill"] if f["power_own"] else n["power_fill"])))
+                      for f in (fighter_of(x, tour) for x in side)] for side in cfg["fighters"]],
         "allies": [[(a["kind"], a["value"], a["trigger"], a["tvalue"], a["uses"]) for a in side]
                    for side in cfg["allies"]] if cfg["allies_on"] else [[], []],
         "combo": (n["combo"]["on"], n["combo"]["count"], n["combo"]["heal"]),
@@ -1532,6 +1623,9 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("tour winwait %d" % t["win_wait"])
         L.append("tour winspeed %d" % t["win_speed"])
         L.extend("tour " + x for x in _round_lines(t, shot_masks))
+        for k, side in enumerate(cfg["fighters"]):
+            for i, f in enumerate(side):
+                L.extend("tour " + x for x in _tour_fighter_lines(k, i, f))
     snd = dict(((int(a[0]), int(a[1])), a[2] if len(a) > 2 else ally_cue(int(a[0]), int(a[1]))) for a in ally_sounds)
     for k, side in enumerate(cfg["allies"]):
         for i, a in enumerate(side):        # "ally <side> <n> <rgb> <kind> <value> <trigger> <tvalue> <uses> <pic|->
@@ -1566,6 +1660,22 @@ def _number_lines(cfg, n, shot_masks, tour=False):
     if n["harm_var"]:
         L.extend("harm 0x%x %d" % (int(shot_masks[s]), int(round(n["shot_harm"][s] * 10)))
                  for s, _who in harm_shots(cfg, n) if s in n["shot_harm"] and s in shot_masks)
+    return L
+
+
+def _tour_fighter_lines(k, i, f):
+    """Round 28: the lines of what fighter *i* of side *k* has of its own in the tournament (none: it has nothing)."""
+    own, t, at, L = f.get("tour") or {}, fighter_of(f, True), "%d %d" % (k + 1, i + 1), []
+    a = t["ability"]
+    if "ability" in own or "ability_name" in own:     # "fkind <side> <fighter> <kind> <value> <its name>|<what it does>"
+        L.append("fkind %s %s %d %s|%s" % (at, a["kind"], a["value"], _words(a["name"]),
+                                           _words(does_text(a["kind"], a["value"]))))
+    if "size" in own:
+        L.append("fsize %s %d" % (at, t["size"]))
+    if "power" in own:                                # 0: the tournament's own number for every fighter
+        L.append("fpower %s %d" % (at, int(round(t["power_fill"] * 10)) if t["power_own"] else 0))
+    if "hold" in own or "shake" in own:
+        L.append("special %s %d %d" % (at, t["sprite"]["hold"] * 1000, int(t["sprite"]["shake"])))
     return L
 
 
@@ -1624,6 +1734,8 @@ def set_path(cfg, path, value):
                 raise BattleError("No such field: %s" % path)
             out["tour_set"] = {}
             return clean(out)
+        if keys[1] == "fighters":        # round 28: a fighter's own value in the tournament
+            return _set_tour_fighter(out, keys[2:], value)
         if keys[1] not in TOUR_KEYS:
             raise BattleError("No such field: %s" % path)
         if not out.get("tour_set"):      # the first edit starts it as a copy of the normal battle's
@@ -1849,6 +1961,7 @@ def page_state(project, game, port_text):
     return {
         "offered": True, "on": cfg["on"], "cfg": cfg,
         "tour": tour_of(cfg), "tour_own": bool(cfg.get("tour_set")),       # round 19: the tournament's numbers
+        "tour_fighters": [[fighter_of(f, True) for f in side] for side in cfg["fighters"]],     # round 28
         "problems": problems(cfg, names or None), "warnings": warnings(cfg),
         "rounds_max": ROUNDS_MAX, "harm_shots": harm_shots(cfg), "tour_harm_shots": harm_shots(cfg, tour_of(cfg)),
         "health_min": HEALTH[0], "health_max": HEALTH[1], "harm_min": HARM[0], "harm_max": HARM[1],     # round 23

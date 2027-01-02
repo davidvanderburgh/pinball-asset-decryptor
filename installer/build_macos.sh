@@ -534,6 +534,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.stock_lines" \
     --hidden-import "pinball_decryptor.plugins.stern.line_groups" \
     --hidden-import "pinball_decryptor.plugins.stern.live_blocks" \
+    --hidden-import "pinball_decryptor.plugins.stern.live_send" \
     --hidden-import "pinball_decryptor.plugins.stern.live_sounds" \
     --hidden-import "pinball_decryptor.plugins.stern.topper" \
     --hidden-import "pinball_decryptor.plugins.stern.coop_play" \
@@ -643,6 +644,9 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.stern.house_rules" \
     --hidden-import "pinball_decryptor.plugins.stern.saved_settings" \
     --hidden-import "pinball_decryptor.plugins.stern.settings_store" \
+    --hidden-import "pinball_decryptor.plugins.stern.dot_anims" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike2_starts" \
+    --hidden-import "pinball_decryptor.plugins.stern.spike3_starts" \
     --collect-all "unicorn" \
     --collect-all "capstone" \
     --collect-all "numpy" \

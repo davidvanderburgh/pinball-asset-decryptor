@@ -1207,6 +1207,7 @@ countdown running. The tab's **?** explains each control.
 - To let the operator pick fewer rounds, set a lower **Minimum number of
   rounds** on the Split Flipper Battle page.
 - **Own power bar.** Tick **Own power bar damage to fill** on a fighter to give it its own number. It is off by default.
+- **Fighters in the tournament.** With the tournament on, click **Fighters…** and pick **Battle Tournament** to give a fighter another ability, ability strength, power bar number, size or special move there. A value you leave alone is the normal battle's.
 - **End of the round.** On the Split Flipper Battle page, pick the color and the seconds the timer flashes for as a round runs out. You can also add a countdown sound and a sound at 0, and turn the playfield lights out until the next round.
 - **Tiebreaker.** A battle that ends level goes to one last move. After a wait nobody knows, ATTACK comes up: the first player to press their flipper button wins, and pressing too soon loses. It is on by default, and the Split Flipper Battle page has its words, colors, fonts, background, music and wait.
 - **Recommended health.** Under **The fight** on the Split Flipper Battle page, each health has a recommended number beside it. It follows your rounds, damage, shots and abilities, and aims to leave both players low at the end. It changes nothing by itself: type it in if you want it.

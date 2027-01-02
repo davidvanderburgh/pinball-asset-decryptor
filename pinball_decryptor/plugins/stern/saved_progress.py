@@ -38,6 +38,9 @@ def mode_uses(project, slug):
     """Whether mode *slug* of *project* keeps saved progress: its C names ``pm_saved_``. A blocks mode is read from
     its blocks (its C may not be written yet)."""
     from . import block_modes as BM
+    from . import saved_question as SQ
+    if slug == SQ.SLUG and SQ.is_ours(project):         # PAD-2829: it asks about the others' progress, it keeps none
+        return False
     try:
         if BM.is_blocks(project, slug):
             return BM.uses_saved(BM.load(project, slug))

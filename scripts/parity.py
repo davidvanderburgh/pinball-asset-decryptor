@@ -579,6 +579,7 @@ CORE_ROWS = [
     ("Translite", _core("translite")),           # PAD-2713 the same
     ("Duel", _duel),                             # PAD-2600 Stern Spike 2 first
     ("Timed game", _timed_game),                 # PAD-2778 Stern Spike 2 first
+    ("Ask about saved progress", lambda m: _on(m, "spike2", "spike3")),     # PAD-2829
     ("Share reel", _core("share_reel")),         # PAD-2342 every maker with Replace Video
     # sounds
     ("Voice studio", _cap("replace_audio")),
@@ -742,6 +743,8 @@ CANT = [
      "these games have no Replace Images, so there is no animation to pick"),
     ("Timed game", {"CGC", "Pedretti", "Spike 1"},
      "a mode there is made of rules beside the game's own program, which keeps the start of a game and the end of a ball"),
+    ("Ask about saved progress", {"CGC", "Pedretti", "Spike 1"},
+     "our modes can't tell which player is signed in there, so there is no saved progress to ask about"),
     ("Drop targets in a mode", {"DP"}, "its games' programs name no coil that moves a drop target"),
     ("Drop targets in a mode", {"CGC", "Pedretti", "Spike 1"}, "it is a block, and a mode there is made of rules, not blocks"),
     ("Ball save with its light, grace and limit in a mode", {"CGC", "Pedretti", "Spike 1"},

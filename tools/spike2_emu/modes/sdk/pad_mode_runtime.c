@@ -59372,11 +59372,15 @@ static int mspk_drain(void *pcm)
     return r;
 }
 
-/* 1 while the game shows its attract, by its own word for what it is doing (as lock_attract, the play times') */
+/* 1 while the game shows its attract, by its own word for what it is doing (as lock_attract, the play times'). The
+ * operator menu and Guided Setup keep the attract bit beside their own (cab_state_read): not attract for us, or the
+ * music screen would cover the menu and the music its sound tests */
 static int mspk_attract(void)
 {
     pm_addr a = data("mode_mask");
-    return a && (*(volatile const unsigned short *)(unsigned long)a & (unsigned)pm_port_value("mode_mask_attract", 0x10));
+    unsigned mask = a ? *(volatile const unsigned short *)(unsigned long)a : 0u;
+    return (mask & (unsigned)pm_port_value("mode_mask_attract", 0x10))
+           && !(mask & (unsigned)pm_port_value("mode_mask_menu", 0x100));
 }
 
 /* a game is on, from the press of Start: 1. A boot, before its attract, counts as one */
@@ -59692,10 +59696,20 @@ static void mspk_arm(void)
         }
     }
     mspk.on = 1;                                /* it was asked for, whether or not it can be done: `only` still counts */
+#if PM_A64
+    if (mspk.start) {                           /* switch_held knows only the switches whose edges passed the hook */
+        struct site *e = site("switch_edge");
+        if (!e || !e->ok) why = "the port's switch_edge is not this build's";
+        else if (edge_arm(&why) && !edge_hook(e)) why = "switch_edge could not be hooked";
+    }
+    if (mspk.start && !edge_hooked) {
+#else
     if (mspk.start && !edge.records && !edge_arm(&why)) {
+#endif
         say("speaker: Start is not watched (%s) - the music stops when attract ends", why ? why : "?");
         mspk.start = 0;
     }
+    why = 0;
     start = (thread_fn)dlsym((void *)0, "pthread_create");
     mset_nap = (mset_nap_fn)dlsym((void *)0, "nanosleep");
     why = !mspk.fifo[0] || !mspk.state[0] ? "speaker.cfg names no fifo or no state file"

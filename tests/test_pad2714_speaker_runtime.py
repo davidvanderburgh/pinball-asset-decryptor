@@ -33,6 +33,7 @@ static struct { int on, only; unsigned start; char fifo[64], state[64]; int scre
 static unsigned long now_ms = 1000;
 static unsigned player;
 static int held_start;
+static int menu;                                /* the operator menu is open, over attract */
 static unsigned long pm_ms(void) { return now_ms; }
 /* the game's word for what it is doing: 0x10 attract, 0 in play */
 static int pm_port_value(const char *n, int d) { (void)n; return d; }
@@ -42,7 +43,7 @@ static pm_addr data(const char *n)
     static unsigned short *mask;                /* low in memory: an address of the game's has 32 bits */
     (void)n;
     if (!mask) mask = mmap(0, 4096, 3, 0x02 | 0x20 | 0x40, -1, 0);
-    *mask = player ? 0 : 0x10;
+    *mask = (player ? 0 : 0x10) | (menu ? 0x100 : 0);
     return (pm_addr)(unsigned long)mask;
 }
 static int switch_held(unsigned id) { return id == 7 && held_start; }
@@ -329,6 +330,26 @@ def test_a_press_that_starts_no_game_gives_the_speaker_back(tmp_path):
                          " if (t == 31000) strcpy(s_a, state_file); }",
                'script = s; begin(); run_to(33000); printf("states %c %c\\n", s_a[0], state_file[0]);')
     assert "states 0 1" in out
+
+
+def test_the_operator_menu_stops_the_music(tmp_path):
+    """Spike 3's Guided Setup and operator menu sat unseen under the music screen: Start then did nothing (PAD-2799)."""
+    out = _run(tmp_path, "static void s(unsigned long t) { menu = t >= 5000 && t < 9000; phone = t >= 500; }", """
+        script = s; begin(); run_to(18000);
+        printf("playing %d\\n", peak(0, 2000, 4900));
+        printf("menu %d\\n", peak(0, 5200, 13500));
+        printf("back %d\\n", peak(0, 15000, 17900));""")
+    assert _vals(out, "playing")[0] > 15000
+    assert _vals(out, "menu") == [0]
+    assert _vals(out, "back")[0] > 15000
+
+
+def test_spike_3_hooks_the_switch_it_watches():
+    """switch_held reads only records the drain's hook has seen: without the hook a press of Start went unnoticed."""
+    src = RUNTIME.read_text(encoding="utf-8")
+    arm = src[src.index("static void mspk_arm(void)\n{"):]
+    arm = arm[:arm.index("\n}\n")]
+    assert "edge_hook(e)" in arm and "!edge_hooked" in arm
 
 
 def test_a_sound_of_the_games_in_attract_is_heard_over_the_music(tmp_path):

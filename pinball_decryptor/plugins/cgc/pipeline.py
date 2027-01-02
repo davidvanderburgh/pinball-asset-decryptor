@@ -49,6 +49,7 @@ from ...core.rawdevice import (SKIP_VERIFY_LOG, FlashCancelled, FlashError,
                               RawDeviceFile, _disk_offline_for_write,
                               _locked_volumes, format_size, is_device_path,
                               system_disk_refusal)
+from ...core import staged_originals
 from ...core.staged_originals import ORIG_DIR
 from ...core.transcribe import CALLOUTS_CSV
 from ..williams import wpc_extract
@@ -1035,7 +1036,8 @@ class WritePipeline(BasePipeline):
             if os.path.isdir(folder) and any(fn.endswith(".mode") for fn in os.listdir(folder)):
                 mode_dir, port = folder, M.load_port(label)
         try:
-            mk.refresh(self.assets_dir, mode_dir, port, log=self._log)
+            mk.refresh(self.assets_dir, mode_dir, port, log=self._log,
+                       card_rom=lambda p: staged_originals.pristine_path(self.assets_dir, p))
         except mk.Refused as e:
             raise PipelineError("Write", f"{e}. Nothing was written; the "
                                 f"original image is unchanged.")

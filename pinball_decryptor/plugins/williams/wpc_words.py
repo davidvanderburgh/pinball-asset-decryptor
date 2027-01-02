@@ -100,7 +100,9 @@ def fit(orig, new):
     if len(new) > len(orig):
         return None, "is longer than the %d characters there is room for" % (
             len(orig))
-    return new.ljust(len(orig)), None
+    # ended early, not filled up with spaces: the games center most lines, and
+    # spaces at the end would push the words to the left
+    return new.ljust(len(orig), "\0"), None
 
 
 def balance(raw):

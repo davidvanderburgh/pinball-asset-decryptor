@@ -16,7 +16,7 @@ filter, not a proof: a 16-bit value turns up by chance now and then.)
 Edits are made in place and can't grow: the game reaches a string by a
 16-bit address with no page byte, packed against the next one, so a longer
 line would have to move inside its own 16 KB page and every pointer to it
-with it.  A shorter line is padded with spaces.  The font has capitals only,
+with it.  A shorter line ends early (NUL).  The font has capitals only,
 so letters are written as capitals, and a ``%`` code (a number the game fills
 in) must stay as it was.  The ROM's 16-bit byte sum is checked at power-on
 against the word at CPU ``0xFFEE``; Write keeps the sum where it was through

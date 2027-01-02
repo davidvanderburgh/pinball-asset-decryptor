@@ -43,8 +43,11 @@ class Plugin:
         def limits(self, k):
             return LIMITS[k]
 
+        def fit(self, k, v):
+            return max(LIMITS[k][0], min(LIMITS[k][1], v))
+
         def put(self, k, v):
-            self.at[k] = max(LIMITS[k][0], min(LIMITS[k][1], v))
+            self.at[k] = self.fit(k, v)
             return self.at[k]
 
         def scores(self):

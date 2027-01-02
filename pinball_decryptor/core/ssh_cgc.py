@@ -220,6 +220,34 @@ def buttons_files(root):
     return {name: '%s/%s' % (root.rstrip('/'), rel) for name, rel in BUTTONS_FILES.items()}
 
 
+#: PAD-2815: the house rules' library (tools/cgc_emu/cgc_house.c), on with remote access: the game changes its own settings
+HOUSE_FILES = {'house-lib': 'pad_mods/cgc_house.so'}
+HOUSE_MARK = b'PAD: house rules (PAD-2815)'
+#: where it takes a change, and where it says about once a second how the game stands
+HOUSE_ASK, HOUSE_STATE = '/dev/pad-house', '/dev/pad-house.state'
+
+
+def house_files(root):
+    return {name: '%s/%s' % (root.rstrip('/'), rel) for name, rel in HOUSE_FILES.items()}
+
+
+def read_house(text):
+    """What the library says (:data:`HOUSE_STATE`), with ``up <seconds>`` (the machine's own uptime) on a line before it:
+    ``{'idle', 'number', 'result', 'values': {setting: (now, lowest, highest)}}``, or None when it says nothing now."""
+    lines = [ln.split() for ln in text.splitlines()]
+    up = next((float(ln[1]) for ln in lines if len(ln) == 2 and ln[0] == 'up'), None)
+    head = next((ln for ln in lines if ln[:2] == ['pad-house', '1'] and len(ln) == 6), None)
+    if head is None or up is None or abs(up - int(head[2]) / 100) > 10:     # the game is not running
+        return None
+    values = {ln[0]: tuple(int(n) for n in ln[1:]) for ln in lines[lines.index(head) + 1:]
+              if len(ln) == 4 and all(n.isdigit() for n in ln[1:])}
+    return dict(idle=head[3] == '1', number=int(head[4]), result=int(head[5]), values=values)
+
+
+#: the shell whose answer :func:`read_house` reads
+HOUSE_LOOK = 'echo "up $(cut -d" " -f1 /proc/uptime)"; cat %s 2>/dev/null; true' % HOUSE_STATE
+
+
 #: The score feed (tools/cgc_emu/cgc_feed.c), beside the game: the library its start script loads, and its settings
 FEED_FILES = {'feed-lib': 'pad_mods/cgc_feed.so', 'feed-cfg': 'pad_mods/scorefeed.cfg'}
 FEED_MARK = b'PAD: score feed (PAD-2383)'
@@ -253,6 +281,11 @@ def hook_start(text, on, root):
 def hook_buttons(text, on, root):
     """The start script with the remote buttons' library loaded, or not."""
     return _hook_library(text, on, root, buttons_files(root)['buttons-lib'], BUTTONS_MARK, 'remote buttons')
+
+
+def hook_house(text, on, root):
+    """The start script with the house rules' library loaded, or not."""
+    return _hook_library(text, on, root, house_files(root)['house-lib'], HOUSE_MARK, 'house rules')
 
 
 #: Custom modes on Pulp Fiction (PAD-2516): the library Write builds, and the mark the other titles' scripts carry
@@ -307,8 +340,8 @@ def debugfs_commands(files, staged, gone):
     if not files:
         return lines
     server = 'sshd' in files
-    beside = [files[n].rpartition('/')[0] for n in ('feed-lib', 'buttons-lib') if n in files]
-    if set(files) - set(FEED_FILES) - set(BUTTONS_FILES):
+    beside = [files[n].rpartition('/')[0] for n in ('feed-lib', 'buttons-lib', 'house-lib') if n in files]
+    if set(files) - set(FEED_FILES) - set(BUTTONS_FILES) - set(HOUSE_FILES):
         lines += ['mkdir %s' % d for d in DIRS if server or d not in (SSH_DIR, '/usr/libexec', '/usr/local/bin')]
     lines += ['mkdir %s' % d for d in dict.fromkeys(beside)]
     for name, dest in files.items():

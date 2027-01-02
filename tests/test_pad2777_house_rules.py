@@ -171,10 +171,11 @@ def test_a_setting_this_game_lacks_is_named(machine, monkeypatch):
         H.switch(small, {"competition": 1})
 
 
-def test_another_makers_machine_is_refused():
+def test_a_machine_of_no_known_maker_is_refused(monkeypatch):
+    assert H.offered("stern") and H.offered("jjp") and not H.offered("gottlieb") and not H.offered(None)
+    monkeypatch.setattr(machine_care, "kind", lambda machine: "gottlieb")
     with pytest.raises(machine_care.CareError, match="can't be switched from here"):
-        H.current(Machine(kind="jjp"))
-    assert H.offered("stern") and not H.offered("jjp") and not H.offered(None)
+        H.current(Machine())
 
 
 def test_a_machine_with_no_settings_yet():
@@ -187,16 +188,21 @@ def test_a_machine_with_no_settings_yet():
 
 
 # ------------------------------------------------------------------------------------------------ the sets
+def _now(values, **limits):
+    """What a machine says whose settings go in ones from a smallest to a largest."""
+    fits = {k: [max(limits.get(k, (0, 64))[0], min(limits.get(k, (0, 64))[1], v)) for v in range(low, high + 1)]
+            for k, (_label, low, high, _words) in H.SETTINGS.items()}
+    return {"values": dict(values), "fits": fits}
+
+
 def test_which_set_is_on():
-    now = {"values": dict(FAMILY["values"]), "limits": {k: [0, 64] for k in H.SETTINGS}}
-    assert H.which_on(now, SETS) == "family"
-    now["values"]["balls"] = 4
-    assert H.which_on(now, SETS) == ""
-    now["values"]["balls"], now["values"]["ball_save"], now["limits"]["ball_save"] = 5, 12, [0, 12]
+    assert H.which_on(_now(FAMILY["values"]), SETS) == "family"
+    assert H.which_on(_now(dict(FAMILY["values"], balls=4)), SETS) == ""
+    now = _now(dict(FAMILY["values"], ball_save=12), ball_save=(0, 12))
     assert H.which_on(now, SETS) == "family"                                    # as far as this game's menu goes
     small = {"id": "small", "name": "Five balls", "values": {"balls": 5}}
     assert H.which_on(now, SETS + [small]) == "family" and H.which_on(now, SETS + [small], "small") == "small"
-    assert H.which_on({"values": {}, "limits": {}}, SETS) == ""
+    assert H.which_on(_now({}), SETS) == ""
 
 
 def test_what_is_kept_whatever_the_settings_file_holds():

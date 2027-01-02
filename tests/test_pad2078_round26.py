@@ -150,10 +150,10 @@ def test_who_wins_the_tiebreaker(tmp_path):
 #include <stdio.h>
 #include <string.h>
 enum { PM_BTN_LEFT, PM_BTN_RIGHT };
-struct pm_input { struct { int pressed; } b[2]; };
+struct pm_input { struct { int pressed; } b[2]; unsigned long press_ms[2]; };
 static struct { int tie_stage, draining, home, tie_again, tie_early, tie_win, tie_done;
                 unsigned long tie_t0, tie_ms, tie_wait; } b;
-static struct { unsigned tie_title, tie_how, tie_ready, tie_min, tie_max; } cfg = { 4000, 7000, 3000, 3000, 10000 };
+static struct { unsigned tie_title, tie_how, tie_ready, tie_min, tie_max; char tie_cue[2][16]; } cfg = { 4000, 7000, 3000, 3000, 10000 };
 static unsigned long clk;
 static int over;
 static unsigned long now_ms(void) { return clk; }
@@ -161,6 +161,7 @@ static unsigned long now_set(void) { return clk; }
 static unsigned rnd(unsigned n) { return 1234 % n; }
 static void pm_input_reset(void) {}
 #define pm_log(...) ((void)0)
+#define pa_call(a, cue) ((void)0)
 #define M_TIE 13
 static int songs;
 static void music(int slot);
@@ -184,7 +185,8 @@ static void run(const char *name, long l, long r)
         if (b.tie_stage < TI_COUNT) in.b[0].pressed = in.b[1].pressed = 1;     /* mashing before the wait counts for nothing */
         else if (t0) {
             at = (long)(clk - t0);
-            in.b[0].pressed = l >= 0 && at == l; in.b[1].pressed = r >= 0 && at == r;
+            in.b[0].pressed = l >= 0 && at == l / 10 * 10; in.b[1].pressed = r >= 0 && at == r / 10 * 10;
+            in.press_ms[0] = t0 + (unsigned long)l; in.press_ms[1] = t0 + (unsigned long)r;
         }
         step_tie(&in);
         if (was != TI_COUNT && b.tie_stage == TI_COUNT && !t0) t0 = clk;
@@ -196,12 +198,13 @@ int main(void)
 {
     run("p1", 4300, 4400); run("p2", 4400, 4300); run("early1", 500, 4300); run("early2", 4300, 4200);
     run("same", 4300, 4300); run("sameearly", 700, 700); run("nobody", -1, -1);
+    run("step1", 4303, 4307); run("step2", 4307, 4306);       /* PAD-2844: one step, apart by milliseconds */
     return 0;
 }
 """
     got = dict(x.split(":") for x in R._host_run(tmp_path, code).split())
     assert got == {"p1": "1,0,1", "p2": "2,0,1", "early1": "2,1,1", "early2": "1,2,1", "same": "1,0,1", "sameearly": "1,0,1",
-                   "nobody": "0,0,0"}                       # nobody: the old rule decides
+                   "nobody": "0,0,0", "step1": "1,0,1", "step2": "2,0,1"}                       # nobody: the old rule decides
 
 
 def test_only_a_level_battle_goes_to_the_tiebreaker(tmp_path):
@@ -227,10 +230,11 @@ int main(void)
 
 def test_the_tiebreakers_answer_stands():
     src = _mode_src()
-    end = _fn(src, "ending")
+    end = _fn(src, "decide")
     assert end.rindex("b.winner = b.tot_health" if "b.winner = b.tot_health" in end else "b.winner = b.wins") < \
         end.index("if (b.tie_done) b.winner = b.tie_win;")
-    assert "if (b.trough) { pm_trough_hold(0); b.trough = 0; }" in _fn(src, "end_game")   # no ball kept from the next game
+    over = _fn(src, "end_game")      # no ball kept from the next game: the runtime ends it there, or the drain is given back
+    assert "pm_trough_kept() && pm_trough_end_known()" in over and "else if (b.trough || b.guard) pm_trough_hold(0);" in over
 
 
 def test_a_knockout_has_no_time_up_sound():
@@ -274,12 +278,10 @@ def test_the_ball_between_two_rounds_never_ends_the_battle():
     trough holds that drain between any two rounds, and the ball is served to the shooter lane again."""
     src = _mode_src()
     end, tick, over = _fn(src, "round_end"), _fn(src, "drain_tick"), _fn(src, "end_game")
-    assert "b.regive = !over && !b.trough && again ? pm_trough_hold(1) : 0;" in end
-    assert end.index("b.regive =") < end.index("pm_drain_to_one()")
-    assert "if (!b.trough && !b.regive) pm_ball_save(30);" in end      # Spike 3 has no hold: the save, as before
-    served = tick[tick.index("b.kept_at >= 300u"):]
-    assert served.index("regive_off();") < served.index("hold(1)") < served.index("pm_ball_save(20)")
-    assert tick.count("regive_off();") == 2 and "regive_off();" in over
+    assert "if (!over || tie || pm_trough_end_known()) b.trough = pm_trough_hold(1);" in end
+    assert "pm_ball_save(30);" in end.split("} else {")[1]             # Spike 3 has no hold: the save, as before
+    assert "pm_ball_save(" not in tick                                 # PAD-2844: no ball before the round's timer runs
+    assert "pm_trough_hold(0)" in over and "pm_trough_hold(0)" in _fn(src, "round_begin")
 
 
 def test_a_shot_reaches_the_battle_where_one_function_has_both_names():

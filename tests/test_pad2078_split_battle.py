@@ -257,7 +257,7 @@ def _gif(path, n=30, size=(200, 260)):
 def test_sprite_settings_and_anim_lines():
     f = sb.clean_fighter({"name": "x", "sprite": {"hit": "battle/a.gif", "fps": 99, "flip": 1, "junk": 1}})
     assert f["sprite"] == {"idle": "", "hit": "battle/a.gif", "special": "", "hurt": "", "fps": 30, "flip": True,
-                           "hold": 2, "shake": True}
+                           "hold": 2, "shake": True, "front": False}
     assert sb.clean_fighter({})["sprite"]["fps"] == 0
     d = sb.defaults("godzilla_le", _port("godzilla_le-1.16.port"))
     masks = bb.shot_masks(_port("godzilla_le-1.16.port"))
@@ -353,7 +353,9 @@ def test_a_rounds_end_goes_straight_on_while_the_ball_drains():
     src = open(bb.source_file(), encoding="utf-8").read()
     assert "P_DRAIN" not in src                       # no screen that only waits for the ball (DoomWalrus666's pause)
     end = _fn(src, "round_end")
-    assert "b.draining = 1;" in end and "combo_start();" in end and "phase(P_READY);" in end and "ending(" in end
+    assert "b.draining = 1;" in end and "round_next();" in end
+    nxt = _fn(src, "round_next")                      # PAD-2844: what comes after it, past the round winner's screen
+    assert "combo_start();" in nxt and "phase(P_READY);" in nxt and "ending(" in nxt
     tick = _fn(src, "on_tick")
     assert "drain_tick();" in tick and "round_begin();\n        break;" in tick and "!b.draining" in tick
     drain = _fn(src, "drain_tick")                    # a ball held in the scoop is home too, not a 40 s wait
@@ -555,9 +557,9 @@ def test_battle_auto_quit_row():
 def test_runtime_serves_at_round_one_and_ends_without_a_bonus():
     src = open(bb.source_file(), encoding="utf-8").read()
     assert "pm_challenge_hold_serve((unsigned)slot_claimed, 1)" in src
-    assert "pm_challenge_serve()" in _fn(src, "ready_first") and "if (in_phase() > 6500u) ready_first();" in src
+    assert "pm_challenge_serve()" not in _fn(src, "ready_first") and "pm_challenge_serve()" in _fn(src, "round_begin") and "if (in_phase() > 6500u) ready_first();" in src
     end = src[src.index("static void ending(const char *why)\n{"):src.index("static int end_game(")]
-    assert "pm_score_add(" in end
+    assert "decide();" in end and "pm_score_add(" in _fn(src, "decide")
     assert "pm_challenge_end_game()" in src[src.index("static int end_game("):]   # PAD-2222: the whole game
     assert "end_game(" in _fn(src, "on_ball_end") and '"the ending is over"' in _fn(src, "on_tick")
 
@@ -932,13 +934,14 @@ def test_special_hold_and_shake(gz_project):
 def test_combo_ball_stays_in_the_trough():
     """Round 13 ("A ball should not be put into the shooter Lane during the combo battle"): the round before the
     combos keeps its drained ball in the trough (the drain answered as handled, no ball save armed), and round 3's
-    start gives the drain back and serves."""
+    start gives the drain back and serves. PAD-2844: every round does."""""
     sdk = os.path.join(ROOT, "tools", "spike2_emu", "modes", "sdk")
     src = open(os.path.join(sdk, "battle_mode.c"), encoding="utf-8").read()
     end = _fn(src, "round_end")
-    assert "b.trough = pm_trough_hold(1);" in end and "b.round + 2u == b.nrounds && b.combo" in end
-    assert end.index("pm_trough_hold(1)") < end.index("pm_drain_to_one()")
-    assert "if (!b.trough && !b.regive) pm_ball_save(30);" in end
+    assert "if (!over || tie || pm_trough_end_known()) b.trough = pm_trough_hold(1);" in end
+    held, free = end.split("if (b.trough) {")[1].split("} else {")
+    assert "pm_ball_save_end();" in held and "pm_ball_save(30)" not in held
+    assert "pm_drain_to_one()" in free and "pm_ball_save(30);" in free
     begin = _fn(src, "round_begin")
     assert begin.index("pm_trough_hold(0)") < begin.index("hold(0);")
     assert "kept = b.trough && pm_trough_kept();" in _fn(src, "drain_tick")
@@ -1773,13 +1776,14 @@ def test_round21_order_of_the_end():
     """"balls drain ... winning character glows and vibrates for 1-2 seconds ... the victory sequence should begin"."""
     src = _mode_src()
     over = _fn(src, "round_end")
-    assert "pm_drain_all()" in over and "pm_trough_hold(1)" not in over.split("if (over)")[1]
+    free = over.split("} else {")[1]                        # the games whose end needs the drain: every ball drains
+    assert "if (over && !tie)" in free and "pm_drain_all()" in free
     step = _fn(src, "step_finale")
     assert step.index("b.draining && !b.home") < step.index("b.fin_t0 = now_set()") < step.index("victory();")
     assert "pm_gi_red(1)" in _fn(src, "gi_tick")
     end = src[src.index("static void on_ball_end(void)\n{"):]
     end = end[:end.index("\n}\n")]
-    assert "finale_left() + win_ms()" in end                # the game waits for both before its match
+    assert "finale_left()) + win_ms()" in end                # the game waits for both before its match
 
 
 def test_round21_the_glow_is_never_over_as_it_begins():
@@ -1858,7 +1862,8 @@ static struct fighter F[2];
 #define note(...) ((void)0)
 #define pm_snprintf snprintf
 #define NROUND 9
-static struct { int health[2], hits[2], hits0[2], tot_health[2], wins[2], res[NROUND], round_won, full; unsigned round, nrounds; } b;
+static struct { int health[2], hits[2], hits0[2], tot_health[2], wins[2], res[NROUND], round_won, full; unsigned round, nrounds; unsigned long note_until; } b;
+static struct { unsigned rwin; } cfg;
 """ + R._lift(src, "static int tourney_round_over(void)") + r"""
 static void play(const char *w)
 {

@@ -5088,7 +5088,9 @@ The runtime hooks every handler (`hook_veto_n`, refused with the handler's own 1
 (`pm_challenge_claim(slot, on_pick)`, or `pm_challenge_named("Ahoy Mr. Bond")` for its slot): in a challenge game
 with that pick, the hook calls `on_pick(slot)` on the game's thread at the moment the game would have started its
 own, and the game's own does not start (on_pick returning 0 lets it). Not a challenge game, another pick, or nothing
-claimed: the handler runs as it always did. The menu cannot grow; a mode takes a challenge's place under that
+claimed: the handler runs as it always did. `pm_challenge_seats(slot, n)` lets players who are logged in by phone
+join that game up to n: the game's own add takes them, credit and all, so their names and pictures are on the
+score panels and the match screen (PAD-2844). The menu cannot grow; a mode takes a challenge's place under that
 challenge's name. **The game still ends the challenge game at the first ball's end** - proven with nothing of the
 challenge's own running: Bond LE, `DEFAULT GAME MODE` Ahoy and the handler never letting Ahoy start, the first drain
 past the ball save ended the ball and `GAME OVER` followed. A one-ball game whose challenge never ran also has no
@@ -6798,6 +6800,7 @@ meter += in->alt_step;                                      /* flippers alternat
 | `b[k].known` | 1 = the game has the button and the runtime reads it (`PM_BTN_LEFT`, `_RIGHT`, `_ACTION`, `_START`) |
 | `b[k].down` | held now |
 | `b[k].pressed`, `released` | how many presses / releases this step: a tap shorter than a step reads 1, 1 and down 0, never lost |
+| `press_ms[k]` | when the newest press of button k was, in `pm_ms()` milliseconds: two players' presses in one step have their order (PAD-2844) |
 | `b[k].held_steps`, `held_ms` | how long it has been down: steps (1 on the step it went down; a release and a new press in one step start it at 1), and milliseconds since the switch's own press edge, so a slow frame does not stretch it |
 | `b[k].last_hold_ms` | how long the last press was held, set at its release: edge to edge, a tap that went down and up between two steps included |
 | `b[k].per_sec` | presses in the last second: a mash at 8 a second reads 8 |
@@ -6848,8 +6851,10 @@ later (Rush, Godzilla), and from the enter on that launch is held.
 
 `pm_drain_all()` drains every ball and brings none back: the flippers go dead, the ball save ends, and the last
 ball's drain ends the ball. Use it when a mode is over with the ball. Its `.ball_end` can then hold the game's end of
-ball (`pm_ball_end_hold`) while it draws its ending. Don't use `pm_trough_hold` for that: with the last ball kept in the
-trough the game waits for a drain that has already been (Godzilla LE 1.17 waited 38 s before its match).
+ball (`pm_ball_end_hold`) while it draws its ending. With the last ball already kept in the trough (`pm_trough_hold`) it
+ends the game's ball there when `pm_trough_end_known()` is 1: the runtime runs the game's own drain handling once, in a
+game process of its own (it waits through the whole end of ball), so no ball is served for it (PAD-2844). Where it is 0, give the drain back first (`pm_trough_hold(0)`), or the game waits for a
+drain that has already been (Godzilla LE 1.17 waited 38 s before its match).
 
 `pm_trough_hold(1)` keeps drained balls in the trough, for the mode that has the whole game (`pm_own_game`). The
 game's drain is answered as handled, so a drain serves no ball and ends no ball, and a drain to one arms no ball save.

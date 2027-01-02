@@ -108,7 +108,7 @@ def test_runtime_reads_the_rows():
     assert 'pm_cfg_setting(b.tourney ? "battletrounds.cfg" : "battlerounds.cfg", (int)cfg.n_rounds)' in src and 'pm_cfg_setting("battlepower.cfg", 1)' in fight
     assert 'pm_cfg_setting("battlecombo.cfg", 1)' in fight
     end = _fn(src, "round_end")
-    assert "b.round + 1u >= b.nrounds" in end and "b.round + 1u == b.nrounds && b.combo" in end
+    assert "b.round + 1u >= b.nrounds" in end and "b.round + 1u == b.nrounds && b.combo" in _fn(src, "round_next")
     assert "if (!b.powers" in _fn(src, "power_up")
     menu = _fn(src, "menu_sync")
     assert 'pm_cfg_setting("battlemenu.cfg", 1)' in menu

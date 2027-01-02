@@ -44,6 +44,9 @@ P.RIG_HELPER = P.RIG_HELPER.replace("PAD-1668", TICKET).replace(
     '    menu)    ROOT="$ROOT" JOB_WPID=0 python3 menuwalk.py "$2" $3 2>&1 ;;\n'
     '    film)    bash ' + P.win_to_wsl(HERE) + '/pad2078_film.sh "$ROOT" "$2" "$3" ;;\n'
     '    rules)   grep -a "^.nbts.*cmd=41" "$PAD_LOGDIR/gzwatch.log" ;;\n'
+    '    lanes)   python3 ' + P.win_to_wsl(HERE) + '/pad2844_lane.py "$ROOT" "$2" "$3" ;;\n'
+    '    audio)   cp "$ROOT/dump/audio.raw" "$2/audio.raw"; cat "$ROOT/dump/audio.fmt"; cp "$ROOT/dump/pad_crashes/hangs.log" "$2/" 2>/dev/null ;;\n'
+    '    login)   python3 ' + P.win_to_wsl(HERE) + '/pad2844_login.py "$ROOT" 2 INSOMNIA "$2" ;;\n'
     '    swlist)  cat "$(python3 -c \'import gameinfo; print(gameinfo.table("switch_list.txt"))\')" ;;\n'
     '    modelog) bash riglock.sh use %(slot)s ' + TICKET + ' battle proof >/dev/null 2>&1; cat')
 
@@ -656,6 +659,10 @@ def main():
             shot("menu_idle%d" % (k + 1))
         shown, seen = None, set()
         entry = "SPLIT FLIPPER" if TOUR else name       # with a tournament, the folder of the two
+        if R26 and R23M.R.get("p2"):                     # PAD-2844: player 2 logs in by phone
+            import threading
+            threading.Thread(target=lambda: say("login:", rig("login", 1200, timeout=1300, tries=1)), daemon=True).start()
+            time.sleep(8)
         for k in range(60):
             if k in (9, 20, 35) and not seen:            # no menu yet (its first boot's setup page): asked again
                 time.sleep(6)
@@ -738,7 +745,11 @@ def main():
                     time.sleep(1)
                     shot("vs%d" % k)
             if R23:
-                R23M.R["action"] = b["action"]
+                R23M.R["action"], R23M.R["out"] = b["action"], P.win_to_wsl(out)
+                if R26 and not s3:                       # PAD-2844: the shooter lane on the battle log's clock
+                    import threading
+                    threading.Thread(target=rig, args=("lanes", P.win_to_wsl(os.path.join(out, "lane.log")), 1500),
+                                     kwargs={"timeout": 1600, "tries": 1}, daemon=True).start()
                 rc = R23M.play(rig, find, wait, shot, film, result, swl, L, S, say, sides23, SLOW,
                                *([R, entry] if R26 else []))
                 return rc

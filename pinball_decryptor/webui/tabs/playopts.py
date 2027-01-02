@@ -414,15 +414,16 @@ class PlayOptionsTab(TabService):
 
     @rpc
     def battle_sound(self, key):
-        """Round 26: the countdown ("tick") or time-up ("timeup") sound as the machine plays it - ``{"wav": data URL}``,
+        """Round 26: the countdown ("tick"), time-up ("timeup") or tiebreaker ("tieready", "tieattack") sound, as loud as it is
+        set to play - ``{"wav": data URL}``,
         or ``{"error": why}``."""
         import base64
         from ...plugins.stern import battle_end as BE
         project, cfg = self._battle_cfg()
-        if cfg is None or key not in ("tick", "timeup"):
+        if cfg is None or key not in [k for k, _c, _m in BE.SOUNDS]:
             return {"error": "The battle is not offered for this card's game."}
         try:
-            wav = BE.sound_bytes(project, cfg, key)
+            wav = BE.louder(BE.sound_bytes(project, cfg, key), cfg[key]["boost"])
         except Exception as e:                              # noqa: BLE001 - a file that does not read
             return {"error": "The sound could not be played: %s" % e}
         return {"wav": "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii")}

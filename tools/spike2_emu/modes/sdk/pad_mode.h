@@ -1068,6 +1068,8 @@ struct pm_input {
     unsigned alternations;            /* flipper presses that were the other flipper from the one before */
     unsigned alt_step;                /* of those, this step */
     unsigned alt_per_sec;             /* in the last second */
+    unsigned long press_ms[PM_BTN_N]; /* PAD-2844: pm_ms() at each button's last press, timed as its switch closed and
+                                       * not at the step that saw it: two presses in one step still have an order */
 };
 const struct pm_input *pm_input(void);   /* never 0 */
 /* PAD-1660: the coin door's Service Select pressed in a game opens the service menu while the game goes on (Spike 2:
@@ -1135,6 +1137,10 @@ int pm_ball_in_shooter_lane(void);
  * ends or gives the game back. pm_trough_kept: 1 while the hold is on and no ball is in play. Spike 2 only. */
 int pm_trough_hold(int on);
 int pm_trough_kept(void);
+/* PAD-2844: 1 when a ball kept in the trough can end there. pm_challenge_end_ball / _end_game with pm_trough_kept()
+ * then end the ball (and the game) with none served; keep the hold on and serve nothing. 0: let the hold go and serve
+ * the ball first, as before. */
+int pm_trough_end_known(void);
 /* PAD-2792: a ball waiting in the shooter lane sent out by the mode, a screen game's hold on the plunger or not. 1 = the
  * game was asked to launch it (call it at every tick until pm_ball_in_shooter_lane() reads 0), 0 = no ball waits, no game
  * or a tilt, -1 = this port names no launch. With the flippers off and the trough held it drains and stays home. */
@@ -1190,6 +1196,7 @@ static inline void pm__input_fold(struct pm_input *in, struct pm__input_hist *h,
         b->known = (unsigned char)(known[k] != 0);
         b->pressed = (unsigned char)(dp > 255u ? 255u : dp);
         b->released = (unsigned char)(dr > 255u ? 255u : dr);
+        if (dp) in->press_ms[k] = pt;
         if (dr) b->last_hold_ms = rt > from ? (unsigned)(rt - from) : 0u;   /* a tap in one step: its own edges */
         b->down = (unsigned char)(now_down != 0);
         if (!now_down) b->held_steps = 0, b->held_ms = 0;
@@ -1287,6 +1294,9 @@ int pm_ball_launch_known(void);                                      /* 1 = the 
 int pm_challenge_hold_serve(unsigned slot, int on);                 /* 1 = set; the adder only */
 int pm_challenge_serve(void);
 int pm_challenge_serve_owed(void);
+/* PAD-2844: the challenge *slot* (this mode's own, its serve held) is for *n* players: each next one who is logged in
+ * (Insider Connected) joins by the game's own add, as their Start would. 0 where the port names no add. */
+int pm_challenge_seats(unsigned slot, unsigned n);
 int pm_challenge_end_ball(void);
 /* PAD-2222: pm_challenge_end_game() ends it as pm_challenge_end_ball does, and the game with it for every player: in a
  * game of 2-4 (the Split Flipper Battle's two fighters, logged in as players 1 and 2) no later player's ball comes and

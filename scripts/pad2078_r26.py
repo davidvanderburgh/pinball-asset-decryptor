@@ -13,6 +13,9 @@ song=125     and the game's sound of that number has a file of its own in that M
 mb=2         balls in play each round
 tmusic=1     music (660 Hz) for the tiebreaker alone; 2: round 1 440, tiebreaker 660 and in mode 5 990, ending 1320 Hz
 own=0          with song=: the song itself stays the game's (only the Music Mode has a file)
+edge=1       PAD-2844: the ball drains about when the round's time runs out: before it, then after it, turn about
+boost=8      PAD-2844: the countdown and time-up sounds play that many dB louder; cues=1: GET READY's and ATTACK's sounds
+p2=1         PAD-2844: player 2 is logged in to Insider Connected, as by phone, from the attract on
 fv=1         round 28: every fighter freezes 5 s, its bar fills at 10; in the tournament 2 s, 5 and size 60
 """
 import os
@@ -20,7 +23,7 @@ import re
 import threading
 import time
 
-R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1, mb=1, tmusic=0, fv=0)
+R = dict(tour=1, n=2, secs=15, wins="12", tie="p1", film=0, end=3, quick=1, play=0, min=0, music=0, song=-1, own=1, mb=1, tmusic=0, fv=0, edge=0, p2=0, boost=0, cues=0)
 WORDS = ("wins", "tie")
 SIDES = (("Maser target", "Powerline left", "Left ramp", "Top spinner"),
          ("Shield target left", "Shield target center", "Godzilla target"))
@@ -161,6 +164,10 @@ def setup(SB, d, names, folder):
         if R["end"]:
             d["tick"].update(on=bool(R["end"] & 1), secs=8)
             d["timeup"]["on"] = bool(R["end"] & 1)
+            if R["boost"]:
+                d["tick"]["boost"] = d["timeup"]["boost"] = R["boost"]
+            if R["cues"]:
+                d["tieready"]["on"] = d["tieattack"]["on"] = True
             d["gi_dark"] = bool(R["end"] & 2)
         if R["quick"]:
             d["tie"].update(min=3, max=5)
@@ -216,8 +223,14 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
                     break
                 time.sleep(1)
             want = int(R["wins"][(rnd - 1) % len(R["wins"])]) - 1
+            if R["p2"] and rnd == 1:
+                shot("panel")
+                if R["fv"]:                                  # the timed ability, as it runs
+                    films.append(threading.Thread(target=film, args=("ability", 14)))
+                    films[-1].start()
+                    time.sleep(1)
             if want >= 0:
-                for k in (0, -1):
+                for k in (0, -1) * (4 if R["p2"] and R["fv"] and rnd == 1 else 1):
                     rig("press", mine[want][k], 100)
                     time.sleep(0.6)
             if no == 1 and rnd == 1:
@@ -230,8 +243,11 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
                 films[-1].start()
             elif no == 1:
                 time.sleep(max(0, R["secs"] - 4 - (time.time() - t0)))
-                for k in range(4):
+                for k in range(4 if not R["edge"] else 0):
                     shot("timer%d" % k)
+            if R["edge"]:
+                time.sleep(max(0, R["secs"] - (2.2 if rnd % 2 else 0.6) - (time.time() - t0)))
+                say("   edge drain:", rig("drain").strip()[-80:])
             ln, _m = find(r"battle: (?:tournament )?round %d (?:goes to|is a draw|over)|battle: the end|a tie - " % rnd, 90)
             end = ln if ln and "battle: the end" in ln else None
             for t in films:
@@ -309,7 +325,13 @@ def play(rig, find, wait, shot, film, result, swl, L, S, say, sides, slow, RB, e
             for k in range(6 if no == 1 else 1):
                 shot("victory%d" % k)
                 time.sleep(0.3)
-        over = wait(r"battle: over", 150)[0]
+        if R["p2"]:                                          # the game's own Match, with player 2's name
+            for k in range(36):
+                shot("match%02d" % k)
+                time.sleep(0.7)
+        over = wait(r"battle: over", 60)[0]
+        if no == 1:                                          # PAD-2844: what the machine played, for its loudness
+            rig("audio", R["out"])
         ok("the game is over", over)
         time.sleep(8)
         shot("after%d" % no)

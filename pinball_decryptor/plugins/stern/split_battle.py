@@ -166,6 +166,11 @@ VICTORY_DEFAULT = 8
 #: built before them has no "winwait" / "winspeed" line and the mode uses these defaults.
 WIN_WAIT = (0, 10)
 WIN_WAIT_DEFAULT = 2
+#: PAD-2844 (DoomWalrus666: "I missed who won the round every time"): the seconds a tournament round's winner shows, with
+#: the health each player had left, before the next round's card. 0 goes straight on. A card built before it has no
+#: "roundwin" line and the mode uses 3
+ROUND_WIN = (0, 10)
+ROUND_WIN_DEFAULT = 3
 WIN_SPEED = (25, 200)
 WIN_SPEED_DEFAULT = 100
 #: round 15 ("Although I tried to make two different blue colors ... pre-selected colors ... that will all appear very
@@ -302,18 +307,23 @@ def font_file(project, choice):
 TICK_SECS = (1, 15)
 TICK_SOUNDS = (("beep", "Beep"), ("bell", "Bell"), ("chime", "Chime"), ("alarm", "Alarm"), ("tick", "Clock tick"))
 TIMEUP_SOUNDS = (("buzzer", "Buzzer"), ("gong", "Gong"), ("horn", "Horn"), ("bell", "Bell"), ("alarm", "Alarm"))
+#: PAD-2844 (DoomWalrus666: "add a loudness boost option"; "sounds for when GET READY and ATTACK appear"): every one of
+#: these sounds can play louder by so many dB, and the tiebreaker has two of its own
+END_BOOST = (0, 12)
+TIE_READY_SOUNDS = (("chime", "Chime"), ("bell", "Bell"), ("gong", "Gong"), ("beep", "Beep"), ("alarm", "Alarm"))
+TIE_ATTACK_SOUNDS = (("horn", "Horn"), ("buzzer", "Buzzer"), ("alarm", "Alarm"), ("gong", "Gong"), ("bell", "Bell"))
 TIMER_SECS = (0, 15)
 TIMER_DEFAULT = {"secs": 5, "color": "#ff2020"}
 
 
 def clean_end_sound(v, sounds, secs=False):
     """One of the end-of-round sounds: on or off, the app's own sound picked for it, the owner's file in its place, and
-    for the countdown the seconds it plays for."""
+    for the countdown the seconds it plays for. ``boost``: how many dB louder it plays."""""
     v = v if isinstance(v, dict) else {}
     f = str(v.get("file") or "")
     ok = f.startswith(ASSET_DIR + "/") and os.path.splitext(f)[1].lower() == ".wav" and ".." not in f
     out = {"on": bool(v.get("on")), "sound": v.get("sound") if v.get("sound") in dict(sounds) else sounds[0][0],
-           "file": f if ok else ""}
+           "file": f if ok else "", "boost": _int(v.get("boost"), END_BOOST[0], END_BOOST[1], 0)}
     if secs:
         out["secs"] = _int(v.get("secs"), TICK_SECS[0], TICK_SECS[1], 5)
     return out
@@ -374,7 +384,7 @@ def tie_words(cfg, key):
 
 def _end_lines(cfg, end_sounds):
     """Round 26: battle.cfg's lines for the end of a round and the tiebreaker. *end_sounds* are the cues of the sounds
-    the code mode carries (``tick``, ``timeup``)."""
+    the code mode carries (``tick``, ``timeup``, ``tieready``, ``tieattack``)."""
     L = []
     if "tick" in end_sounds:
         L.append("tick %d tick" % cfg["tick"]["secs"])
@@ -388,6 +398,7 @@ def _end_lines(cfg, end_sounds):
         L.append("tie 1 " + " ".join("%d" % round(v * 1000) for v in (
             t["min"], t["max"], *(t[k]["secs"] if t[k]["words"] else 0 for k in ("title", "how", "ready")))))
         L.extend("tiesay %s %s" % (k, tie_words(cfg, k)) for k in TIE_TEXTS if t[k]["words"])
+        L.extend("tiesound %s %s" % (k, "tie" + k) for k in ("ready", "attack") if "tie" + k in end_sounds)
     return L
 
 
@@ -961,13 +972,14 @@ SPECIAL_HOLD_DEFAULT = 2
 def clean_sprite(sp):
     """A fighter's own animation files (``idle``, ``hit``, ``special``, ``hurt``: a picture, an animated GIF / PNG / WebP or a
     video clip), ``fps`` (0: each file's own speed), ``flip`` (mirror them), ``hold`` (the seconds its special move
-    shows at the least) and ``shake`` (the special move shakes)."""
+    shows at the least), ``shake`` (the special move shakes) and ``front`` (PAD-2844: it stands in front of its rival)."""
     sp = sp if isinstance(sp, dict) else {}
     out = {k: str(sp.get(k) or "") for k in SPRITE_STATES}
     out["fps"] = _int(sp.get("fps"), 0, SPRITE_FPS_MAX, 0)
     out["flip"] = bool(sp.get("flip"))
     out["hold"] = _int(sp.get("hold"), SPECIAL_HOLD[0], SPECIAL_HOLD[1], SPECIAL_HOLD_DEFAULT)
     out["shake"] = bool(sp.get("shake", True))
+    out["front"] = bool(sp.get("front"))
     return out
 
 
@@ -1063,7 +1075,8 @@ def clean_fighter(f):
 #: version"): what a fighter can have another value of in the tournament, by its path under the fighter, and the key of
 #: its ``tour`` that holds it. The names, pictures, sounds and bios are both versions'.
 TOUR_FIGHTER = {"power_own": "power", "power_fill": "power", "ability.kind": "ability", "ability.value": "ability",
-                "ability.name": "ability_name", "size": "size", "sprite.hold": "hold", "sprite.shake": "shake"}
+                "ability.name": "ability_name", "size": "size", "sprite.hold": "hold", "sprite.shake": "shake",
+                "sprite.front": "front"}
 
 
 def clean_tour_fighter(f, t):
@@ -1087,6 +1100,8 @@ def clean_tour_fighter(f, t):
         out["hold"] = clean_sprite({"hold": t["hold"]})["hold"]
     if t.get("shake") is not None:
         out["shake"] = bool(t["shake"])
+    if t.get("front") is not None:
+        out["front"] = bool(t["front"])
     return out
 
 
@@ -1103,7 +1118,7 @@ def fighter_of(f, tour=False):
         out["ability"]["name"] = t["ability_name"]
     if "size" in t:
         out["size"] = t["size"]
-    for k in ("hold", "shake"):
+    for k in ("hold", "shake", "front"):
         if k in t:
             out["sprite"][k] = t[k]
     return out
@@ -1114,7 +1129,8 @@ def _tour_group(f, key):
     return {"power": lambda: {"own": f["power_own"], "fill": f["power_fill"]},
             "ability": lambda: {k: f["ability"][k] for k in ("kind", "value")},
             "ability_name": lambda: f["ability"]["name"], "size": lambda: f["size"],
-            "hold": lambda: f["sprite"]["hold"], "shake": lambda: f["sprite"]["shake"]}[key]()
+            "hold": lambda: f["sprite"]["hold"], "shake": lambda: f["sprite"]["shake"],
+            "front": lambda: f["sprite"]["front"]}[key]()
 
 
 def _set_tour_fighter(cfg, keys, value):
@@ -1303,6 +1319,7 @@ def _clean(cfg):
         "card": _int(cfg.get("card"), CARD[0], CARD[1], CARD_DEFAULT),
         "victory": _int(cfg.get("victory"), VICTORY[0], VICTORY[1], VICTORY_DEFAULT),
         "win_wait": _int(cfg.get("win_wait"), WIN_WAIT[0], WIN_WAIT[1], WIN_WAIT_DEFAULT),
+        "round_win": _int(cfg.get("round_win"), ROUND_WIN[0], ROUND_WIN[1], ROUND_WIN_DEFAULT),      # PAD-2844
         "win_speed": _int(cfg.get("win_speed"), WIN_SPEED[0], WIN_SPEED[1], WIN_SPEED_DEFAULT),
         "loading": clean_loading(cfg.get("loading")),
         "building": clean_building(cfg.get("building")),            # round 17
@@ -1316,6 +1333,8 @@ def _clean(cfg):
         "music": {k: str(music.get(k) or "") for k in MUSIC_KEYS if music.get(k)},
         "tick": clean_end_sound(cfg.get("tick"), TICK_SOUNDS, True),          # round 26
         "timeup": clean_end_sound(cfg.get("timeup"), TIMEUP_SOUNDS),
+        "tieready": clean_end_sound(cfg.get("tieready"), TIE_READY_SOUNDS),         # PAD-2844
+        "tieattack": clean_end_sound(cfg.get("tieattack"), TIE_ATTACK_SOUNDS),
         "timer": {"secs": _int(timer.get("secs"), TIMER_SECS[0], TIMER_SECS[1], TIMER_DEFAULT["secs"]),
                   "color": _colour(timer.get("color"), TIMER_DEFAULT["color"])},
         "gi_dark": bool(cfg.get("gi_dark")),
@@ -1601,7 +1620,8 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
             if f.get("power_own"):                       # PAD-2738: its own power bar damage to fill, in tenths
                 L.append("fpower %d %d %d" % (k + 1, i + 1, int(round(f["power_fill"] * 10))))
             sp = clean_sprite(f.get("sprite"))           # round 11: how long its special move holds, and its shake
-            L.append("special %d %d %d %d" % (k + 1, i + 1, sp["hold"] * 1000, int(sp["shake"])))
+            L.append("special %d %d %d %d" % (k + 1, i + 1, sp["hold"] * 1000, int(sp["shake"]))
+                     + (" 1" if sp["front"] else ""))        # PAD-2844: it stands in front of its rival
             if not f.get("picture"):                     # PAD-2169: the app draws its card; the battle writes
                 L.append("drawn %d %d" % (k + 1, i + 1))   # the ability on it while BATTLE ABILITIES is On
                 if cfg["simple_on"]:                     # round 20: the same card in the simplified colour
@@ -1621,6 +1641,7 @@ def cfg_text(cfg, shot_masks, buttons=None, music=None, gfx="battle.padgfx", fli
         L.append("tour card %d" % t["card"])
         L.append("tour end %d" % t["victory"])
         L.append("tour winwait %d" % t["win_wait"])
+        L.append("roundwin %d" % cfg.get("round_win", ROUND_WIN_DEFAULT))    # PAD-2844: seconds a round's winner shows
         L.append("tour winspeed %d" % t["win_speed"])
         L.extend("tour " + x for x in _round_lines(t, shot_masks))
         for k, side in enumerate(cfg["fighters"]):
@@ -1674,8 +1695,9 @@ def _tour_fighter_lines(k, i, f):
         L.append("fsize %s %d" % (at, t["size"]))
     if "power" in own:                                # 0: the tournament's own number for every fighter
         L.append("fpower %s %d" % (at, int(round(t["power_fill"] * 10)) if t["power_own"] else 0))
-    if "hold" in own or "shake" in own:
-        L.append("special %s %d %d" % (at, t["sprite"]["hold"] * 1000, int(t["sprite"]["shake"])))
+    if "hold" in own or "shake" in own or "front" in own:
+        L.append("special %s %d %d" % (at, t["sprite"]["hold"] * 1000, int(t["sprite"]["shake"]))
+                 + (" %d" % t["sprite"]["front"] if t["sprite"]["front"] or f["sprite"]["front"] else ""))
     return L
 
 
@@ -1834,6 +1856,7 @@ def file_refs(cfg):
     refs.append(cfg.get("building"))                              # round 17
     tie = cfg.get("tie") or {}                                    # round 26
     refs += [(cfg.get("tick") or {}).get("file"), (cfg.get("timeup") or {}).get("file"), tie.get("picture")]
+    refs += [(cfg.get(k) or {}).get("file") for k in ("tieready", "tieattack")]
     refs += [f for f in ((tie.get(k) or {}).get("font") for k in TIE_TEXTS) if str(f or "").startswith(ASSET_DIR + "/")]
     refs += [v for v in (cfg.get("fonts") or {}).values() if isinstance(v, str) and v.startswith(ASSET_DIR + "/")]
     return list(dict.fromkeys(r for r in refs if isinstance(r, str) and r))
@@ -1991,6 +2014,7 @@ def page_state(project, game, port_text):
         "card_min": CARD[0], "card_max": CARD[1],
         "victory_min": VICTORY[0], "victory_max": VICTORY[1],
         "win_wait_min": WIN_WAIT[0], "win_wait_max": WIN_WAIT[1],
+        "round_win_min": ROUND_WIN[0], "round_win_max": ROUND_WIN[1], "boost_max": END_BOOST[1],
         "win_speed_min": WIN_SPEED[0], "win_speed_max": WIN_SPEED[1],
         "loading_min": LOADING[0], "loading_max": LOADING[1],
         "colour_presets": [{"value": c, "label": n} for c, n in PRESET_COLOURS],
@@ -2001,6 +2025,8 @@ def page_state(project, game, port_text):
         "simple_names": [colour_name(c) for c in cfg["simple_colors"]],
         "tick_sounds": [{"value": k, "label": n} for k, n in TICK_SOUNDS],     # round 26
         "timeup_sounds": [{"value": k, "label": n} for k, n in TIMEUP_SOUNDS],
+        "tieready_sounds": [{"value": k, "label": n} for k, n in TIE_READY_SOUNDS],
+        "tieattack_sounds": [{"value": k, "label": n} for k, n in TIE_ATTACK_SOUNDS],
         "tick_min": TICK_SECS[0], "tick_max": TICK_SECS[1], "timer_min": TIMER_SECS[0], "timer_max": TIMER_SECS[1],
         "tie_texts": [{"key": k, "label": v[0], "max": TIE_WORDS_MAX[k]} for k, v in TIE_TEXTS.items()],
         "tie_wait_min": TIE_WAIT[0], "tie_wait_max": TIE_WAIT[1], "tie_secs_min": TIE_SECS[0], "tie_secs_max": TIE_SECS[1],

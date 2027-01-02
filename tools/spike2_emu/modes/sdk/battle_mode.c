@@ -70,7 +70,8 @@ struct fighter { unsigned rgb; char kind[10]; unsigned value; int autofire; char
                  unsigned own;                    /* round 20: its own colour (rgb is the player's with simple colours) */
                  char spic[12];                   /* ... and its drawn card in the player's colour ("" none) */
                  unsigned power;                  /* PAD-2738: its own power bar damage to fill, tenths (0 the battle's) */
-                 char cword[68]; };               /* PAD-2257: the word for its colour in the helper text */
+                 char cword[68];                /* PAD-2257: the word for its colour in the helper text */
+                 int front; };                    /* PAD-2844: drawn over the other player's fighter */
 /* a fighter's own animation (PAD-2078 round 2): a sheet of frames on the set, cols across */
 enum { A_IDLE, A_HIT, A_SPECIAL, A_HURT, A_N };     /* round 10: A_HURT, the owner's picture as it is hit */
 struct anim { char pic[16]; unsigned fw, fh, cols, n, fps, loop; };
@@ -156,6 +157,8 @@ static struct {
      * ("tiesay <title|how|ready|attack> <words>") are pictures of the set, drawn from the font only without them */
     int tie_on; unsigned tie_min, tie_max, tie_title, tie_how, tie_ready;
     char tie_say[4][164];
+    char tie_cue[2][16];                     /* PAD-2844: the sounds of GET READY and ATTACK, "tiesound ready|attack <cue>" */
+    unsigned rwin;                           /* PAD-2844: seconds a tournament round's winner shows, "roundwin <s>", 0 off */
 } cfg;
 /* round 19 (DoomWalrus666: "all the game elements can be set differently for tournament setup"): the numbers a fight
  * plays by, a set for the normal battle and one for the tournament ("tour <line>" lines in battle.cfg; with none, the
@@ -163,7 +166,7 @@ static struct {
 /* round 28 (DoomWalrus666: "change elements of the fighters based on whether it is normal version or tournament
  * version"): what a fighter can have another value of in the tournament. Only these: the lines after the "tour" ones
  * (sounds, pictures) are both versions' */
-struct ftune { char kind[10]; unsigned value; char ability[18], does[100]; unsigned size, hold_ms, power; int shake; };
+struct ftune { char kind[10]; unsigned value; char ability[18], does[100]; unsigned size, hold_ms, power; int shake, front; };
 struct play { struct ftune ft[2][NF]; unsigned health, damage, power, card, end_s, win_wait, win_speed; struct round r[NROUND];
               unsigned n_rounds, min_rounds, healths[NROUND]; struct hshot hs[NHARM]; int nh;
               unsigned combo_on, combo_count, combo_first, combo_grow, combo_secs, combo_show, combo_heal;
@@ -178,7 +181,7 @@ static void play_save(struct play *p)
         __builtin_memcpy(t->kind, f->kind, sizeof t->kind);
         __builtin_memcpy(t->ability, f->ability, sizeof t->ability);
         __builtin_memcpy(t->does, f->does, sizeof t->does);
-        t->value = f->value; t->size = f->size; t->hold_ms = f->hold_ms; t->power = f->power; t->shake = f->shake;
+        t->value = f->value; t->size = f->size; t->hold_ms = f->hold_ms; t->power = f->power; t->shake = f->shake; t->front = f->front;
     }
     p->health = cfg.health; p->damage = cfg.damage; p->power = cfg.power; p->card = cfg.card; p->end_s = cfg.end_s;
     p->win_wait = cfg.win_wait; p->win_speed = cfg.win_speed;
@@ -199,7 +202,7 @@ static void play_load(const struct play *p)
         __builtin_memcpy(f->kind, t->kind, sizeof f->kind);
         __builtin_memcpy(f->ability, t->ability, sizeof f->ability);
         __builtin_memcpy(f->does, t->does, sizeof f->does);
-        f->value = t->value; f->size = t->size; f->hold_ms = t->hold_ms; f->power = t->power; f->shake = t->shake;
+        f->value = t->value; f->size = t->size; f->hold_ms = t->hold_ms; f->power = t->power; f->shake = t->shake; f->front = t->front;
     }
     cfg.health = p->health; cfg.damage = p->damage; cfg.power = p->power; cfg.card = p->card; cfg.end_s = p->end_s;
     cfg.win_wait = p->win_wait; cfg.win_speed = p->win_speed;
@@ -326,7 +329,7 @@ static void parse(void)
     cfg.flipper[0] = 1u; cfg.flipper[1] = 2u;
     cfg.health = 1000; cfg.damage = 50; cfg.power = 250; cfg.n_rounds = cfg.min_rounds = 3; cfg.small = 100;
     cfg.idle = 60; cfg.size = 200; cfg.card = 3;
-    cfg.end_s = 8; cfg.win_wait = 2; cfg.win_speed = 100;
+    cfg.end_s = 8; cfg.win_wait = 2; cfg.win_speed = 100; cfg.rwin = 3;
     cfg.load_s = -1;
     cfg.timer_s = 5; cfg.timer_rgb = PM_RGB(255, 0, 0);
     cfg.outline = PM_RGB(255, 255, 255);
@@ -391,6 +394,9 @@ static void parse(void)
         } else if (s_eq(w, "winwait")) {   /* round 21: winwait <seconds> */
             word(s, w, sizeof w); cfg.win_wait = (unsigned)num(w);
             if (cfg.win_wait > 10) cfg.win_wait = 10;
+        } else if (s_eq(w, "roundwin")) {  /* PAD-2844: roundwin <seconds> */
+            word(s, w, sizeof w); cfg.rwin = (unsigned)num(w);
+            if (cfg.rwin > 10) cfg.rwin = 10;
         } else if (s_eq(w, "winspeed")) {  /* round 21: winspeed <percent> */
             word(s, w, sizeof w); cfg.win_speed = (unsigned)num(w);
             if (cfg.win_speed < 25) cfg.win_speed = 25;
@@ -553,16 +559,19 @@ static void parse(void)
             s = word(s, w, sizeof w); i = (unsigned)num(w);
             word(s, w, sizeof w);
             if (k >= 1 && k <= 2 && i >= 1 && i <= NF) cfg.f[k - 1][i - 1].power = (unsigned)num(w);
-        } else if (s_eq(w, "special")) {   /* round 11: special <side> <fighter> <ms> <shake> - its special move held
-                                            * at least <ms> on screen, shaking when <shake> is 1 */
+        } else if (s_eq(w, "special")) {   /* round 11: special <side> <fighter> <ms> <shake> <front> - its special move held
+                                            * at least <ms> on screen, shaking when <shake> is 1; PAD-2844: <front> 1
+                                            * draws it over the other player's fighter */
             unsigned k, i, v;
             s = word(s, w, sizeof w); k = (unsigned)num(w);
             s = word(s, w, sizeof w); i = (unsigned)num(w);
             s = word(s, w, sizeof w); v = (unsigned)num(w);
-            word(s, w, sizeof w);
+            s = word(s, w, sizeof w);
             if (k >= 1 && k <= 2 && i >= 1 && i <= NF) {
                 cfg.f[k - 1][i - 1].hold_ms = v > 6000u ? 6000u : v;
                 cfg.f[k - 1][i - 1].shake = num(w) ? 1 : 0;
+                word(s, w, sizeof w);
+                cfg.f[k - 1][i - 1].front = num(w) ? 1 : 0;
             }
         } else if (s_eq(w, "drawn")) {     /* PAD-2169: drawn <side> <fighter> - the app drew its card, no ability on it */
             unsigned k, i;
@@ -647,6 +656,9 @@ static void parse(void)
             s = word(s, w, sizeof w); cfg.tie_how = (unsigned)num(w);
             word(s, w, sizeof w); cfg.tie_ready = (unsigned)num(w);
             if (cfg.tie_max < cfg.tie_min) cfg.tie_max = cfg.tie_min;
+        } else if (s_eq(w, "tiesound")) {  /* PAD-2844: tiesound ready|attack <cue> */
+            s = word(s, w, sizeof w);
+            word(s, cfg.tie_cue[s_eq(w, "attack")], sizeof cfg.tie_cue[0]);
         } else if (s_eq(w, "tiesay")) {
             unsigned k;
             s = word(s, w, sizeof w);
@@ -685,7 +697,8 @@ static void parse(void)
 enum { P_IDLE, P_WAIT, P_SELECT, P_PLACE, P_CLIPS, P_INTRO, P_READY, P_ROUND, P_COMBO, P_FINALE, P_ENDING, P_QUIT,
        P_LOAD,                               /* PAD-2200: the loading picture, before the fighter select */
        P_TIE,                                /* round 26: the tiebreaker, after the last round's TIME'S UP */
-       P_ALLY };                             /* round 18: a player picks their ally, after their fighter(s) */
+       P_ALLY,                               /* round 18: a player picks their ally, after their fighter(s) */
+       P_RWIN };                             /* PAD-2844: a tournament round's winner, before the next round's card */
 static struct {
     int phase;
     unsigned long t0;                        /* the phase began (ms) */
@@ -732,7 +745,6 @@ static struct {
     unsigned long sg_asked;
     int clip_who, clip_on;                   /* the intro videos: whose is next (0, 1, 2 = done); one playing */
     unsigned clip_taken;
-    int served;                              /* round 6: the challenge's ball was asked for (round 1's card) */
     int ended;                               /* round 6: the game was asked to end the game its own way */
     int bld_said;                            /* PAD-2222: the ending said which building it draws */
     int wait_ball;                           /* round 14: ... from our tick: the cover stays up to the game's end of ball */
@@ -753,7 +765,12 @@ static struct {
      * each round's end, added up (the tie break); the combo winner's power head start for the last round */
     int tourney, npick, picks[2][NROUND], wins[2], tot_health[2], head[2], hits0[2], round_won;
     int full;                                /* round 23: a whole health bar, in tenths (this round's in a tournament) */
-    int regive;                              /* round 26: the trough holds the drain between two rounds, then it is served again */
+    /* PAD-2844: the round's winner on the screen - since when (ms, 0 still TIME'S UP), and what comes after it: the fight
+     * is over, with a tiebreaker; the winner's points are given; the round's first save waits for the ball (ms, 0 no) */
+    unsigned long rw_t0, save_owed;
+    int rw_over, rw_tie, scored;
+    /* PAD-2844: each timed ability running for player s, by kind (TK_*): its name, its colour, its end (ms) */
+    struct timed { char name[18]; unsigned rgb; unsigned long until; } timed[2][6];
     /* PAD-2792: the balls this round is to have in play (added ones too); when fewer were first seen with no save
      * running; and since when the lane and the playfield are empty, as the balls go home before the combos */
     unsigned want;
@@ -1099,6 +1116,7 @@ static void clear_timed(void)
     for (s = 0; s < 2; s++)
         b.until_freeze[s] = b.until_steal[s] = b.until_shield[s] = b.until_double[s] = b.until_all[s]
             = b.until_mind[s] = 0;
+    for (s = 0; s < 12; s++) b.timed[s / 6][s % 6].until = 0;
     if (pm_flippers_frozen()) pm_flipper_freeze(0);
     mind_apply();
 }
@@ -1126,6 +1144,25 @@ static void act(int s, int what)
 }
 
 static void ally_come(int s, const char *why);
+/* PAD-2844: the abilities that last for seconds, and where each one's end is kept */
+enum { TK_FREEZE, TK_MIND, TK_STEAL, TK_SHIELD, TK_DOUBLE, TK_ALL, TK_N };
+static const char *const timed_word[TK_N] = { "freeze", "mind", "steal", "shield", "double", "lightall" };
+static unsigned long *until_of(int s, int k)
+{
+    switch (k) {
+    case TK_FREEZE: return &b.until_freeze[s];
+    case TK_MIND:   return &b.until_mind[s];
+    case TK_STEAL:  return &b.until_steal[s];
+    case TK_SHIELD: return &b.until_shield[s];
+    case TK_DOUBLE: return &b.until_double[s];
+    default:        return &b.until_all[s];
+    }
+}
+static unsigned long timed_left(int s, int k)   /* ms, 0 not running */
+{
+    unsigned long until = b.timed[s][k].until, now = now_ms();
+    return until > now && *until_of(s, k) == until ? until - now : 0;
+}
 #define D1 "%d.%d"                            /* tenths, as a number with one decimal */
 #define T1(x) (int)(x) / 10, (int)(x) % 10
 static int harm(int to, int amount, const char *why)      /* (tenths) the harm done: none through a shield */
@@ -1156,9 +1193,10 @@ static void flipper_ability_refused(int s, const char *kind, unsigned value)
 }
 static int serve_more(unsigned n);
 /* what an ability of *kind* and *value* does for player s (a fighter's special, or (round 18) an ally's) */
-static void apply_kind(int s, const char *kind, unsigned value)
+static void apply_kind(int s, const char *kind, unsigned value, const char *name, unsigned rgb)
 {
     unsigned long until = now_ms() + (unsigned long)value * 1000u;
+    int k;
     /* round 23 (DoomWalrus666: the button went on firing the rival's flipper after the round): no flipper is taken
      * but while a round plays */
     if (b.phase != P_ROUND && (s_eq(kind, "freeze") || s_eq(kind, "mind"))) {
@@ -1188,6 +1226,15 @@ static void apply_kind(int s, const char *kind, unsigned value)
     else if (s_eq(kind, "addball")) {
         if (!serve_more(value ? value : 1)) pm_log("battle: the added ball was refused");
     }
+    /* PAD-2844 (DoomWalrus666: "keep the special ability name on the screen ... A timer should also appear above the
+     * character"): the ones that last, unless the game refused it */
+    for (k = 0; k < TK_N; k++) {
+        if (!s_eq(kind, timed_word[k]) || *until_of(s, k) != until) continue;
+        s_cpy(b.timed[s][k].name, sizeof b.timed[s][k].name, name, sizeof b.timed[s][k].name - 1);
+        b.timed[s][k].rgb = rgb;
+        b.timed[s][k].until = until;
+        pm_log("battle: player %d's %s lasts %u s", s + 1, b.timed[s][k].name, value);
+    }
 }
 
 static void fire(int s)
@@ -1202,7 +1249,7 @@ static void fire(int s)
     act(s, A_SPECIAL);
     fighter_sound(s, 0);
     pm_log("battle: player %d fires %s (%s %u)", s + 1, f->ability, f->kind, f->value);
-    apply_kind(s, f->kind, f->value);
+    apply_kind(s, f->kind, f->value, f->ability, f->rgb);
     light();
 }
 
@@ -1220,7 +1267,7 @@ static void ally_come(int s, const char *why)
     note(line, a->rgb, ALLY_SHOW_MS);
     if (a->snd[0]) pa_call(&own, a->snd);
     pm_log("battle: player %d's ally %s comes in (%s, %s) - %d left", s + 1, a->name, a->kind, why, b.ally_left[s]);
-    apply_kind(s, a->kind, a->value);
+    apply_kind(s, a->kind, a->value, a->name, a->rgb);
     light();
 }
 
@@ -1360,7 +1407,7 @@ static void flips_tick(void)
 {
     static unsigned long last;
     int want = !b.ended && (b.phase == P_READY || b.phase == P_COMBO || b.phase == P_FINALE || b.phase == P_ENDING
-                             || b.phase == P_QUIT || b.phase == P_TIE);
+                             || b.phase == P_QUIT || b.phase == P_TIE || b.phase == P_RWIN);
     /* a drain to one still running has them dead already (and refuses ours): its end gives them back as the ball
      * comes home, and the screen game takes them then */
     if (!want || (b.draining && !b.sg && !(b.trough && pm_trough_kept())) || pm_flippers_off() || now_ms() - last < 500u) return;
@@ -1439,6 +1486,15 @@ static void guard_tick(void)
            round_save((unsigned)((end - now - stop + 999u) / 1000u)) ? "on" : "refused");
 }
 
+/* the round's ball(s) and their save, *secs* of the round left. Refused (PAD-2844): the trough keeps the drain and
+ * guard_tick asks again, so a ball that did not come out is not the battle's end */
+static void round_ball(unsigned secs)
+{
+    if (round_save(b.want >= 2 ? serve_secs(secs) : secs)) return;
+    pm_log("battle: round %d's %s was refused", b.round + 1, b.want >= 2 ? "multiball" : "ball save");
+    b.guard = pm_trough_hold(1);
+}
+
 enum { GI_GAME, GI_RED, GI_DARK, GI_GLOW };
 static void round_begin(void)
 {
@@ -1451,7 +1507,10 @@ static void round_begin(void)
     for (s = 0; s < 2; s++) { b.rot[s] = 0; pick_lit(s, 1); }
     b.next_move = now_ms() + (r->every ? r->every : 6u) * 1000u;
     for (s = 0; s < NBG; s++) b.next_bonus[s] = now_ms() + (unsigned long)r->g[s].every * 1000u;   /* s: group */
-    if (pm_challenge_serve_owed()) pm_challenge_serve();   /* round 6: the ball, if round 1's card did not get it */
+    /* PAD-2844 (DoomWalrus666: "no ball in the shooter lane until the round's timer has started"): round 1's ball too is
+     * served only now; its save starts once the ball is there (two serves at once would be two balls) */
+    b.save_owed = pm_challenge_serve_owed() && pm_challenge_serve() ? now_set() : 0;
+    if (b.save_owed) pm_log("battle: round %d - the ball is served now", b.round + 1);
     b.added = 0;
     b.last_save = 0;
     b.round_t0 = now_ms();
@@ -1475,10 +1534,7 @@ static void round_begin(void)
     b.save_until = now_ms();
     b.short_t0 = b.clear_t0 = b.lane_t0 = 0;
     b.want = r->balls < 1 ? 1u : r->balls > 6 ? 6u : r->balls;
-    if (b.want >= 2) {
-        if (!round_save(serve_secs(r->secs))) pm_log("battle: round %d's multiball was refused", b.round + 1);
-    } else if (!round_save(r->secs))
-        pm_log("battle: round %d's ball save was refused", b.round + 1);
+    if (!b.save_owed) round_ball(r->secs);
     music(round_bed(b.round));
     b.tick_last = 0;
     if (b.gi == GI_DARK) pm_log("battle: round %d - the GI is back (%d light(s))", b.round + 1, pm_gi_dark(0));
@@ -1508,33 +1564,20 @@ static void ending(const char *why);
 
 /* the balls drain behind whatever shows: once one ball is left it is held (flippers dead, a ball served to the
  * shooter lane or landing in the scoop stays there); it is home in the lane or the scoop */
-static void regive_off(void)
-{
-    if (!b.regive) return;
-    b.regive = 0;
-    b.kept_at = 0;
-    pm_trough_hold(0);
-}
 #define CLEAR_MS 1500u                       /* PAD-2792: a ball a save had begun to serve is in the lane by then */
 static void drain_tick(void)
 {
     int lane, held, kept;
     unsigned long el;
     /* PAD-2792 (DoomWalrus666: "All balls should be drained before the combo phase begins"): with the trough holding, a
-     * ball that comes to the lane (a serve begun before the save ended) goes out and drains, early or late */
-    if (b.trough && (b.phase == P_COMBO || b.phase == P_TIE)) pm_lane_launch();
+     * ball that comes to the lane (a serve begun before the save ended) goes out and drains, early or late; PAD-2844:
+     * whatever shows while no round plays */
+    if (b.trough && !b.ended && b.phase != P_ROUND) pm_lane_launch();
     if (!b.draining) return;
     el = now_ms() - b.drain_t0;
     lane = pm_ball_in_shooter_lane();
     held = pm_ball_held();
     kept = b.trough && pm_trough_kept();
-    if (b.regive && !pm_trough_kept()) b.kept_at = 0;
-    else if (b.regive && !b.kept_at) b.kept_at = now_ms();
-    else if (b.regive && now_ms() - b.kept_at >= 300u) {
-        regive_off();
-        if (!b.sg && pm_in_game()) hold(1);        /* a multiball round's last ball: held in the lane as well */
-        pm_log("battle: the ball drained: it is served to the shooter lane (%s)", pm_ball_save(20) ? "on" : "refused");
-    }
     if (b.trough) {                                /* home: none in play and the lane empty, for a moment */
         unsigned long now = now_ms();
         if (!kept || lane == 1) b.clear_t0 = 0;
@@ -1555,7 +1598,6 @@ static void drain_tick(void)
     if ((b.sg && (lane == 1 || held == PM_HELD_LANE || held == PM_HELD_SCOOP || kept) && el > 600u) || el > 25000u) {
         b.draining = 0;
         b.home = 1;
-        regive_off();                              /* the game's own save gave it back, or it was not found */
         pm_log("battle: the ball is home (%s, %lu ms)", lane == 1 || held == PM_HELD_LANE ? "the shooter lane"
                : held == PM_HELD_SCOOP ? "the scoop" : kept ? "the trough" : "not found", el);
     }
@@ -1603,14 +1645,15 @@ static int tourney_round_over(void)
     b.tot_health[0] += b.health[0] * 100 / (b.full > 0 ? b.full : 1);    /* round 23: in percent, rounds may differ */
     b.tot_health[1] += b.health[1] * 100 / (b.full > 0 ? b.full : 1);
     if (w >= 0) b.wins[w]++;
+    b.note_until = 0;
     if (w >= 0) {
         pm_log("battle: round %d goes to player %d (wins %d-%d)", b.round + 1, w + 1, b.wins[0], b.wins[1]);
         pm_snprintf(line, sizeof line, "ROUND %d GOES TO PLAYER %d", b.round + 1, w + 1);
-        note(line, fig(w)->rgb, 3500);
+        if (!cfg.rwin) note(line, fig(w)->rgb, 3500);      /* PAD-2844: else the screen says it */
     } else {
         pm_log("battle: round %d is a draw (wins %d-%d)", b.round + 1, b.wins[0], b.wins[1]);
         pm_snprintf(line, sizeof line, "ROUND %d IS A DRAW", b.round + 1);
-        note(line, 0, 3500);
+        if (!cfg.rwin) note(line, 0, 3500);
     }
     return b.round + 1u >= b.nrounds;
 }
@@ -1623,60 +1666,12 @@ static int tied(void)
 }
 static void tie_start(void);
 
-static void round_end(void)
+/* what comes after a round: the tiebreaker, the end, the combos or the next round's card */
+static void round_next(void)
 {
-    int n, over, tie, out = 0, again = 1;
-    int combos = b.combo && b.round + 2u == b.nrounds && (b.tourney || (b.health[0] > 0 && b.health[1] > 0));
-    clear_timed();
-    /* round 23: home with no save, this very moment: out again first (PAD-2792: but not when the combos come next) */
-    if (b.guard && pm_trough_kept() && !combos) {
-        guard_off();
-        pm_ball_save(5);
-        again = 0;
-    }
-    guard_off();
-    n = pm_balls_in_play();
-    lamps_off();
-    b.draining = 1;
-    b.home = 0;
-    b.drain_t0 = now_ms();
-    over = b.tourney ? tourney_round_over() : b.health[0] <= 0 || b.health[1] <= 0 || b.round + 1u >= b.nrounds;
-    /* round 13 (DoomWalrus666: "A ball should not be put into the shooter Lane during the combo battle"): before the
-     * combos the drained ball stays in the trough (no ball save, the drain handled), served as the last round begins */
-    if (!over && b.round + 2u == b.nrounds && b.combo) {
-        b.trough = pm_trough_hold(1);
-        pm_log("battle: the combos come next - the ball %s", b.trough ? "waits in the trough"
-               : "waits in the shooter lane (the trough hold was refused)");
-    }
-    tie = over && tied();
-    if (tie) {                                     /* round 26: the game stays up for the tiebreaker, as for the combos */
-        b.trough = pm_trough_hold(1);
-        pm_log("battle: a tie - the tiebreaker comes next, the ball %s", b.trough ? "waits in the trough"
-               : "waits in the shooter lane (the trough hold was refused)");
-    }
-    /* round 21 (DoomWalrus666: "The balls should all drain"): the fight is over, so none comes back to the lane */
-    if (over && !tie) {
-        out = pm_drain_all();
-        pm_log("battle: the fight is over - %s", out ? "every ball drains" : "the last ball comes to the shooter lane");
-    }
-    /* round 26: the game's ball save alone could let the first round's ball go (its drain ended the ball with the save
-     * on), and the battle with it: the trough keeps the ball between any two rounds, and drain_tick serves it again */
-    b.regive = !over && !b.trough && again ? pm_trough_hold(1) : 0;
-    b.kept_at = 0;
-    if (out) pm_gfx_cover(1, PM_RGB(6, 6, 14));
-    else if (n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
-    else {
-        if (!b.trough && !b.regive) pm_ball_save(30);
-        if (b.trough) {                            /* PAD-2792: no save, dead flippers, and a plunger that still fires */
-            pm_ball_save_end();
-            pm_flippers(0);
-        } else hold(1);                            /* flippers dead; the served ball is held in the lane */
-        pm_log("battle: round %d over - the ball drains and %s", b.round + 1, b.trough ? "stays in the trough"
-               : "comes back");
-    }
-    pm_gfx_cover(1, PM_RGB(6, 6, 14));
-    if (tie) { tie_start(); return; }
-    if (over) { ending(b.tourney ? "every round is played" : "the last round is over"); return; }
+    b.act[0] = b.act[1] = A_IDLE;
+    if (b.rw_tie) { tie_start(); return; }
+    if (b.rw_over) { ending(b.tourney ? "every round is played" : "the last round is over"); return; }
     b.round++;
     /* the combos come before the last round played (PAD-2169) */
     if (b.round + 1u == b.nrounds && b.combo) { combo_start(); return; }
@@ -1684,16 +1679,80 @@ static void round_end(void)
     phase(P_READY);                                /* the next round's card; the round waits for the ball */
 }
 
-/* round 1's card: the challenge's ball, held back since the game started (round 6), is served now */
+/* PAD-2844 (DoomWalrus666: "No ball should be in the shooter Lane until the gameplay timer of a round has started",
+ * "Never put balls into the shooter Lane during any part of the tiebreaker"): after every round the balls drain and stay
+ * in the trough (no save, the drain handled), and the next round serves them as its clock starts. The last round's too:
+ * the game ends from the trough (pm_trough_end_known). Without the hold (a port with no drain_rule_call, a tilt), or
+ * with a last round whose ball could not end there, as before: a ball back to the lane, or all of them out */
+static void round_end(void)
+{
+    int n = pm_balls_in_play(), over, tie, out = 0;
+    clear_timed();
+    lamps_off();
+    b.draining = 1;
+    b.home = 0;
+    b.drain_t0 = now_ms();
+    b.save_owed = 0;
+    over = b.tourney ? tourney_round_over() : b.health[0] <= 0 || b.health[1] <= 0 || b.round + 1u >= b.nrounds;
+    tie = over && tied();
+    if (!over || tie || pm_trough_end_known()) b.trough = pm_trough_hold(1);
+    if (b.trough) {
+        b.guard = 0;                               /* the same hold goes on */
+        pm_ball_save_end();
+        pm_flippers(0);                            /* PAD-2792: dead flippers, and a plunger that still fires */
+        pm_log("battle: round %d over - %d ball(s) drain and stay in the trough", b.round + 1, n);
+    } else {
+        guard_off();
+        if (over && !tie) {                        /* round 21 ("The balls should all drain") */
+            out = pm_drain_all();
+            pm_log("battle: the fight is over - %s", out ? "every ball drains" : "the last ball comes to the shooter lane");
+        }
+        if (!out && n >= 2 && pm_drain_to_one()) pm_log("battle: round %d over - %d balls drain to one", b.round + 1, n);
+        else if (!out) {
+            pm_ball_save(30);
+            hold(1);                               /* flippers dead; the served ball is held in the lane */
+            pm_log("battle: round %d over - the ball drains and comes back (no trough hold)", b.round + 1);
+        }
+    }
+    pm_gfx_cover(1, PM_RGB(6, 6, 14));
+    if (tie) pm_log("battle: a tie - the tiebreaker comes next");
+    b.rw_over = over;
+    b.rw_tie = tie;
+    b.rw_t0 = 0;
+    if (b.tourney && cfg.rwin) { b.act[0] = b.act[1] = A_IDLE; phase(P_RWIN); return; }
+    round_next();
+}
+
+/* PAD-2844 (DoomWalrus666: "the winning character name ... 'Character Name' Wins!, along with the health score ... the
+ * winner glows, vibrates and does its special move for 3 seconds"): a tournament round's winner, after a moment of
+ * TIME'S UP! or K.O.!; its special move runs again until the owner's seconds are up. After the last round it stays until
+ * the balls are home, so TIME'S UP! does not show a second time */
+#define RW_UP_MS 900u
+static unsigned long rwin_left(void)
+{
+    unsigned long all = cfg.rwin * 1000u, el = b.rw_t0 ? now_ms() - b.rw_t0 : 0;
+    return el < all ? all - el : 0;
+}
+static void step_rwin(void)
+{
+    int w = b.round_won;
+    if (!b.rw_t0) {
+        if (in_phase() < RW_UP_MS) return;
+        b.rw_t0 = now_set();
+        if (w >= 0) { act(w, A_SPECIAL); fighter_sound(w, 0); }
+        pm_log("battle: round %d's winner shows for %u s - %s, health " D1 " to " D1, b.round + 1, cfg.rwin,
+               w < 0 ? "a draw" : fig(w)->name, T1(b.health[0]), T1(b.health[1]));
+    }
+    if (w >= 0 && b.act[w] == A_IDLE && rwin_left() > 600u) act(w, A_SPECIAL);
+    if (!rwin_left() && !(b.rw_over && !b.rw_tie && b.draining && !b.home)) round_next();
+}
+
+/* round 1's card. PAD-2844: the challenge's ball stays held back until the round's clock starts (round_begin) */
 static void ready_first(void)
 {
     phase(P_READY);
     if (b.tourney && b.round == 0)
         pm_log("battle: tournament round 1 - %s vs %s, health " D1, fig(0)->name, fig(1)->name, T1(b.full));
-    if (b.served) return;
-    b.served = 1;
-    if (pm_challenge_serve_owed())
-        pm_log("battle: round 1's card - the ball is served %s", pm_challenge_serve() ? "now" : "(refused)");
 }
 
 enum { C_SHOW, C_ENTER, C_RESULT, C_OVER, C_INTRO, C_TURN };
@@ -1803,7 +1862,7 @@ static float t_next(void) { return b.nrounds <= 6 ? 0.55f : 3.0f / (float)(b.nro
 static unsigned long win_ms(void)
 {
     unsigned long push = cfg.win_speed && cfg.win_speed < 100u ? PUSH_MS * 100u / cfg.win_speed : 0;
-    if (b.tourney && !b.tie_done && b.winner >= 0) push = TOUR_PUSH_MS * 100u / (cfg.win_speed ? cfg.win_speed : 100u);
+    if (b.tourney && b.winner >= 0) push = TOUR_PUSH_MS * 100u / (cfg.win_speed ? cfg.win_speed : 100u);
     return END_MS > push ? END_MS : push;
 }
 static unsigned long push_ms(void) { return in_phase() * cfg.win_speed / 100u; }   /* the push's own clock */
@@ -1814,17 +1873,30 @@ static int skip_pressed(const struct pm_input *in)
            && in->b[PM_BTN_RIGHT].down;
 }
 
-static void ending(const char *why)
+/* who won, and (round 6) the winner's score for the game's high score entry: once, before the game's end of ball */
+static void decide(void)
 {
-    clear_timed();
-    guard_off();
-    lamps_off();
+    uint64_t pts;
+    unsigned p = pm_player();
     b.winner = b.health[0] > b.health[1] ? 0 : b.health[1] > b.health[0] ? 1
              : b.hits[0] > b.hits[1] ? 0 : b.hits[1] > b.hits[0] ? 1 : -1;
     if (b.tourney)                                 /* round 18: most rounds won, then the health left, added up */
         b.winner = b.wins[0] > b.wins[1] ? 0 : b.wins[1] > b.wins[0] ? 1
                  : b.tot_health[0] > b.tot_health[1] ? 0 : b.tot_health[1] > b.tot_health[0] ? 1 : -1;
     if (b.tie_done) b.winner = b.tie_win;          /* round 26: the tiebreaker said it */
+    if (b.winner < 0 || b.scored) return;
+    b.scored = 1;
+    pts = 1000000ull + 1000ull * (uint64_t)(b.health[b.winner] > 0 ? b.health[b.winner] : 0)
+        + 1000ull * (uint64_t)b.hits[b.winner];
+    pm_log("battle: player %d wins %llu points", b.winner + 1, (unsigned long long)pm_score_add(p ? p : 1u, pts));
+}
+
+static void ending(const char *why)
+{
+    clear_timed();
+    guard_off();
+    lamps_off();
+    decide();
     pm_log("battle: the end (%s) - health " D1 " / " D1 ", %s", why, T1(b.health[0]), T1(b.health[1]),
            b.winner < 0 ? "a draw" : b.winner ? "player 2 wins" : "player 1 wins");
     if (b.tourney && b.winner >= 0)
@@ -1840,13 +1912,6 @@ static void ending(const char *why)
     b.act[0] = b.act[1] = A_IDLE;
     b.cheer = 0;
     b.bld_said = 0;
-    if (b.winner >= 0) {                           /* round 6: the winner's score, for the game's high score entry */
-        uint64_t pts = 1000000ull + 1000ull * (uint64_t)(b.health[b.winner] > 0 ? b.health[b.winner] : 0)
-                     + 1000ull * (uint64_t)b.hits[b.winner];
-        unsigned p = pm_player();
-        pm_log("battle: player %d wins %llu points", b.winner + 1,
-               (unsigned long long)pm_score_add(p ? p : 1u, pts));
-    }
     b.fin_t0 = 0;
     b.ko = !b.tie_done && (b.health[0] <= 0 || b.health[1] <= 0);
     phase(P_FINALE);
@@ -1887,7 +1952,7 @@ static void gi_tick(void)
     if (b.phase == P_TIE) want = b.tie_stage ? GI_GLOW : cfg.gi_dark ? GI_DARK : GI_GAME;
     else if (b.phase == P_FINALE || b.phase == P_ENDING)
         want = cfg.gi_dark && b.phase == P_FINALE && !b.fin_t0 && !b.ko ? GI_DARK : GI_RED;
-    else if ((b.phase == P_READY || b.phase == P_COMBO) && b.round > 0) want = cfg.gi_dark ? GI_DARK : GI_GAME;
+    else if (b.phase == P_RWIN || ((b.phase == P_READY || b.phase == P_COMBO) && b.round > 0)) want = cfg.gi_dark ? GI_DARK : GI_GAME;
     if (want == GI_GLOW && now_ms() >= b.gi_at) {
         b.gi_at = now_ms() + 50u;
         n = pm_gi_glow((unsigned)(140.0f - 115.0f * wave(now_ms() - b.tie_t0 + GLOW_MS / 4u, GLOW_MS)));
@@ -1911,9 +1976,21 @@ static void gi_tick(void)
  * GET READY is gone) loses at once. Both in one tick: again from GET READY. Nobody for TIE_WAIT_MS: the old rule */
 enum { TI_UP, TI_TITLE, TI_HOW, TI_READY, TI_COUNT, TI_ATTACK, TI_RESULT };
 #define TIE_UP_MS     3200u
+#define TIE_FIRST_MS  1400u                  /* ... of it TIME'S UP!, then IT'S A TIE! */
 #define TIE_WAIT_MS   60000u
 #define TIE_RESULT_MS 2000u
-static void tie_to(int stage) { b.tie_stage = stage; b.tie_t0 = now_set(); }
+static void tie_to(int stage)
+{
+    b.tie_stage = stage;
+    b.tie_t0 = now_set();
+    if (stage == TI_READY || stage == TI_ATTACK) {  /* PAD-2844: the owner's sounds for the two */
+        const char *cue = cfg.tie_cue[stage == TI_ATTACK];
+        if (cue[0]) {
+            pm_log("battle: the tiebreaker's %s sound (%s)", stage == TI_ATTACK ? "ATTACK" : "GET READY", cue);
+            pa_call(&own, cue);
+        }
+    }
+}
 static void tie_start(void)
 {
     b.tie_done = b.tie_again = 0;
@@ -1921,14 +1998,15 @@ static void tie_start(void)
     b.act[0] = b.act[1] = A_IDLE;
     phase(P_TIE);
     tie_to(TI_UP);
+    if (b.rw_t0) b.tie_t0 -= TIE_FIRST_MS;         /* PAD-2844: the round's winner had its TIME'S UP! */
     if (b.tourney) pm_log("battle: the tiebreaker - round wins %d-%d", b.wins[0], b.wins[1]);
     else pm_log("battle: the tiebreaker - health " D1 " / " D1, T1(b.health[0]), T1(b.health[1]));
 }
-/* it is decided (or given up): the ball kept in the trough is served to the shooter lane, where the screen game holds
- * it until the game ends, as the game's own challenges end */
+/* it is decided (or given up): PAD-2844, the ball stays in the trough and the game ends from there. Where that is not
+ * known it is served to the shooter lane, where the screen game holds it until the game ends */
 static void tie_over(const char *why)
 {
-    if (b.trough) {
+    if (b.trough && !pm_trough_end_known()) {
         pm_trough_hold(0);
         b.trough = 0;
         pm_ball_save(10);
@@ -1940,6 +2018,9 @@ static void step_tie(const struct pm_input *in)
 {
     unsigned long el = now_ms() - b.tie_t0;
     int p0 = in->b[PM_BTN_LEFT].pressed != 0, p1 = in->b[PM_BTN_RIGHT].pressed != 0;
+    /* PAD-2844 (DoomWalrus666: "TOO CLOSE should be very rare"): both in one step are told apart by when each button's
+     * switch closed, to the millisecond; only the same one is again */
+    unsigned long m0 = in->press_ms[PM_BTN_LEFT], m1 = in->press_ms[PM_BTN_RIGHT], m;
     switch (b.tie_stage) {
     case TI_UP:
         if (el < TIE_UP_MS || (b.draining && !b.home)) return;
@@ -1961,15 +2042,22 @@ static void step_tie(const struct pm_input *in)
         return;
     case TI_COUNT:
     case TI_ATTACK:
+        if (p0 && p1 && m0 != m1) {
+            pm_log("battle: the tiebreaker - both in one step, player %d by %lu ms", m1 < m0 ? 2 : 1,
+                   m1 < m0 ? m0 - m1 : m1 - m0);
+            p0 = m0 < m1;
+            p1 = !p0;
+        }
         if (p0 && p1) {
             b.tie_again = 1;
             tie_to(TI_RESULT);
             pm_log("battle: the tiebreaker - both at once: again");
         } else if (p0 || p1) {
             int s = p1;
-            b.tie_early = b.tie_stage == TI_COUNT ? s : -1;
+            m = s ? m1 : m0;                       /* a press just before ATTACK came up, seen a step later, is too soon */
+            b.tie_early = b.tie_stage == TI_COUNT || m < b.tie_t0 ? s : -1;
             b.tie_win = b.tie_early < 0 ? s : !s;
-            b.tie_ms = el;
+            b.tie_ms = el = m > b.tie_t0 ? m - b.tie_t0 : 0;
             tie_to(TI_RESULT);
             if (b.tie_early >= 0) pm_log("battle: the tiebreaker - player %d is too soon (%lu ms in, ATTACK at %lu)", s + 1,
                                          el, b.tie_wait);
@@ -2008,8 +2096,11 @@ static int end_game(const char *why)
      * match) waits for the ball to reach the drain. The cover stays up until that end of ball, so the game's own
      * screen does not show while the ball rolls down. on_ball_end clears it: there this ball end is that end */
     b.wait_ball = 1;
-    regive_off();
-    if (b.trough) { pm_trough_hold(0); b.trough = 0; }   /* round 26: a kept ball would leave the game waiting for it */
+    /* round 26: a kept ball would leave the game waiting for it. PAD-2844: but where the game can end it in the trough,
+     * the runtime does, and lets the hold go itself */
+    if (pm_trough_kept() && pm_trough_end_known()) pm_log("battle: the ball stays in the trough - the game ends there");
+    else if (b.trough || b.guard) pm_trough_hold(0);
+    b.trough = b.guard = 0;
     clear_timed();
     lamps_off();
     hold(0);                                       /* the game's own end runs; our cover stays */
@@ -2304,8 +2395,7 @@ static void draw_select(void)
         text(line, 1090, 548, fit(line, 28, 430, 16), PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 3);
         text_box(f->bio, 1090, 594, 420, 128, 22, PM_RGB(230, 230, 240), 1, 3);   /* round 14: wrapped, in the box */
     }
-    text(s ? "RIGHT FLIPPER: NEXT    LEFT FLIPPER: BACK    ACTION: PICK"
-           : "LEFT FLIPPER: BACK    RIGHT FLIPPER: NEXT    ACTION: PICK", 680, 730, 22, PM_ALIGN_CENTER,
+    text("FLIPPER BUTTONS TO CHANGE SELECTION    ACTION: PICK", 680, 730, 22, PM_ALIGN_CENTER,
          PM_RGB(160, 160, 180), 1, 3);
 }
 
@@ -2352,8 +2442,7 @@ static void draw_ally(void)
         pm_snprintf(line, sizeof line, a->uses > 1 ? "COMES IN %u TIMES" : "COMES IN ONCE", a->uses);
         text(line, x + cw / 2, y + 546, 20, PM_ALIGN_CENTER, PM_RGB(160, 200, 255), on ? 1 : 0.7f, 3);
     }
-    text(s ? "RIGHT FLIPPER: NEXT    LEFT FLIPPER: BACK    ACTION: PICK"
-           : "LEFT FLIPPER: BACK    RIGHT FLIPPER: NEXT    ACTION: PICK", 680, 730, 22, PM_ALIGN_CENTER,
+    text("FLIPPER BUTTONS TO CHANGE SELECTION    ACTION: PICK", 680, 730, 22, PM_ALIGN_CENTER,
          PM_RGB(160, 160, 180), 1, 3);
 }
 
@@ -2522,6 +2611,9 @@ static void spark(float x, float y, float w, float h, float turn, unsigned rgb, 
  * titles, over the fighters (2 to 2.2) and everything they throw (their hits' flashes reach 4) */
 #define D_TITLE 5.0f
 static float fighter_x(int s) { return s ? SW - 330 : 330; }
+/* PAD-2844 (DoomWalrus666: "Player 1 characters should appear on top of Player 2 ... a check box that allows a character
+ * to be on top"): player 1's fighter is drawn over player 2's, unless only player 2's has the owner's In front tick */
+static float fighter_d(int s) { return s == (fig(1)->front && !fig(0)->front) ? 2.1f : 2.0f; }
 /* round 10: the owner's fighter size as a scale (2 by default), no taller than the screen above the ground.
  * round 11: times side s's fighter's own size (Ghidorah bigger than Godzilla). The tallest fighter of the battle
  * (either side, picked or not) is kept to the screen and all shrink with it, so the sizes keep their difference
@@ -2627,7 +2719,19 @@ static float special_shake(int s, unsigned long now, float z, int down)
 }
 
 /* round 21: the winner's own moment, after the balls are home and before the victory screen */
-static int glows(int s) { return b.phase == P_FINALE && b.fin_t0 && b.winner == s; }
+static int glows(int s)
+{
+    return (b.phase == P_FINALE && b.fin_t0 && b.winner == s)
+        || (b.phase == P_RWIN && b.rw_t0 && b.round_won == s);        /* PAD-2844 */
+}
+/* PAD-2844: a timed ability of player s's runs (the most seconds left, in ms) */
+static unsigned long timed_any(int s)
+{
+    unsigned long most = 0, l;
+    int k;
+    for (k = 0; k < TK_N; k++) if ((l = timed_left(s, k)) > most) most = l;
+    return most;
+}
 
 /* round 21: a glowing fighter's light, pulsing behind it (round 26: the tiebreaker's two have it as well) */
 static void glow_light(int s, unsigned long now, float x, float y, float z, float sc)
@@ -2682,10 +2786,8 @@ static void draw_fighter(int s)
     if (b.until_shield[s] > now)
         frame(x - 170 * z, y - FIGHTER_H * sc - 30, 340 * z, FIGHTER_H * sc + 40, 6, PM_RGB(120, 220, 255),
               0.55f + 0.35f * wave(now, 500), 2.4f);
-    if (b.until_double[s] > now || b.until_steal[s] > now || b.until_all[s] > now)
-        spark(x, y - FIGHTER_H * sc / 2, 330 * sc, FIGHTER_H * sc + 30, 0, f->rgb, 0.18f + 0.1f * wave(now, 400), 1.9f);
-    if (glows(s)) glow_light(s, now, x, y, z, sc);
-    body(s, what, what == A_IDLE ? now - b.t0 : age, x, y, sc, turn, 1, tint, 2 + 0.1f * (float)s, 1.0f);
+    if (glows(s) || timed_any(s)) glow_light(s, now, x, y, z, sc);      /* PAD-2844: every ability that lasts */
+    body(s, what, what == A_IDLE ? now - b.t0 : age, x, y, sc, turn, 1, tint, fighter_d(s), 1.0f);
     /* the move's light: a hit's burst on the rival, the ability's flash and rings */
     if (what == A_HIT && k < 1) {
         float rx = fighter_x(!s), ry = FEET - FIGHTER_H * big(!s) * 0.55f, r = (40 + 160 * k) * z;
@@ -2827,6 +2929,25 @@ static void bold(const char *s, float x, float y, float size, unsigned rgb, floa
     pm_gfx_text(f, s, x, y, size, PM_ALIGN_CENTER, ink(rgb), 1, d);
 }
 
+/* PAD-2844: what player s has running, over its fighter and everything thrown: the ability's name in its colour and the
+ * seconds left under it, red for the last three */
+static void draw_timed(int s, float dn)
+{
+    float y = FEET - FIGHTER_H * big(s) - 104, least = 184 + dn;
+    int k;
+    if (y < least) y = least;
+    for (k = 0; k < TK_N; k++) {
+        unsigned long left = timed_left(s, k);
+        unsigned sec = (unsigned)((left + 999u) / 1000u);
+        char line[12];
+        if (!left) continue;
+        otext(b.timed[s][k].name, fighter_x(s), y, fit(b.timed[s][k].name, 36, 420, 18), PM_ALIGN_CENTER, b.timed[s][k].rgb, 1, 5.3f);
+        pm_snprintf(line, sizeof line, "%u", sec);
+        bold(line, fighter_x(s), y + 38, 60, sec <= 3u && blink(250) ? PM_RGB(255, 60, 40) : PM_RGB(255, 255, 255), 5.35f);
+        y += 108;
+    }
+}
+
 static void draw_hud(void)
 {
     int s;
@@ -2860,10 +2981,16 @@ static void draw_hud(void)
         text("TIE", SW / 2, 44, 48, PM_ALIGN_CENTER, PM_RGB(255, 80, 60), 1, 5.3f);
     } else if (b.phase == P_FINALE) {            /* round 21 */
         text(b.tie_done ? "TIE" : b.ko ? "K.O." : "TIME", SW / 2, 44, 48, PM_ALIGN_CENTER, PM_RGB(255, 80, 60), 1, 5.3f);
+    } else if (b.phase == P_RWIN) {              /* PAD-2844: the rounds won so far */
+        pm_snprintf(line, sizeof line, "ROUND %d OF %u", b.round + 1, b.nrounds);
+        text(line, SW / 2, 12, fit(line, 28, 208, 16), PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.3f);
+        pm_snprintf(line, sizeof line, "%d - %d", b.wins[0], b.wins[1]);
+        text(line, SW / 2, 50, 56, PM_ALIGN_CENTER, PM_RGB(255, 230, 90), 1, 5.3f);
     } else {
-        if (b.tourney) pm_snprintf(line, sizeof line, "ROUND %d  %d-%d", b.round + 1, b.wins[0], b.wins[1]);
+        /* PAD-2844: how many there are, so a battle set to fewer on the machine shows it */
+        if (b.tourney) pm_snprintf(line, sizeof line, "ROUND %d/%u  %d-%d", b.round + 1, b.nrounds, b.wins[0], b.wins[1]);
         else pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
-        text(line, SW / 2, 12, 28, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.3f);
+        text(line, SW / 2, 12, fit(line, 28, 208, 16), PM_ALIGN_CENTER, PM_RGB(255, 255, 255), 1, 5.3f);
         pm_snprintf(line, sizeof line, "%lu", (left + 999) / 1000);
         /* round 26 (DoomWalrus666: "the timer numbers bold and flashing red for the last 5 seconds") */
         if (b.phase == P_ROUND && left <= cfg.timer_s * 1000u)
@@ -2884,6 +3011,7 @@ static void draw_hud(void)
         else if (b.until_mind[!s] > now_ms())      /* round 18 */
             plated(s ? "RIGHT FLIPPER MIND CONTROLLED" : "LEFT FLIPPER MIND CONTROLLED", s ? SW - 240 : 240, 140 + dn, 24,
                    PM_ALIGN_CENTER, 0, 0, 5.4f);
+    if (b.phase == P_ROUND) for (s = 0; s < 2; s++) draw_timed(s, dn);
     if (dn > 0) for (s = 0; s < 2; s++) draw_helper(s);
     for (s = 0; s < 2; s++) {                      /* round 18: the ally's chip, a pip for each time it can still come */
         int a = b.ally[s], j;
@@ -2903,7 +3031,8 @@ static void draw_ready(void)
     int k = s_eq(r->lit, "all") ? 0 : s_eq(r->lit, "rotate") ? 1 : 2;
     draw_stage(0.55f);
     draw_hud();
-    pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
+    if (b.tourney) pm_snprintf(line, sizeof line, "ROUND %d OF %u", b.round + 1, b.nrounds);      /* PAD-2844 */
+    else pm_snprintf(line, sizeof line, "ROUND %d", b.round + 1);
     text(line, 680, 250, 120, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, D_TITLE);
     if (b.tourney) {                               /* round 18: this round's fighters */
         pm_snprintf(line, sizeof line, "%s  VS  %s", fig(0)->name, fig(1)->name);
@@ -3194,9 +3323,38 @@ static void draw_finale(void)
         return;
     }
     if (b.winner < 0) { text("A DRAW!", SW / 2, 170, 90, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), 1, 6); return; }
-    if (b.tourney && !b.tie_done) pm_snprintf(line, sizeof line, "PLAYER %d WINS!", b.winner + 1);   /* its last fighter may have lost */
+    if (b.tourney) pm_snprintf(line, sizeof line, "PLAYER %d WINS!", b.winner + 1);   /* its last fighter may have lost */
     else pm_snprintf(line, sizeof line, "%s WINS!", fig(b.winner)->name);
     otext(line, SW / 2, 150, fit(line, 80, 1200, 30), PM_ALIGN_CENTER, fig(b.winner)->rgb, 1, 6);
+}
+
+/* PAD-2844: a tournament round's winner: its name, the health each had left, and the winner glowing (draw_fighter) */
+static void draw_rwin(void)
+{
+    int w = b.round_won;
+    float k = clamp01((float)(b.rw_t0 ? now_ms() - b.rw_t0 : in_phase()) / 250.0f);
+    char line[48], h[16];
+    draw_stage(b.rw_t0 ? 0.45f : 0.25f);
+    draw_hud();
+    if (!b.rw_t0) {
+        text(b.health[0] <= 0 || b.health[1] <= 0 ? "K.O.!" : "TIME'S UP!", SW / 2, 230, 130 + 70 * (1 - k), PM_ALIGN_CENTER,
+             PM_RGB(255, 60, 40), k, 6);
+        return;
+    }
+    if (w < 0) {
+        pm_snprintf(line, sizeof line, "ROUND %d IS A DRAW", b.round + 1);
+        text(line, SW / 2, 150, 80, PM_ALIGN_CENTER, PM_RGB(255, 220, 40), k, 6);
+    } else {
+        pm_snprintf(line, sizeof line, "%s WINS!", fig(w)->name);
+        otext(line, SW / 2, 150, fit(line, 88, 1200, 30), PM_ALIGN_CENTER, fig(w)->rgb, k, 6);
+    }
+    otext(num1(h, b.health[0]), SW / 2 - 44, 254, 92, PM_ALIGN_RIGHT, fig(0)->rgb, k, 6);
+    text("-", SW / 2, 254, 92, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), k, 6);
+    otext(num1(h, b.health[1]), SW / 2 + 44, 254, 92, PM_ALIGN_LEFT, fig(1)->rgb, k, 6);
+    if (w >= 0 && b.health[0] == b.health[1])      /* level: the round went to more hits */
+        pm_snprintf(line, sizeof line, "MORE HITS  %d - %d", b.hits[0] - b.hits0[0], b.hits[1] - b.hits0[1]);
+    else pm_snprintf(line, sizeof line, "HEALTH LEFT");
+    text(line, SW / 2, 358, 32, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), k, 6);
 }
 
 /* round 26 (DoomWalrus666: "the losing characters stacked in a group and all pushed into 1 large building at the same
@@ -3293,7 +3451,7 @@ static void draw_ending_tour(float t, unsigned bph)
     if (b.wins[0] != b.wins[1]) {
         pm_snprintf(line, sizeof line, "%d ROUND%s TO %d", b.wins[w], b.wins[w] == 1 ? "" : "S", b.wins[l]);
         text(line, SW / 2, 100, 40, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), clamp01(t - 1.0f), D_TITLE);
-    } else text("ROUNDS LEVEL - MORE HEALTH LEFT WINS", SW / 2, 104, 30, PM_ALIGN_CENTER, PM_RGB(255, 255, 255),
+    } else text(b.tie_done ? "ROUNDS LEVEL - WON IN THE TIEBREAKER" : "ROUNDS LEVEL - MORE HEALTH LEFT WINS", SW / 2, 104, 30, PM_ALIGN_CENTER, PM_RGB(255, 255, 255),
                 clamp01(t - 1.0f), D_TITLE);
     draw_tally(0, 14, 1, D_TITLE);
     draw_tally(1, 14, 1, D_TITLE);
@@ -3323,7 +3481,8 @@ static void tie_text(int i, float y, float z, float a)
 static void tie_fighter(int s, int lit)
 {
     unsigned long now = now_ms();
-    float dir = s ? -1.0f : 1.0f, z = big(s) * 0.66f, sc = z, x = s ? SW - 420 : 420, y = FEET;
+    /* PAD-2844 (DoomWalrus666: "the same size as in the standard gameplay"): and where they stand there */
+    float dir = s ? -1.0f : 1.0f, z = big(s), sc = z, x = fighter_x(s), y = FEET;
     int out = b.tie_stage == TI_RESULT && !b.tie_again && b.tie_win != s;
     y += 6 * wave(now + (unsigned long)s * 650u, 1300);
     if (lit) {                                     /* they shake and glow, and harder at ATTACK */
@@ -3331,11 +3490,11 @@ static void tie_fighter(int s, int lit)
         x += ((now / 30u) & 1u ? 8.0f : -8.0f) * z * amp;
         y += ((now / 45u) & 1u ? 4.0f : -4.0f) * z * amp;
         sc += 0.04f * z * wave(now + (unsigned long)s * 170u, 500);
-        glow_light(s, now + (unsigned long)s * 170u, x, y, z * 0.8f, sc);
+        glow_light(s, now + (unsigned long)s * 170u, x, y, z, sc);
     }
-    box((s ? SW - 420 : 420) - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1.5f);
+    box(fighter_x(s) - 120 * z, FEET - 6, 240 * z, 14, PM_RGB(0, 0, 0), 0.5f, 1.5f);
     if (b.tie_stage == TI_RESULT && b.tie_win == s) x += dir * 60 * clamp01((float)(now - b.tie_t0) / 200.0f);
-    body(s, A_IDLE, now - b.t0, x, y, sc, 0, 1, out ? PM_RGB(95, 95, 110) : 0, 2 + 0.1f * (float)s, 1.0f);
+    body(s, A_IDLE, now - b.t0, x, y, sc, 0, 1, out ? PM_RGB(95, 95, 110) : 0, fighter_d(s), 1.0f);
 }
 static void draw_tie(void)
 {
@@ -3345,8 +3504,8 @@ static void draw_tie(void)
     int s, st = b.tie_stage;
     unsigned bpw = 0, bph = 0;
     if (st == TI_UP) {                             /* the balls drain behind it */
-        int first = el < 1400u;
-        float k = clamp01((float)(first ? el : el - 1400u) / 250.0f);
+        int first = el < TIE_FIRST_MS;
+        float k = clamp01((float)(first ? el : el - TIE_FIRST_MS) / 250.0f);
         draw_stage(0.35f);
         draw_hud();
         text(!first ? "IT'S A TIE!" : b.health[0] <= 0 || b.health[1] <= 0 ? "K.O.!" : "TIME'S UP!", SW / 2, 230,
@@ -3383,7 +3542,7 @@ static void draw_tie(void)
         } else {
             pm_snprintf(line, sizeof line, "PLAYER %d FIRST!", b.tie_win + 1);
             otext(line, SW / 2, 170, 110, PM_ALIGN_CENTER, fig(b.tie_win)->rgb, in, 6);
-            pm_snprintf(line, sizeof line, "%lu.%02lu SECONDS", b.tie_ms / 1000u, b.tie_ms % 1000u / 10u);
+            pm_snprintf(line, sizeof line, "%lu.%03lu SECONDS", b.tie_ms / 1000u, b.tie_ms % 1000u);
             text(line, SW / 2, 310, 40, PM_ALIGN_CENTER, PM_RGB(255, 255, 255), in, 6);
         }
     }
@@ -3400,7 +3559,7 @@ static void draw_ending(void)
     float bs = !real ? 1 : (float)bph * 1.12f > FEET - 20 ? (FEET - 20) / (float)bph : 1.12f;   /* round 26: 12 % bigger */
     float cx = real ? (w ? 170 + (float)bpw * bs / 2 : SW - 170 - (float)bpw * bs / 2) : bx + 110;
     float ix = cx, iy = real ? FEET - (float)bph * bs * 0.55f : 470;
-    int tour = b.tourney && !b.tie_done && b.winner >= 0 && real;        /* round 26: a tiebreaker ends with its two */
+    int tour = b.tourney && b.winner >= 0 && real;       /* PAD-2844: won in the tiebreaker, the same victory */
     if (!b.bld_said) {                             /* PAD-2222: which building the ending shows */
         b.bld_said = 1;
         if (b.winner < 0) pm_log("battle: the ending - a draw, no building");
@@ -3410,7 +3569,7 @@ static void draw_ending(void)
         if (tour) pm_log("battle: the ending - one building, all %u losers through it at once", b.nrounds);
     }
     box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
-    picture_fill(b.tie_done && pic_tiebg ? pic_tiebg : pic_place[b.place], 0, 0, SW, SH, b.tie_done ? 0.6f : 0.4f, 0.5f);
+    picture_fill(pic_place[b.place], 0, 0, SW, SH, 0.4f, 0.5f);
     if (tour) { draw_ending_tour(t, bph); return; }
     bk = bs;                                       /* the building, its heap and its fire; 1 again below */
     if (real) draw_building(cx - (float)bpw * bs / 2, t, ix, iy);
@@ -3495,6 +3654,7 @@ static void draw(void)
     case P_COMBO:  draw_combo(); break;
     case P_TIE:    draw_tie(); break;         /* round 26 */
     case P_FINALE: draw_finale(); break;      /* round 21 */
+    case P_RWIN:   draw_rwin(); break;        /* PAD-2844 */
     case P_ENDING: draw_ending(); break;
     case P_QUIT:
         box(0, 0, SW, SH, PM_RGB(6, 6, 14), 1, 0);
@@ -3595,9 +3755,10 @@ static void begin_fight(void)
                                     ? pm_gfx_picture(set_h, cfg.aan[s][i / 2][i & 1].pic) : 0;
     b.draining = 0;
     b.home = 0;
-    b.served = b.ended = b.wait_ball = 0;
+    b.ended = b.wait_ball = 0;
     b.trough = 0;
-    b.regive = 0;
+    b.scored = 0;
+    b.rw_t0 = b.save_owed = 0;
     b.tie_done = b.tie_stage = b.tie_again = 0;
     b.gi = GI_GAME;
     b.idle_t0 = now_ms();
@@ -3812,7 +3973,7 @@ static void step_ally(const struct pm_input *in)
  * game. Its clock waits while an intro video or the ending plays */
 static void idle_tick(const struct pm_input *in)
 {
-    if (!b.idle_secs || b.ended || b.phase == P_TIE || b.phase == P_FINALE || b.phase == P_ENDING || b.phase == P_QUIT || b.phase == P_CLIPS || b.phase == P_LOAD
+    if (!b.idle_secs || b.ended || b.phase == P_TIE || b.phase == P_RWIN || b.phase == P_FINALE || b.phase == P_ENDING || b.phase == P_QUIT || b.phase == P_CLIPS || b.phase == P_LOAD
         || in->b[PM_BTN_LEFT].down || in->b[PM_BTN_RIGHT].down || in->b[PM_BTN_LEFT].pressed
         || in->b[PM_BTN_RIGHT].pressed) {
         b.idle_t0 = now_ms();
@@ -3859,7 +4020,7 @@ static void ended_tick(const struct pm_input *in)
         pm_log("battle: the game is over, %lu ms after the battle ended it (no end of ball came)", el);
         return;
     }
-    if (b.phase == P_FINALE || (b.phase == P_ENDING && in_phase() <= 1500u)) return;   /* round 21: not skipped yet */
+    if (b.phase == P_RWIN || b.phase == P_FINALE || (b.phase == P_ENDING && in_phase() <= 1500u)) return;   /* round 21: not skipped yet */
     if (el > 1500u && skip_pressed(in)) {
         if (pm_ball_end_holding()) pm_ball_end_release();
         finish("a player skips the game's end");
@@ -3945,6 +4106,14 @@ static void step_round(const struct pm_input *in)
         pm_log("battle: round %d - one ball left as the serves end: its own save %s", b.round + 1,
                pm_ball_save(5) ? "is on" : "was refused");
     }
+    /* PAD-2844: with the trough holding, every save ends that early: a ball given back as the clock ran out was in the
+     * lane after the round */
+    if (b.guard && !b.last_save && b.round_ms > SERVE_STOP_MS && el + SERVE_STOP_MS >= b.round_ms && el < b.round_ms) {
+        b.last_save = 1;
+        b.save_until = b.round_t0 + b.round_ms;
+        pm_ball_save_end();
+        pm_log("battle: round %d - the serves end, a ball that drains now stays in the trough", b.round + 1);
+    }
     /* round 26: a tick for each of the last seconds, and the time-up sound - neither for a knockout */
     if (b.health[0] > 0 && b.health[1] > 0) {
         unsigned sec = el < b.round_ms ? (unsigned)((b.round_ms - el + 999u) / 1000u) : 0;
@@ -3959,6 +4128,15 @@ static void step_round(const struct pm_input *in)
         }
     }
     if (el >= b.round_ms || b.health[0] <= 0 || b.health[1] <= 0) { round_end(); return; }
+    /* PAD-2844: served as the clock started, the ball goes out by itself where the game leaves it in the lane */
+    if (pm_ball_in_shooter_lane() != 1) b.lane_t0 = 0;
+    else if (!b.lane_t0) b.lane_t0 = now_set();
+    else if (el < 15000u && now_ms() - b.lane_t0 > 1200u) pm_lane_launch();
+    if (b.save_owed) {                             /* round 1's ball is there (or 4 s late): the round's save, now */
+        if (!b.lane_t0 && pm_balls_in_play() <= 0 && now_ms() - b.save_owed < 4000u) return;
+        b.save_owed = 0;
+        round_ball((unsigned)((b.round_ms - el + 999u) / 1000u));
+    }
     guard_tick();
 }
 
@@ -4140,6 +4318,10 @@ static void on_tick(void)
     case P_ROUND:  step_round(in); break;
     case P_COMBO:  step_combo(in); break;
     case P_TIE:    step_tie(in); break;       /* round 26 */
+    case P_RWIN:                                   /* PAD-2844 */
+        step_rwin();
+        if (b.ended) ended_tick(in);
+        break;
     case P_FINALE:                                 /* round 21: not skipped, so both players look up */
         step_finale();
         if (b.ended) ended_tick(in);
@@ -4178,10 +4360,13 @@ static void on_ball_end(void)
         return;
     }
     if (b.phase != P_ENDING) {                     /* the finale and the victory play before the game's own end of ball */
-        if (b.phase != P_FINALE) ending("the ball drained for good");
+        /* PAD-2844: the last round's balls are out (no trough hold) while its winner shows: that goes on first */
+        int shown = b.phase == P_RWIN && b.rw_over && !b.rw_tie;
+        if (shown) decide();
+        else if (b.phase != P_FINALE) ending("the ball drained for good");
         b.draining = 0;
         b.home = 1;
-        pm_ball_end_hold((unsigned)(finale_left() + win_ms() + 500u));
+        pm_ball_end_hold((unsigned)((shown ? RW_UP_MS + rwin_left() + cfg.win_wait * 1000u : finale_left()) + win_ms() + 500u));
     } else if (in_phase() < win_ms())
         pm_ball_end_hold((unsigned)(win_ms() + 500u - in_phase()));
     end_game("the ball drained");                  /* round 6: from here, no bonus: the game is over */
@@ -4201,6 +4386,8 @@ static void on_init(void)
     if (slot_claimed >= 0)                         /* round 6: no ball in the shooter lane until round 1 */
         pm_log("battle: the challenge's ball %s", pm_challenge_hold_serve((unsigned)slot_claimed, 1)
                ? "waits for round 1" : "is served at once (no hold on this card)");
+    if (slot_claimed >= 0 && !pm_challenge_seats((unsigned)slot_claimed, 2))    /* PAD-2844: its rival by phone */
+        pm_log("battle: a player 2 logged in by phone is not added on this card");
     pm_log("battle: %s on the Challenge list (slot %d): %d + %d fighters, %d places, %u rounds, first %u s", t,
            slot_claimed, cfg.nf[0], cfg.nf[1], cfg.nplace, cfg.n_rounds, cfg.r[0].secs);
     b.mind_by[0] = b.mind_by[1] = -1;

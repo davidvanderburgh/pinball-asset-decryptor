@@ -294,7 +294,7 @@ lacks a function switches off only its own flag (the boot log's `armed: ... can 
 Kinds, for `pm_stock_mode_running()` (item 140): `PM_STOCK_ANY`, `PM_STOCK_MULTIBALL`,
 `PM_STOCK_BATTLE`.
 
-The 306 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
+The 313 calls. "Used by": T = `template_mode.c`, P = `examples/powerline_blitz.c`,
 F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 
 | Call | What | Used by | Measured |
@@ -437,6 +437,8 @@ F = `mode_file.c`, R = the runtime's own stock-rules section (item 160).
 | `pm_ball_in_shooter_lane()` | PAD-1656: 1 while a ball waits in the shooter lane (the game's launch flag, or the lane switch as the switch drain has it), 0 when none does, -1 where the port knows neither | `screen_game_test_mode.c` | PAD-1656, emulator (all 53 newest Spike 2 builds: `newbuild/sgjob.sh`) |
 | `pm_trough_hold(on)` | PAD-2078: keeps a drained ball in the trough, for the mode that has the whole game (`pm_own_game`). The game serves no ball and ends no ball, and the drain arms no ball save; a ball save already running still serves. The mode's next serve (`pm_ball_save`, `pm_multiball_start`) brings a ball back out. `pm_trough_hold(0)` gives the drain back to the game, as the mode ending or giving the game back does. 1 = set, 0 = refused (not the whole game's mode, no game, a tilt, or no drain hook). Spike 2 only | `battle_mode.c` | PAD-2078, emulator (Godzilla's Split Flipper Battle combo ball) |
 | `pm_trough_kept()` | PAD-2078: 1 while `pm_trough_hold` is on and no ball is in play | `battle_mode.c` | PAD-2078, emulator |
+| `pm_trough_end_known()` | PAD-2844: 1 when `pm_challenge_end_ball` / `pm_challenge_end_game` can end the ball while it is kept in the trough, with none served (Spike 2 games whose drain handling the runtime knows) | `battle_mode.c` | PAD-2844, emulator |
+| `pm_challenge_seats(slot, n)` | PAD-2844: a challenge for *n* players takes each next player who is logged in, by the game's own add (a credit each), so the score panel shows them as playing | `battle_mode.c` | PAD-2844, emulator |
 | `pm_lane_launch()` | PAD-2792: sends out a ball that waits in the shooter lane, a screen game's hold on the plunger or not. Call it at every tick until `pm_ball_in_shooter_lane()` is 0. 1 = the game was asked to launch, 0 = no ball waits, no game or a tilt, -1 = this port names no launch | `battle_mode.c` | PAD-2792, emulator |
 | `pm_ball_save_left()` | PAD-2792: the milliseconds left of the ball save running now, whoever asked for it. 0 = none, -1 = this port cannot tell | `battle_mode.c` | PAD-2792, emulator |
 | `pm_ball_save_end()` | PAD-2792: ends the ball save running now. A ball already being served still comes. 1 = none runs any more, 0 = this port cannot | `battle_mode.c` | PAD-2792, emulator |

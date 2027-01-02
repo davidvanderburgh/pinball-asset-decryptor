@@ -14583,6 +14583,7 @@ static volatile unsigned og_drain_hold;          /* PAD-1400: read by the drain_
                                                     drain ends the ball; 2 (PAD-2078 round 13) = skip it answering 1:
                                                     the drain is handled, the ball stays in the trough */
 static int trh_on;                               /* PAD-2078 round 13: pm_trough_hold */
+static pm_addr og_drain_at;                      /* PAD-2844: the patched drain_rule_call's address, 0 none */
 static int og_drain_patch(pm_addr at);
 #define OG_RULE_H 192
 static unsigned og_rule_h[OG_RULE_H];            /* the game's rule handlers (switch_spawn), sorted */
@@ -14922,6 +14923,7 @@ static int og_arm(void)
                 continue;
             }
             og.hooked |= 1u << i;
+            og_drain_at = a;
             if (at < sizeof line - 40)
                 at += (unsigned)pm_snprintf(line + at, sizeof line - at, "%sdrain_rule_call", at ? ", " : "");
             continue;
@@ -15074,6 +15076,62 @@ int pm_trough_hold(int on)
 
 /* 1 while the hold lasts and the ball is home: none in play */
 int pm_trough_kept(void) { return trh_on && pm_in_game() && pm_balls_in_play() == 0; }
+
+/* PAD-2844 (DoomWalrus666, the split flipper battle's tiebreaker: "a ball is put into the shooter Lane even though a
+ * victor has been determined"): THE BALL ENDED FROM THE TROUGH. A ball ends as it drains, so a mode that kept it in the
+ * trough had to serve it again for the game to end. The drain the hold answered as handled is asked once more instead,
+ * with the hold let go and the ball already ended the challenges' way (status 0x200: no serve): the game's own drain
+ * handler, the function the patched call is in. It takes no arguments and begins alike in every Spike 2 program with a
+ * drain_rule_call (53 read): push {r4-r8, lr}; movw / movt r4; sub sp, #8 or #16; ldrh r3, [r4, #16], 0x178 or 0x180
+ * bytes before the call. 0 = not that (then the ball is served as before). */
+static pm_addr trh_drain_fn(void)
+{
+#if PM_A64
+    return 0;                                    /* parity: a Spike 3 port names no drain_rule_call, so nothing is held */
+#else
+    static pm_addr got;
+    static int looked;
+    unsigned k;
+    if (looked || !og_drain_at) return got;
+    looked = 1;
+    for (k = 0x178; k <= 0x180u; k += 8) {
+        const unsigned *p = (const unsigned *)(unsigned long)(og_drain_at - k);
+        if (!maps_has(og_drain_at - k, 24, MAP_R | MAP_X)) continue;
+        if (p[0] == 0xe92d41f0u && (p[1] & 0xfff0f000u) == 0xe3004000u && (p[2] & 0xfff0f000u) == 0xe3404000u
+            && (p[3] == 0xe24dd008u || p[3] == 0xe24dd010u) && p[4] == 0xe1d431b0u) { got = og_drain_at - k; break; }
+    }
+    say(got ? "trough: a ball kept there can end there (the game's drain at 0x%08" PMA ")"
+            : "trough: the game's drain was not found (0x%08" PMA ") - a kept ball is served again to end it", got);
+    return got;
+#endif
+}
+
+/* The game runs its drain in a process (its trough switches' own), and the whole end of the ball - the bonus, the Match -
+ * runs inside it: called from a bus call it never came back and the game's clock stood still (Godzilla LE and Pro 1.17, a
+ * reset after 10 s). So it gets a process of its own: its id is the show process's + 54, free in every game. */
+#define TRH_PROC 54u
+static unsigned trh_proc(void)
+{
+    unsigned id = (unsigned)pm_port_value("show_proc", 0) & 0xffffu;
+    return id && fn("proc_create") ? id + TRH_PROC : 0;
+}
+
+static void trh_end_proc(void)
+{
+    say("trough: the kept ball ends where it lies, none served (the game's process %u)", trh_proc());
+    ((void (*)(void))(unsigned long)trh_drain_fn())();
+}
+
+int pm_trough_end_known(void) { return trh_proc() && trh_drain_fn() != 0; }
+
+/* after the challenge's "end this ball", from the same place: the drain of the ball the hold kept, once more */
+static void trh_end_ball(void)
+{
+    if (!trh_on || !pm_trough_end_known()) return;
+    th_done("the ball ends from the trough");
+    if (!((proc_create_fn)(unsigned long)fn("proc_create"))(trh_proc(), trh_end_proc, 0))
+        say("trough: the game would not start process %u - the kept ball does not end", trh_proc());
+}
 
 /* ---- the battle roster (item 146, optional, title specific) ------------------------------------
  * The port's `site roster_start` is the game's "start the picked battle" call: Godzilla Pro 1.15's
@@ -17477,14 +17535,17 @@ static void ball_over_note(void)
 }
 
 static void end_launch_arm(void);
+static void trh_end_ball(void);                      /* PAD-2844, below the trough hold */
 static void chg_end_ball_now(const char *from)
 {
     pm_addr f = fn("challenge_end_ball");
+    int kept = pm_trough_kept();     /* read before the ball ends: the game is over after it */
     if (!__sync_bool_compare_and_swap(&chg_end_owed, 1, 0)) return;
     if (!f || !pm_in_game()) return;
     say("challenge: the ball ended from %s, %lu ms after the mode", from, pm_ms() - chg_end_owed_ms);
     ((int (*)(int, int))(unsigned long)f)(1, 1);
     ball_over_note();
+    if (kept && pm_trough_end_known()) { trh_end_ball(); return; }   /* PAD-2844: home already, none goes out */
     end_launch_arm();                /* PAD-1715: a ball still waiting in the lane goes out to drain now */
 }
 
@@ -17520,6 +17581,8 @@ static int shs_keeps(int k, int asked, int on, int picked)
     return k >= 0 && asked && on == 1 && picked == 1;
 }
 
+static void seats_begin(int k);                /* PAD-2844, below */
+
 /* in the serve's wrap: 1 = the serve is kept back (not made now) */
 static int shs_take(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
 {
@@ -17543,6 +17606,7 @@ static int shs_take(unsigned r0, unsigned r1, unsigned r2, unsigned r3)
     shs.ms = pm_ms();
     shs.due = 0;
     shs.owed = 1;
+    seats_begin(k);
     say("challenge %d (%s): its ball is not served yet - it comes when the mode asks", CHALLENGE_OWN + k,
         own_challenge[k].name);
     return 1;
@@ -17586,6 +17650,51 @@ int pm_challenge_serve(void)
 }
 
 int pm_challenge_serve_owed(void) { return shs.owed; }
+
+/* PAD-2844 (DoomWalrus666: "Player 2's username and icon at the Match ... the icon is in the middle of the username"):
+ * an own challenge for two holds the game's joins back (pm_own_game's no_join), so a player 2 logged in by phone was
+ * never one of the game's players, and its score panel drew their name in the box of nobody playing. A challenge with
+ * seats takes each next player who is logged in, by the game's own add, as their Start would (a credit each). Made on
+ * the game's logic thread between two of its events, as the held serve is: from the tick the add hung Iron Maiden LE
+ * 1.18 (PAD-1052). */
+static struct { unsigned char want[N_OWN_CHALLENGE]; unsigned upto, game, tries; unsigned long at; int busy; } seats;
+static int who_login(unsigned p, char *out, unsigned cap);
+static int lock_holds_add(void);
+static unsigned seats_add(void);              /* with co-op's wrap */
+
+int pm_challenge_seats(unsigned slot, unsigned n)
+{
+    unsigned k = slot - CHALLENGE_OWN;
+    if (slot < CHALLENGE_OWN || k >= N_OWN_CHALLENGE || !own_challenge[k].fn || own_challenge[k].by != current) return 0;
+    seats.want[k] = (unsigned char)(n > 4 ? 4 : n);
+    return site("coop_add_player") && site("coop_add_player")->ok && data("coop_players") != 0;
+}
+
+static void seats_begin(int k)
+{
+    seats.upto = k >= 0 && k < N_OWN_CHALLENGE ? seats.want[k] : 0;
+    seats.game = chg_game_now();
+    seats.tries = 0;
+    seats.at = pm_ms();
+}
+
+static void seats_bus(void)                    /* on the game's logic thread */
+{
+    unsigned n = pm_players();
+    char o[36];
+    if (seats.busy) return;
+    if (!pm_in_game() || seats.game != chg_game_now() || chg_end_owed || n >= seats.upto || seats.tries >= 6) {
+        seats.upto = 0;
+        return;
+    }
+    if (pm_ms() - seats.at < 400u || !n || !who_login(n + 1, o, sizeof o) || lock_holds_add()) return;
+    seats.busy = 1;
+    seats.at = pm_ms() + 1600u;                /* again in 2 s, when the game takes no one (credits) */
+    seats.tries++;
+    say("challenge: player %u is logged in - the game's own add %s (now %u player(s))", n + 1,
+        seats_add() & 0xffu ? "takes them" : "took no one (credits, or the most players it allows)", pm_players());
+    seats.busy = 0;
+}
 
 /* the game's status halfword, as its challenge_end_ball sets it: the function's first two words are movw/movt of
  * one register (LE 1.16 0x38af58: 0x7d116a; Pro 1.16: 0x7e58ea). 0 = not read so. */
@@ -23060,6 +23169,7 @@ static void on_event_dispatch(pm_reg *r)
     /* PAD-663: from a process of the game's - a bus call on the game-logic thread only: the bus is called from other
      * threads too, and John Wick 1.02's logic stopped for good when the ball was ended from one of those */
     if (shs.due && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) shs_serve_now("the game's bus call");   /* PAD-2078 */
+    if (seats.upto && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) seats_bus();                 /* PAD-2844 */
     if (chg_end_owed && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) chg_end_ball_now("the game's bus call");
     if (toy_owed_n && chg_game_tid && syscall(SYS_GETTID) == chg_game_tid) toy_owed_run(1);   /* PAD-2074 */
     /* PAD-619: a new game forgets the last one's - not a pick from this very ball's start (Batman 66 1.13 dispatches
@@ -24091,6 +24201,13 @@ static unsigned bsv_serve_wrap(unsigned a, unsigned b, unsigned c, unsigned d)
     if (!r || !pm_in_game()) return game(a, b, c, d);
     bsv_owed_look(r);
     if (bsv_owed > 0) { bsv_owed--; return game(a, b, c, d); }
+    /* PAD-2844: the process gives a drained ball back before it looks at its time, so a save ended as the ball came
+     * home put one more in the lane after the round. With the ball kept in the trough, an ended save serves none: the
+     * process reads no answer here, counts the serve and ends (Godzilla Pro 1.17 0x3ced18). */
+    if (trh_on && !r[0] && !r[1]) {
+        say("ball save: it has ended and the trough keeps the ball - none is given back");
+        return 0;
+    }
     bsv_saves++;
     bsv_look(r);
     if (!bsv_live()) return game(a, b, c, d);
@@ -27556,7 +27673,7 @@ static void btn_edge(unsigned id, unsigned level, unsigned polarity)
     if ((level & 1u) == ((polarity & 4u) ? 1u : 0u)) {
         if (!(btn_down[id] = (unsigned char)in_hears())) return;
         __sync_fetch_and_add(&btn_press_n[id], 1u);
-        btn_press_at[id] = pm_ms() | 1u;
+        btn_press_at[id] = pm_ms();              /* PAD-2844: to the ms, the tiebreaker compares two of them */
         in_press_edge(id);                   /* PAD-1656: the flippers alternated */
     } else if (btn_down[id]) {               /* a release only of a press that counted (not Start's that began it) */
         btn_down[id] = 0;
@@ -27739,7 +27856,7 @@ static void in_tick(void)
         in_press_seen[k] = p;
         in_release_seen[k] = r;
         lv[k] = kn[k] && playing && switch_held(id);
-        pt[k] = id ? btn_press_at[id] & ~1ul : 0ul;
+        pt[k] = id ? btn_press_at[id] : 0ul;
         rt[k] = id ? btn_release_at[id] & ~1ul : 0ul;
     }
     a = in_alt_n;
@@ -27878,6 +27995,15 @@ static int sg_holds_add(void)
 static pm_reg sg_add_wrap(pm_reg r0, pm_reg r1, pm_reg r2, pm_reg r3)
 {
     return sg_holds_add() ? 0u : sg_add_game(r0, r1, r2, r3);
+}
+
+static unsigned (*coop_add_game)(unsigned, unsigned, unsigned, unsigned);
+
+static unsigned seats_add(void)                /* PAD-2844: past our own holds, which keep a Start out */
+{
+    if (coop_add_game) return coop_add_game(0, 0, 0, 0);
+    if (sg_add_game) return (unsigned)sg_add_game(0, 0, 0, 0);
+    return ((unsigned (*)(unsigned, unsigned, unsigned, unsigned))(unsigned long)fn("coop_add_player"))(0, 0, 0, 0);
 }
 
 /* PAD_TEST_SG_FIRE_ONLY=1 (an emulator proof only): the launch routines and the launch flag left to the game, so the

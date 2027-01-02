@@ -139,14 +139,17 @@ def test_the_combos_always_come_right_before_the_last_round(tmp_path):
 #include <stdio.h>
 #define NROUND 9
 #define P_READY 1
+#define P_RWIN 2
+#define A_IDLE 0
 #define D1 "%d"
 #define T1(x) (x)
 #define PM_RGB(r, g, b) 0
 #define pm_snprintf snprintf
 #define pm_log(...) ((void)0)
-struct { int guard, regive, kept_at, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
+struct { int phase, note_until, save_owed, rw_over, rw_tie, rw_t0, act[2], guard, kept_at, draining, home, tourney, round, combo, trough, health[2], full, hits[2], hits0[2], round_won,
          res[NROUND], tot_health[2], wins[2]; unsigned nrounds; unsigned long drain_t0; } b;
-static struct { unsigned rgb; } F;
+static struct { unsigned rgb; } F;   static struct { unsigned rwin; } cfg;
+static int pm_trough_end_known(void) { return 1; }
 static int done;
 #define fig(s) (&F)
 static void clear_timed(void) {}      static void guard_off(void) {}   static void lamps_off(void) {}
@@ -155,26 +158,29 @@ static int pm_balls_in_play(void) { return 1; }                        static un
 static int pm_trough_hold(int on) { return on; }                       static int pm_drain_all(void) { return 1; }
 static void pm_gfx_cover(int on, int c) { (void)on; (void)c; }         static int pm_drain_to_one(void) { return 0; }
 static void pm_ball_save_end(void) {}  static void pm_flippers(int on) { (void)on; }
-static void hold(int on) { (void)on; }                                 static void phase(int p) { (void)p; }
+static void hold(int on) { (void)on; }                                 static void phase(int p) { b.phase = p; }
 static void note(const char *t, unsigned c, int ms) { (void)t; (void)c; (void)ms; }
 static void tourney_round(void) { b.health[0] = b.health[1] = b.full; }
 static void combo_start(void) { printf("C"); b.trough = 0; if (b.tourney) tourney_round(); }
 static int tied(void) { return 0; }                                    static void tie_start(void) {}
 static void ending(const char *why) { (void)why; done = 1; }
-""" + _lift(src, "static int tourney_round_over(void)") + "\n" + _lift(src, "static void round_end(void)") + r"""
+""" + _lift(src, "static int tourney_round_over(void)") + "\n" + _lift(src, "static void round_next(void)") + "\n" + _lift(src, "static void round_end(void)") + r"""
 int main(void)
 {
     int tour, combo, ko, n;
     for (tour = 0; tour < 2; tour++) for (combo = 0; combo < 2; combo++) for (ko = 0; ko <= tour; ko++)
         for (n = 1; n <= NROUND; n++) {
             memset(&b, 0, sizeof b);
+            cfg.rwin = ko ? 3 : 0;         /* PAD-2844: with the round winner's screen, and without */
             b.tourney = tour; b.nrounds = (unsigned)n; b.combo = combo && n >= 2;
             b.full = b.health[0] = b.health[1] = 100;
             printf("%d %d %d %d ", tour, combo, ko, n);
             for (done = 0; !done;) {
                 printf("%d", b.round + 1);
                 if (ko) b.health[1] = 0;
+                b.phase = 0;
                 round_end();
+                if (b.phase == P_RWIN) round_next();
             }
             printf("\n");
         }

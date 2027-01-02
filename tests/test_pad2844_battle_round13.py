@@ -1,0 +1,142 @@
+"""PAD-2844 (DoomWalrus666, Split Flipper Battle): the round winner's screen, balls kept in the trough until a round's
+timer runs, louder end sounds, GET READY / ATTACK sounds, a fighter in front, and the finer tiebreaker."""
+import io
+import os
+import wave
+
+import pytest
+
+from pinball_decryptor.plugins.stern import battle_end as be
+from pinball_decryptor.plugins.stern import code_modes as cm
+from pinball_decryptor.plugins.stern import split_battle as sb
+
+from tests.test_pad2078_split_battle import _fn, _mode_src, gz_project      # noqa: F401 - the Godzilla project fixture
+from tests.test_pad2078_round26 import PORT, _masks, _port
+
+SDK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "spike2_emu", "modes", "sdk")
+
+
+def _cfg(project):
+    return sb.load(project, "godzilla_le", _port(PORT))
+
+
+def _lines(cfg, **kw):
+    return sb.cfg_text(cfg, _masks(_port(PORT)), **kw).splitlines()
+
+
+def _np(raw):
+    import numpy as np
+    with wave.open(io.BytesIO(raw)) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float) / 32768
+
+
+def test_defaults_change_nothing_but_the_round_winner(gz_project):
+    cfg = _cfg(gz_project)
+    assert cfg["round_win"] == 3 and not cfg["tieready"]["on"] and not cfg["tieattack"]["on"]
+    assert all(cfg[k]["boost"] == 0 for k, _c, _m in be.SOUNDS)
+    assert not any(f["sprite"]["front"] for side in cfg["fighters"] for f in side)
+    lines = _lines(dict(cfg, tournament=True))
+    assert "roundwin 3" in lines and not [x for x in lines if x.startswith("tiesound")]
+    assert all(len(x.split()) == 5 for x in lines if x.startswith("special "))
+    assert not [x for x in _lines(dict(cfg, tournament=False)) if x.startswith("roundwin")]
+
+
+def test_the_new_settings_reach_the_battle(gz_project):
+    cfg = _cfg(gz_project)
+    for path, v in (("tournament", True), ("round_win", 7), ("fighters.1.0.sprite.front", True), ("tieready.on", True),
+                    ("tieattack.on", True), ("tick.on", True), ("tick.boost", 99)):
+        cfg = sb.set_path(cfg, path, v)
+    assert cfg["tick"]["boost"] == 12
+    cues = [c for _k, c in be.sound_plan(cfg)]
+    assert cues == ["tick", "tieready", "tieattack"]
+    lines = _lines(cfg, end_sounds=cues)
+    assert "roundwin 7" in lines and "tiesound ready tieready" in lines and "tiesound attack tieattack" in lines
+    assert "special 2 1 2000 1 1" in lines
+    off = sb.set_path(cfg, "tour.fighters.1.0.sprite.front", False)          # the tournament's own, off
+    assert "tour special 2 1 2000 1 0" in _lines(off)
+    assert be.sound_plan(sb.set_path(cfg, "tie.on", False)) == [("tick", "tick")]
+
+
+def test_a_louder_sound_is_louder_and_never_clips():
+    raw = be.sound_wav("beep")
+    import numpy as np
+    rms = lambda y: 20 * np.log10(np.sqrt((y ** 2).mean()))
+    loud = _np(be.louder(raw, 6))
+    assert rms(loud) - rms(_np(raw)) > 1 and np.abs(loud).max() < 0.98
+    assert be.louder(raw, 0) == raw and be.louder(b"not a wav", 6) == b"not a wav"
+
+
+def test_the_boost_rides_to_the_card_build(tmp_path):
+    spec = cm.CodeAssets(name="BATTLE", calls={"tick": {"wav": "a.wav", "duck": False, "boost": 6}, "pick": "b.wav"})
+    got = {w["key"]: w.get("boost") for w in cm.sound_wants(str(tmp_path), [("battle", spec)])}
+    assert got == {"call:tick": 6.0, "call:pick": None}
+    eng = open(os.path.join(os.path.dirname(cm.__file__), "engine.py"), encoding="utf-8").read()
+    at = eng.index('slot_gains[int(_u["idx"])] = _slot_gain_db(_u["boost"])')
+    assert eng.index("mode_own_used = _mode_own_sounds_grow(") < at < eng.index("gains=_sm_gains(slot_gains", at)
+
+
+def test_no_ball_reaches_the_lane_before_the_timer():
+    src = _mode_src()
+    end, nxt, tie, over = (_fn(src, n) for n in ("round_end", "round_next", "step_tie", "tie_over"))
+    assert "pm_trough_hold(1)" in end and "pm_trough_hold(0)" in _fn(src, "round_begin")
+    for body in (nxt, tie, _fn(src, "step_rwin"), _fn(src, "ready_first")):
+        assert "pm_trough_hold(0)" not in body and "pm_challenge_serve" not in body and "pm_ball_save(" not in body
+    assert "b.trough && !pm_trough_end_known()" in over            # a ball is served only where the game ends no other way
+    rt = open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8").read()
+    stop = rt[rt.index("static void chg_end_ball_now(const char *from)\n{"):]
+    assert "if (kept && pm_trough_end_known()) { trh_end_ball(); return; }" in stop[:stop.index("\n}\n")]
+
+
+def test_the_tiebreaker_counts_in_thousandths():
+    step = _fn(_mode_src(), "step_tie")
+    assert "press_ms" in step and "%lu.%03lu SECONDS" in _mode_src()
+    rt = open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8").read()
+    assert "btn_press_at[id] = pm_ms();" in rt and "btn_press_at[id] & ~1ul" not in rt
+
+
+def test_every_round_says_which_it_is_and_who_won():
+    src = _mode_src()
+    assert "FLIPPER BUTTONS TO CHANGE SELECTION" in src and "ROUND %d OF %u" in src.replace("%u OF %u", "%d OF %u")
+    assert "WINS!" in _fn(src, "draw_rwin") and "act(w, A_SPECIAL)" in _fn(src, "step_rwin")
+
+
+@pytest.mark.parametrize("key", [k for k, _c, _m in be.SOUNDS])
+def test_every_sound_has_a_built_in(gz_project, key):
+    assert _np(be.sound_bytes(gz_project, _cfg(gz_project), key)).any()
+
+
+def test_a_logged_in_player_2_joins_on_the_games_own_thread():
+    """Item 1: the battle's own challenge is for two; the add is the game's own, never made from the tick (PAD-1052)."""
+    rt = io.open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8").read()
+    mode = io.open(os.path.join(SDK, "battle_mode.c"), encoding="utf-8").read()
+    assert "pm_challenge_seats((unsigned)slot_claimed, 2)" in mode
+    assert rt.count("seats_bus()") == 1
+    at = rt.index("seats_bus()")
+    assert "syscall(SYS_GETTID) == chg_game_tid" in rt[rt.rindex("\n", 0, at):at]
+    body = rt[rt.index("static void seats_bus(void)"):]
+    body = body[:body.index("\n}\n")]
+    for word in ("chg_end_owed", "n >= seats.upto", "who_login(n + 1", "lock_holds_add()", "seats.busy"):
+        assert word in body
+
+
+def test_a_save_that_ran_out_serves_no_ball_while_the_trough_holds():
+    """Items 2 and 5: the game gives a drained ball back before it looks at the save's time, so a ball that came home
+    as the round ended was served into the lane."""
+    rt = io.open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8").read()
+    at = rt.index("if (trh_on && !r[0] && !r[1]) {")
+    assert "return 0;" in rt[at:at + 200] and at < rt.index("bsv_saves++;", at - 50)
+    mode = io.open(os.path.join(SDK, "battle_mode.c"), encoding="utf-8").read()
+    early = mode[mode.index("if (b.guard && !b.last_save && b.round_ms > SERVE_STOP_MS"):]
+    assert "pm_ball_save_end();" in early[:early.index("\n    }\n")]
+
+
+def test_the_kept_balls_end_runs_in_a_game_process():
+    """The game's drain handling waits through the whole end of ball: called inside a bus call it stopped the game."""
+    rt = io.open(os.path.join(SDK, "pad_mode_runtime.c"), encoding="utf-8").read()
+    body = rt[rt.index("static void trh_end_ball(void)\n{"):]
+    body = body[:body.index("\n}\n")]
+    assert 'fn("proc_create")' in body and "trh_drain_fn()" not in body
+    assert "return trh_proc() && trh_drain_fn() != 0;" in rt
+    import re
+    ids = re.findall(r"#define \w+_PROC (\d+)u", rt)
+    assert len(ids) == len(set(ids)), "two game processes with one number"

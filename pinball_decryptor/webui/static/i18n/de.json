@@ -1,4 +1,13 @@
 {
+"A Spike {} machine needs a USB Bluetooth adapter, such as a TP-Link UB{}. A Spike {} or Jersey Jack machine can use its own Bluetooth, or an adapter. Tick the box and Write the card.": "Ein Spike-{}-Flipper braucht einen USB-Bluetooth-Adapter, etwa einen TP-Link UB{}. Ein Spike-{}- oder Jersey-Jack-Flipper kann sein eigenes Bluetooth oder einen Adapter nutzen. Setze den Haken und schreibe die Karte.",
+"Extract the game or open its project folder first: the speaker is set up for that project.": "Extrahiere zuerst das Spiel oder öffne seinen Projektordner: Der Lautsprecher wird für dieses Projekt eingerichtet.",
+"Pick a Jersey Jack game's card first: the speaker goes on the machine with that game's modes.": "Wähle zuerst die Karte eines Jersey-Jack-Spiels: Der Lautsprecher kommt mit den Modi dieses Spiels auf den Flipper.",
+"Plays any app on the phone, Spotify too, with no home network.": "Spielt jede App auf dem Handy, auch Spotify, ganz ohne Heimnetz.",
+"The machine needs Bluetooth: its own, or a USB Bluetooth adapter.": "Der Flipper braucht Bluetooth: sein eigenes oder einen USB-Bluetooth-Adapter.",
+"The machine needs a USB Bluetooth adapter, such as a TP-Link UB{}.": "Der Flipper braucht einen USB-Bluetooth-Adapter, etwa einen TP-Link UB{}.",
+"The speaker could not be set up: {}": "Der Lautsprecher konnte nicht eingerichtet werden: {}",
+"The speaker does not work on {}: the app cannot see when its games end.": "Der Lautsprecher funktioniert nicht bei {}: Die App erkennt nicht, wann die Spiele dort enden.",
+"The speaker is not in this build: the app does not know this version of the game.": "Der Lautsprecher ist nicht in diesem Build: Die App kennt diese Version des Spiels nicht.",
 "Use a clip: a video or GIF as a dot-matrix animation": "Clip verwenden: ein Video oder GIF als Dot-Matrix-Animation",
 "On a dot-matrix game, select any picture of an animation and press **Clip verwenden…**. Pick a video or GIF, the stretch and the part of the picture, and check the dots. **Diese Bilder verwenden** replaces the whole animation, and one **Rückgängig** takes it back.": "Wähle bei einem Spiel mit Punktmatrix-Anzeige ein beliebiges Bild einer Animation aus und drücke **Clip verwenden…**. Wähle ein Video oder GIF, den Abschnitt und den Bildausschnitt und prüfe die Punkte. **Diese Bilder verwenden** ersetzt die ganze Animation, und ein **Rückgängig** nimmt sie zurück.",
 "A drained ball comes straight back. The clock on the screen waits while no ball is in play. When the time is up, the next drain ends that player's turn.": "Eine verlorene Kugel kommt sofort zurück. Die Uhr auf dem Bildschirm wartet, solange keine Kugel im Spiel ist. Wenn die Zeit um ist, beendet der nächste Ballverlust den Zug des Spielers.",

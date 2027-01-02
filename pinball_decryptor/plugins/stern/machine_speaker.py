@@ -15,7 +15,7 @@ NO_TITLE = "The app cannot tell which game this project is for."
 NO_PORT = "The app does not know %s well enough to see when a game is being played."
 HOW = 'while no game is on, phones on your Wi-Fi can play music through the machine. They list it as "%s"'
 
-HOW_BT = "; with a USB Bluetooth adapter in the machine, over Bluetooth too"
+HOW_BT = "; over Bluetooth too, when the machine has a Bluetooth adapter"
 
 
 def how(name, project):

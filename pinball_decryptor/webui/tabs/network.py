@@ -724,6 +724,7 @@ class NetworkTab(BoardsCard, LightsPage, SpeakerPage, RoomPage, TabService):
             self._publish_online(project)
             self._publish_boards()
             self._publish_lights()
+            self._publish_speaker()
             self._publish_subs()
 
     def _title_online(self):

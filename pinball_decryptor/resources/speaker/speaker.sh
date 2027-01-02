@@ -116,7 +116,9 @@ bluetooth() {
         runs "$bpid" && return
         [ -n "$(ls /sys/class/bluetooth 2>/dev/null)" ] && pidof bluetoothd > /dev/null || return
         bt_pulse > /dev/null 2>&1 < /dev/null
-        "$bt" -a "$name" -- "$fifo" < /dev/null > /dev/null 2>&1 &
+        trust=                              # Spike 3: see -t in bt-speaker.c
+        grep -q Trusted=true /etc/init.d/S40bluetoothd 2>/dev/null && trust=-t
+        "$bt" $trust -a "$name" -- "$fifo" < /dev/null > /dev/null 2>&1 &
         bpid=$!
         return
     fi

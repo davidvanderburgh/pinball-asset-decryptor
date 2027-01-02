@@ -69,7 +69,7 @@ The last row is how much of what could apply each platform has.
 | Challenge of the week | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Shots light up on the playfield | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | ✓ | ✓ | ✓ | ✓ | · | · | · | · |
 | Room lights | ✓ | ✓ | · | ✓ | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| Speaker for a phone's music |  |  | · |  | · |  |  |  |  | · |  |  | ✓ |  | · | · | · | · |
+| Speaker for a phone's music |  |  | · |  | · |  | ✓ |  |  | · |  | ✓ | ✓ |  | · | · | · | · |
 | Room on the card checked before a build starts | · |  | · |  | · |  |  | · | · | · | · | ✓ | ✓ | ✓ | · | · | · | · |
 | Machine health | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
 | Machine check | ✓ | ✓ | · | · | · | ✓ | ✓ | · | ✓ | · | ✓ | ✓ | ✓ | · | · | · | · | · |
@@ -229,7 +229,7 @@ The last row is how much of what could apply each platform has.
 | Replay a machine's game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Replay speed and jump | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
 | Video of a recorded game | ✓ | ✓ | · |  | · | ✓ | ✓ |  | ✓ | · | ✓ | ✓ | ✓ |  | · | · | · | · |
-| **Share of what applies** | 91% | 90% | 76% | 73% | 77% | 91% | 90% | 70% | 91% | 77% | 91% | 98% | 100% | 70% | 98% | 87% | 81% | 77% |
+| **Share of what applies** | 91% | 90% | 76% | 73% | 77% | 91% | 91% | 70% | 91% | 77% | 91% | 99% | 100% | 70% | 98% | 87% | 81% | 77% |
 
 Why a cell is · (can't apply there):
 

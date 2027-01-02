@@ -26,10 +26,10 @@ HASHES = {"armv7/shairport-sync": "352b67c26aa78bd465f3e1db7c09a966dc1f019dd0b36
           "armv7/bt-speaker": "1358e3ac74d635b3164d30ded69b998146ae7140a0ac4191f6e0d70574df158b",
           "aarch64/shairport-sync": "95520e9c4cc50036e9da29abd5a95c2e1345dc687afd92a840126ad4c03833af",
           "aarch64/dlna-speaker": "1fc98512036b800c71fbfdcde500db765037c6e71f6185b01cd0262c61deb1ce",
-          "aarch64/bt-speaker": "ed3cf62b7e1fe47fcea433b21668b38f39d7127dadf957e67bfd6e78a964a9dd",
+          "aarch64/bt-speaker": "6aaed3410e11824af1f719220479f02062390efc37b2696e0d1892736150ba64",
           "x86_64/shairport-sync": "4561b6a0e7a6a45bf650a039d88eec3eb7b190ca64f4e25fc6bb7dc836fd7ff2",
           "x86_64/dlna-speaker": "dfcb46bd0b7194feb91a688c3f1dd4d86ab0271bc6139963c2188f6ecb26d83b",
-          "x86_64/bt-speaker": "f32da0b4e4f375401caae81dbb186c6d866529fe05df9281cea93757526e95ce"}
+          "x86_64/bt-speaker": "4eee45dcb726f624d0f8503044c661018105c966ce8c7f6e551915700cae160f"}
 
 LABEL = "Speaker"
 #: the other ticks of the page and how they stand in a project that says nothing: Bluetooth needs an adapter and lets

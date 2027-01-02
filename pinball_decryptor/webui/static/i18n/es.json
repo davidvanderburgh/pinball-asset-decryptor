@@ -1,4 +1,13 @@
 {
+"A Spike {} machine needs a USB Bluetooth adapter, such as a TP-Link UB{}. A Spike {} or Jersey Jack machine can use its own Bluetooth, or an adapter. Tick the box and Write the card.": "Una máquina Spike {} necesita un adaptador Bluetooth USB, como un TP-Link UB{}. Una máquina Spike {} o Jersey Jack puede usar su propio Bluetooth o un adaptador. Marca la casilla y escribe la tarjeta.",
+"Extract the game or open its project folder first: the speaker is set up for that project.": "Extrae primero el juego o abre su carpeta de proyecto: el altavoz se configura para ese proyecto.",
+"Pick a Jersey Jack game's card first: the speaker goes on the machine with that game's modes.": "Elige primero la tarjeta de un juego de Jersey Jack: el altavoz va a la máquina con los modos de ese juego.",
+"Plays any app on the phone, Spotify too, with no home network.": "Reproduce cualquier app del teléfono, también Spotify, sin red doméstica.",
+"The machine needs Bluetooth: its own, or a USB Bluetooth adapter.": "La máquina necesita Bluetooth: el suyo o un adaptador Bluetooth USB.",
+"The machine needs a USB Bluetooth adapter, such as a TP-Link UB{}.": "La máquina necesita un adaptador Bluetooth USB, como un TP-Link UB{}.",
+"The speaker could not be set up: {}": "No se pudo configurar el altavoz: {}",
+"The speaker does not work on {}: the app cannot see when its games end.": "El altavoz no funciona en {}: la app no puede ver cuándo terminan sus partidas.",
+"The speaker is not in this build: the app does not know this version of the game.": "El altavoz no está en esta compilación: la app no conoce esta versión del juego.",
 "Use a clip: a video or GIF as a dot-matrix animation": "Usar un clip: un vídeo o GIF como animación de puntos",
 "On a dot-matrix game, select any picture of an animation and press **Usar un clip…**. Pick a video or GIF, the stretch and the part of the picture, and check the dots. **Usar estas imágenes** replaces the whole animation, and one **Deshacer** takes it back.": "En un juego con pantalla de puntos, selecciona cualquier imagen de una animación y pulsa **Usar un clip…**. Elige un vídeo o GIF, el tramo y la parte de la imagen, y revisa los puntos. **Usar estas imágenes** sustituye toda la animación, y un **Deshacer** lo deshace.",
 "A drained ball comes straight back. The clock on the screen waits while no ball is in play. When the time is up, the next drain ends that player's turn.": "Una bola perdida vuelve enseguida. El reloj de la pantalla espera mientras no hay bola en juego. Cuando se acaba el tiempo, la siguiente bola perdida termina el turno del jugador.",

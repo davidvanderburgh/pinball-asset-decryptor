@@ -502,6 +502,7 @@ pyinstaller \
     --hidden-import "pinball_decryptor.plugins.cgc.room_lights" \
     --hidden-import "pinball_decryptor.plugins.dp.room_lights" \
     --hidden-import "pinball_decryptor.plugins.jjp.room_lights" \
+    --hidden-import "pinball_decryptor.plugins.jjp.machine_speaker" \
     --hidden-import "pinball_decryptor.plugins.pb.room_lights" \
     --hidden-import "pinball_decryptor.plugins.spooky.room_lights" \
     --hidden-import "pinball_decryptor.plugins.stern.cab_shows" \

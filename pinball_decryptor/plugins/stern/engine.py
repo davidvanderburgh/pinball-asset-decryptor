@@ -14862,7 +14862,7 @@ def _speaker_for_build(assets_dir, dest_is_device, log, ext4_available=None):
                 "a few minutes." % label, "info"))
         why = _SP.title_refusal(prof)
     if not why:
-        cpu = "aarch64" if prof.arch == "a64" else "armv7"
+        cpu = "aarch64" if prof.arch == "a64" else "armv7"     # parity: dispatch, each CPU has its own receivers
         try:
             _SK.payload(cpu)
             if _SK.options(assets_dir)["bluetooth"]:

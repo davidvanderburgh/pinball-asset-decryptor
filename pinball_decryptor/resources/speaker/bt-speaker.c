@@ -555,12 +555,19 @@ static void volume(unsigned v)
 
 #ifdef BLUEZ5
 static char phones[4][160];             /* every one let in: they are let go when a game starts, and nobody else is */
+#define OPTIONS "a:b:tv"
+static int trust;                       /* -t, for Spike 3: only root may speak to BlueZ there, and every phone
+                                         * not marked as trusted is forgotten as the machine starts */
 static void remember(const char *p)
 {
     unsigned i;
+    struct wr w = { .n = 0 };
     for (i = 0; i < 4 && *phones[i]; i++) if (!strcmp(phones[i], p)) return;
     if (i == 4) { memmove(phones[0], phones[1], sizeof phones - sizeof phones[0]); i = 3; }
     snprintf(phones[i], sizeof phones[i], "%s", p);
+    if (!trust) return;
+    w_s(&w, "org.bluez.Device1"); w_s(&w, "Trusted"); w_g(&w, "b"); w_u(&w, 1);
+    bus_send(1, "org.bluez", p, "org.freedesktop.DBus.Properties", "Set", 0, 0, "ssv", &w);     /* nobody waits for the answer */
 }
 
 /* one interface's properties on one of BlueZ's objects: as it is found, appears or changes */
@@ -621,7 +628,12 @@ static void settings(struct rd *r)
         r_pad(r, 8);
         k = r_s(r);
         t = r_g(r);
-        if (!strcmp(k, "Device") && !strcmp(t, "o")) set_phone(r_s(r));
+        if (!strcmp(k, "Device") && !strcmp(t, "o")) {
+            set_phone(r_s(r));
+#ifdef BLUEZ5
+            if (*phone) remember(phone);    /* a trusted phone asks nobody before it comes in */
+#endif
+        }
         else if (!strcmp(k, "Volume") && !strcmp(t, "q")) volume(r_q(r));
         else r_skip(r, &t, 0);
     }
@@ -895,6 +907,9 @@ static void call_back(void)
 #endif
 }
 
+#ifndef OPTIONS
+#define OPTIONS "a:b:v"
+#endif
 static void on_signal(int s) { (void)s; ending++; }
 
 int main(int argc, char **argv)
@@ -904,10 +919,13 @@ int main(int argc, char **argv)
     struct sigaction sa = { .sa_handler = on_signal };
     double retry = 0;
     int c;
-    while ((c = getopt(argc, argv, "a:b:v")) != -1) {
+    while ((c = getopt(argc, argv, OPTIONS)) != -1) {
         if (c == 'a') name_ = optarg;
         else if (c == 'b') where = optarg;
         else if (c == 'v') verbose = 1;
+#ifdef BLUEZ5
+        else if (c == 't') trust = 1;
+#endif
         else return 2;
     }
     if (!name_ || strlen(name_) > 200 || optind != argc - 1) {
@@ -918,6 +936,7 @@ int main(int argc, char **argv)
     snprintf(memo, sizeof memo, "%s.phone", fifo);
 #ifdef BLUEZ5
     class_open();
+    if (trust && !bus_open(where)) { fprintf(stderr, "no system bus\n"); return 1; }      /* root, as the bus sees it, from here on */
     mem.rlim_max = RLIM_INFINITY;       /* parec needs more */
 #endif
     if (geteuid() == 0 && (setgroups(0, 0) || setgid(65534) || setuid(65534) || setuid(0) == 0)) {
@@ -939,6 +958,9 @@ int main(int argc, char **argv)
     pkt = av_packet_alloc();
     if (!dec || !frame || !pkt || avcodec_open2(dec, dec->codec, 0)) { fprintf(stderr, "no decoder\n"); return 1; }
 
+#ifdef BLUEZ5
+    if (!trust)
+#endif
     if (!bus_open(where)) { fprintf(stderr, "no system bus\n"); return 1; }
     listen_for("type='signal',sender='org.bluez'");
     listen_for("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'");

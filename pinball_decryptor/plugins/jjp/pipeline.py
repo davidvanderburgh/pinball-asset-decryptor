@@ -7312,11 +7312,15 @@ class StandaloneModPipeline(ModPipeline):
         from ...core import default_settings as DS
         from ...core import staged_modes, title_buttons
         from .. import mode_access
-        from . import custom_modes as CM
+        from . import custom_modes as CM, machine_speaker
         from . import settings as JS
         self._random_clips()
         label = CM.label_for_card(self.image_path)
         title_buttons.sync("jjp_modes", CM, label, self.assets_folder, log=self.log)       # PAD-2373
+        try:
+            machine_speaker.sync(label, self.assets_folder, log=self.log)                  # PAD-2799
+        except ValueError as e:                             # a damaged install: the rest still goes
+            self.log("The speaker is not in this build: %s" % e, "warning")
         want = self.default_settings
         if not label:
             if not DS.is_empty(want or DS.EMPTY):

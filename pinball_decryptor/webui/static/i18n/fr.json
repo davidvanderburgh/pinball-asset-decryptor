@@ -1,4 +1,13 @@
 {
+"A Spike {} machine needs a USB Bluetooth adapter, such as a TP-Link UB{}. A Spike {} or Jersey Jack machine can use its own Bluetooth, or an adapter. Tick the box and Write the card.": "Une machine Spike {} a besoin d'un adaptateur Bluetooth USB, comme un TP-Link UB{}. Une machine Spike {} ou Jersey Jack peut utiliser son propre Bluetooth ou un adaptateur. Cochez la case et écrivez la carte.",
+"Extract the game or open its project folder first: the speaker is set up for that project.": "Extrayez d'abord le jeu ou ouvrez son dossier de projet : l'enceinte est réglée pour ce projet.",
+"Pick a Jersey Jack game's card first: the speaker goes on the machine with that game's modes.": "Choisissez d'abord la carte d'un jeu Jersey Jack : l'enceinte va sur la machine avec les modes de ce jeu.",
+"Plays any app on the phone, Spotify too, with no home network.": "Lit n'importe quelle app du téléphone, Spotify aussi, sans réseau domestique.",
+"The machine needs Bluetooth: its own, or a USB Bluetooth adapter.": "La machine a besoin du Bluetooth : le sien ou un adaptateur Bluetooth USB.",
+"The machine needs a USB Bluetooth adapter, such as a TP-Link UB{}.": "La machine a besoin d'un adaptateur Bluetooth USB, comme un TP-Link UB{}.",
+"The speaker could not be set up: {}": "L'enceinte n'a pas pu être réglée : {}",
+"The speaker does not work on {}: the app cannot see when its games end.": "L'enceinte ne fonctionne pas sur {} : l'app ne voit pas quand ses parties se terminent.",
+"The speaker is not in this build: the app does not know this version of the game.": "L'enceinte n'est pas dans cette version : l'app ne connaît pas cette version du jeu.",
 "Use a clip: a video or GIF as a dot-matrix animation": "Utiliser un clip : une vidéo ou un GIF comme animation en points",
 "On a dot-matrix game, select any picture of an animation and press **Utiliser un clip…**. Pick a video or GIF, the stretch and the part of the picture, and check the dots. **Utiliser ces images** replaces the whole animation, and one **Annuler** takes it back.": "Sur un jeu à affichage à points, sélectionnez n'importe quelle image d'une animation et appuyez sur **Utiliser un clip…**. Choisissez une vidéo ou un GIF, l'extrait et la partie de l'image, puis vérifiez les points. **Utiliser ces images** remplace toute l'animation, et un seul **Annuler** l'annule.",
 "A drained ball comes straight back. The clock on the screen waits while no ball is in play. When the time is up, the next drain ends that player's turn.": "Une bille perdue revient aussitôt. Le chrono à l'écran attend tant qu'aucune bille n'est en jeu. Une fois le temps écoulé, la prochaine bille perdue termine le tour du joueur.",

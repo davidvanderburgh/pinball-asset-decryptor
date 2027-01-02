@@ -267,6 +267,7 @@ static void spk_load(const char *dir)
     if (!f) return;
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
+        if (!strcmp(line, "off")) { fclose(f); return; }      /* it was on in an earlier build */
         char *v = strchr(line, ' ');
         if (v) *v++ = 0; else v = line + strlen(line);
         if (!strcmp(line, "fifo")) snprintf(spk.fifo, sizeof spk.fifo, "%s", v);

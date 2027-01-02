@@ -14564,8 +14564,8 @@ def _cabs_for_build(assets_dir, dest_is_device, log, ext4_available=None):
     if why:
         log("Expression lights: left out of this build: %s." % why.rstrip("."), "warning")
         return None, []
-    log("Expression lights: %d show(s) of the project's, each with its song. %s" % (len(shows), _CS.INSIDER_WORDS),
-        "info")
+    log("Expression lights: %d show(s) of the project's: %s. %s" % (len(shows), _CS.played_words(shows),
+                                                                    _CS.INSIDER_WORDS), "info")
     return prof, shows
 
 

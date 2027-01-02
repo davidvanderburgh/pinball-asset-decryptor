@@ -97,7 +97,7 @@ def test_shows_normalize_and_write_the_runtimes_file():
     assert k["loop"] is True and k["speakers"] == []
     assert k["blades"][0] == {"fx": "sweep_up", "ms": 3000, "a": "#FF0000", "b": "#000010", "rate": 5, "blend": 3000}
     assert k["blades"][1]["fx"] == "solid" and k["blades"][1]["ms"] == CS.STEP_MS_MIN
-    assert CS.problems(shows[1]) == ["It plays with no song: pick the song it goes with."]
+    assert CS.problems(shows[1]) == ["It plays with no song: pick what it plays with."]
     plays = {77: [384, 385], 78: [384], 79: [385, 384], 80: [None]}
     assert CS.sids_for_slot(plays, 384) == [77, 78]
     text, skipped = CS.cfg_text(shows, {384: CS.sids_for_slot(plays, 384)}, only=True)
@@ -212,7 +212,7 @@ def test_the_build_puts_cabshow_cfg_beside_the_runtime(tmp_path):
         CS.title_refusal = orig
     text = open(result.cabshow_file, encoding="utf-8").read().splitlines()
     assert text[1:4] == ["only", "show 77 0 Kashmir", "blades pulse 500 0xffffff 0x000000 0 0"]
-    assert any("Nothing" in w for w in said) and result.lines == ["expression lights: 1 show(s), each played with its song"]
+    assert any("Nothing" in w for w in said) and result.lines == ["expression lights: 1 show(s): 1 with its song"]
 
 
 def test_cabshow_cfg_is_a_file_the_install_carries():

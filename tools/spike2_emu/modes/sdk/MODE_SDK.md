@@ -8394,6 +8394,12 @@ the inserts (from index 256, up to 160): `pm_lamp_count` and every insert call s
                                                of light shows alone stays on Insider Connected
     show <sound ids a,b,c> <loop 0|1> <name>   a show, started whenever the game's sound worker takes a request
                                                whose sound list names one of the ids (0: by name only)
+    when <attract|game>                        PAD-2835: the show above (`show 0 ...`) plays in attract mode, or while a
+                                               game is played: under every song's or mode's show, which it gives way to
+                                               and comes back after. Several for one state take turns; loop 1 = it comes
+                                               round again, 0 = once each time the state begins. A tilt, the match and
+                                               the operator menu (value mode_mask_menu, 0x100 in the mode mask) are
+                                               neither, so the menu's light tests have the lights to themselves
     blades <fx> <ms> <a> <b> <rate> <blend>    a step of the blades' lane (colours 0xRRGGBB)
     speakers <fx> <ms> <a> <b> <rate> <blend>  a step of the speaker lights' lane
     split <blades|speakers>                    this lane's right side has steps of its own (PAD-2675)

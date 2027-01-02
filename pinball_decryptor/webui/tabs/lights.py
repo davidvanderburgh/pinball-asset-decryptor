@@ -27,7 +27,7 @@ from .base import TabService, rpc
 from .lights_patterns import PatternCalls
 
 INTRO = ("Light shows of your own for the cabinet's expression lights - the blades down its sides and the speaker "
-         "lights - each played with the song it goes with, so a song you replaced gets lights that follow it.")
+         "lights. Each one plays with a song, in attract mode or while a game is played.")
 INSIDER = ("These shows change only the cabinet's lights, not the game or its scores: a card that carries only these "
            "shows stays on Insider Connected.")
 #: PAD-2139: the page's intro on a JJP, Spooky or Pinball Brothers game
@@ -277,7 +277,7 @@ class LightsTab(PatternCalls, TabService):
         from ...plugins.stern import cab_shows as CS
         self.set(project="", available=False, why="", reading=False, lights=[], rows=[], songs=[], shows=[], intro=INTRO,
                  insider=INSIDER, running=False, peaks={}, problems=[], max=CS.SHOWS_MAX, making=False, auto_note="",
-                 stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="", maker=None,
+                 stock=[], stock_meta={}, stock_why="", song_missing={}, recs=[], recording=False, rec_note="", rec_made=None, whens=[], maker=None,
                  ai={"busy": False, "note": ""}, back=None, grow=None,
                  fx=[{"key": k, "label": v[0], "group": v[1], "uses": v[2]} for k, v in CS.FX.items()],
                  presets=[{"key": p[0], "label": p[1]} for p in CS.PRESETS],
@@ -384,7 +384,7 @@ class LightsTab(PatternCalls, TabService):
         self._follow_files()
         self._added = {}
         backbox = bool(lights) and all(x["lane"] == 1 for x in lights)
-        self.set(intro=BACKBOX_INTRO % ML.where(mk, lights) if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", project=self._project, reading=False, available=not why, why=why, lights=lights, rows=CP.strips(lights), stock=[],
+        self.set(intro=BACKBOX_INTRO % ML.where(mk, lights) if backbox else JJP_INTRO if mk == "jjp" else MAKER_INTRO, insider="", whens=[], project=self._project, reading=False, available=not why, why=why, lights=lights, rows=CP.strips(lights), stock=[],
                  stock_meta={}, stock_why="", addable=False, added={},
                  maker={"key": mk, "name": ML.MAKER_NAMES[mk], "label": label, "page": ML.page_name(mk),
                         "title": getattr(CM, "display_name", lambda x: x)(label) if label else "",
@@ -557,7 +557,8 @@ class LightsTab(PatternCalls, TabService):
         if mk:
             self._maker_read(mk)
             return
-        self.set(maker=None, intro=INTRO, insider=INSIDER)
+        from ...plugins.stern import cab_shows as CS
+        self.set(maker=None, intro=INTRO, insider=INSIDER, whens=[{"key": k, "label": v} for k, v in CS.WHEN.items()])
         folder = self._folder()
         self._project = folder
         rid = self._read_id
@@ -689,16 +690,14 @@ class LightsTab(PatternCalls, TabService):
         return True
 
     @staticmethod
-    def _record(folder, seconds, s3=None):
-        import subprocess
-        import tempfile
-        from ...core import rigslot
+    def _rec_source(folder):
+        """What is sampled for project *folder*: ``(game label, the cabinet's places, their channels, whether the game is a
+        Spike 3 one)``. Raises RecError."""
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
         from ...plugins.stern import lampmap as LM
         from ...plugins.stern import mode_project as MP
         from ...plugins.stern import title_reader as TR
-        from .. import emulate_core as EC
         got = MP.project_card(folder)
         card = getattr(got, "image", "") if got is not None else ""
         if not card or not os.path.isfile(card):
@@ -716,6 +715,17 @@ class LightsTab(PatternCalls, TabService):
             chans = CR.channels(elf) if places else []
         if not places:
             raise CR.RecError("this game has no cabinet lights of its own to record")
+        return prof.label if prof is not None else "The game", places, chans, a64
+
+    @staticmethod
+    def _sample(src, seconds, s3=None):
+        """*seconds* of the running game's cabinet lights, as a recording's bytes (*src*: _rec_source). Raises RecError."""
+        import subprocess
+        import tempfile
+        from ...core import rigslot
+        from ...plugins.stern import cab_rec as CR
+        from .. import emulate_core as EC
+        _label, _places, chans, a64 = src
         # parity: dispatch, a Spike 3 run is found by its rig slot
         if a64 and not s3:
             raise CR.RecError("the game in the emulator is not this project's: start its card with Run in emulator")
@@ -734,14 +744,118 @@ class LightsTab(PatternCalls, TabService):
             if r.returncode != 0:
                 raise CR.RecError(last or (r.stderr or "").strip()[-200:] or "the rig said nothing")
             with open(tmp, "rb") as f:
-                data = f.read()
+                return f.read()
         finally:
             try:
                 os.remove(tmp)
             except OSError:
                 pass
-        label = prof.label if prof is not None else "The game"
-        return CR.save(folder, CR.free_name(folder, label), label, places, data)
+
+    def _record(self, folder, seconds, s3=None, what="", src=None):
+        from ...plugins.stern import cab_rec as CR
+        src = src or self._rec_source(folder)
+        data, label, places = self._sample(src, seconds, s3), src[0], src[1]
+        return CR.save(folder, CR.free_name(folder, label + what), label, places, data)
+
+    # -- PAD-2835: the game's own attract lights, in one press ---------------------------------------------------------
+    #: the longest the emulator may take to begin, and a card to reach attract, s (a Spike 3 card's first start fills its
+    #: cache: many minutes), how long the lights must have been lit by then, and how long a look at them takes
+    ATTRACT_START, ATTRACT_WAIT, ATTRACT_LIT, ATTRACT_LOOK = 180, 2400, 20, 2
+
+    @rpc
+    def attract_lights(self, seconds=120):
+        """Bring in the game's own attract lights: the project's card is started in the emulator as it came (none of the
+        project's changes: a show of his already on attract would be what is recorded), its cabinet lights are recorded
+        in attract (two minutes: AC/DC's attract comes round every 75 s), and the recording becomes a show for attract mode.
+        The emulator is stopped after."""
+        if self._maker():  # parity: cabrec.sh reads Stern's node boards on Stern's rig; the others' games drive theirs by code
+            return False
+        from ...plugins.stern import mode_project as MP
+        if not self._project or self.get("recording"):
+            return False
+        if len(self._shows) >= self._max():
+            self.set(rec_note="This project has room for no more shows: delete one first.")
+            return False
+        emu, folder = self.window.service("emulate"), self._project
+        got = MP.project_card(folder)
+        card = getattr(got, "image", "") if got is not None else ""
+        if emu is None or not card or not os.path.isfile(card):
+            self.set(rec_note="Not recorded: the card this project was extracted from is not on this PC.")
+            return False
+        spike3 = MP.card_arch(card) == "a64"  # parity: dispatch, each era has its own rig
+        why = emu.launch_stock(card, spike3)
+        if why:
+            self.set(rec_note="Not recorded: %s." % why.rstrip("."))
+            return False
+        seconds = max(5, min(600, int(seconds or 60)))
+        self.set(recording=True, rec_note="Starting the game in the emulator, without your changes. Its attract lights are "
+                                          "recorded once they are on.")
+
+        def say(text):
+            self.ctx.loop.post(lambda: self.set(rec_note=text))
+
+        def work():
+            note, made = "", None
+            try:
+                src = self._rec_source(folder)
+                s3 = self._attract_wait(emu, src, spike3)
+                say("Recording the attract lights for %d s..." % seconds)
+                made = self._record(folder, seconds, s3, " attract", src)
+            except Exception as e:                      # noqa: BLE001 - said on the page
+                note = "Not recorded: %s." % str(e).rstrip(".")
+            self.ctx.loop.post(lambda: self._attract_done(emu, folder, note, made))
+
+        threading.Thread(target=work, daemon=True, name="attract-record").start()
+        return True
+
+    def _attract_wait(self, emu, src, spike3):
+        """Until the game in the emulator lights its cabinet and goes on doing so: the rig slot of a Spike 3 run."""
+        import time
+        from ...plugins.stern import cab_rec as CR
+        t0, lit, seen = time.monotonic(), None, False
+        while time.monotonic() - t0 < self.ATTRACT_WAIT:
+            time.sleep(1)
+            up, busy, error = emu.run_state()
+            seen = seen or up or busy
+            if error or (seen and not up and not busy):
+                raise CR.RecError(error or "the emulator stopped before the game reached attract mode")
+            if not seen and time.monotonic() - t0 > self.ATTRACT_START:
+                raise CR.RecError("the emulator did not start")
+            if not up:
+                continue
+            s3 = getattr(emu, "_s3_slot", None) if spike3 else None  # parity: dispatch, each era has its own rig
+            if not self._lights_on(src, s3):
+                lit = None
+            elif lit is None:
+                lit = time.monotonic()
+            elif time.monotonic() - lit >= self.ATTRACT_LIT:
+                return s3
+        raise CR.RecError("the game's cabinet lights stayed dark")
+
+    def _lights_on(self, src, s3):
+        """Whether the running game's cabinet lights are on and moving now: a short look, kept nowhere."""
+        from ...plugins.stern import cab_rec as CR
+        try:
+            data = self._sample(src, self.ATTRACT_LOOK, s3)
+        except CR.RecError:                             # not up yet, or nothing moved
+            return False
+        return any(data[CR.HEAD:])
+
+    def _attract_done(self, emu, folder, note, made):
+        try:
+            emu.stop()
+        except Exception:                               # noqa: BLE001 - its own page says how the stop went
+            pass
+        i = -1
+        if made and folder == self._project:
+            self._record_done(folder, "", made)
+            i = self.from_rec(made["name"], "attract")
+            note = "Recorded the game's attract lights (%.0f s) and made a show of them for attract mode." % made["seconds"]
+        elif made:
+            note = ""                                   # another project is open now: it is in the one it was made for
+        self.set(recording=False, rec_note=note)
+        if i >= 0:
+            self.set(rec_made={"n": ((self.get("rec_made") or {}).get("n") or 0) + 1, "i": i})
 
     def _record_done(self, folder, note, made):
         self.set(recording=False, rec_note=note)
@@ -751,9 +865,9 @@ class LightsTab(PatternCalls, TabService):
             self._paint()
 
     @rpc
-    def from_rec(self, name):
+    def from_rec(self, name, when=""):
         """A new show of the project's that plays recording *name* whole, over and over, on each lane it has
-        lights for here; returns its index."""
+        lights for here (*when*: what it plays with, :data:`.cab_shows.WHEN`); returns its index."""
         from ...plugins.stern import cab_rec as CR
         from ...plugins.stern import cab_shows as CS
         r = CR.find(self._project, str(name)) if self._project else None
@@ -763,11 +877,9 @@ class LightsTab(PatternCalls, TabService):
         lanes = {L["lane"] for L, m in zip(self.get("lights") or [], mp) if m >= 0}
         ms = max(CS.STEP_MS_MIN, min(CS.STEP_MS_MAX, r["period"] * r["frames"]))
         st = {"fx": CS.REC, "ms": ms, "rec": r["name"], "from": 0}
-        cur = self.get("songs") or []
-        s = CS.norm_show({"name": r["name"][:CS.NAME_MAX], "slot": None, "loop": True,
+        s = CS.norm_show({"name": r["name"][:CS.NAME_MAX], "slot": None, "when": when, "loop": True,
                           "blades": [st] if 0 in lanes else [], "speakers": [st] if 1 in lanes else []})
         s["name"] = CS.name_apart(s["name"], {x["name"] for x in self._shows})
-        _ = cur
         if self._maker():
             s = self._maker_norm(s)
         self._shows.append(s)
@@ -845,13 +957,15 @@ class LightsTab(PatternCalls, TabService):
     @rpc
     def new_show(self, preset="blank", slot=None):
         """A new show from a ready-made one (or blank), for the song in *slot* when given (or the song list's ``id`` of
-        one, a file added to a song too: PAD-2637); returns its index."""
+        one, a file added to a song too: PAD-2637; PAD-2835: or one of cab_shows.WHEN); returns its index."""
         from ...plugins.stern import cab_shows as CS
         if not self._project or len(self._shows) >= self._max():
             return -1
         s = CS.norm_show(CS.preset(str(preset)))
         song = self._song_of(slot) if isinstance(slot, str) else None
-        if song and song.get("ver"):
+        if slot in tuple(CS.WHEN):
+            s["when"] = slot
+        elif song and song.get("ver"):
             s.update(slot=song["slot"], ver=song["ver"], file=song["file"])
             s["name"] = os.path.splitext(song["file"])[0][:CS.NAME_MAX].strip() or s["name"]
         else:
@@ -966,7 +1080,7 @@ class LightsTab(PatternCalls, TabService):
         first, left = self._take_in(shows, same, prof.label if prof is not None else "its game",
                                     lambda rec: CR.copy_into(folder, self._project, rec),
                                     "%%d show(s) copied from %s%s" % (src.replace("%", "%%"), "" if same else
-                                                                      ", each to have its song picked here"))
+                                                                      ", each song's show to have its song picked here"))
         for name, why in left:
             self.log("%s: \"%s\" from %s was not copied: %s." % (self.rail_label(), name, src, why), "warning")
         return first
@@ -1145,7 +1259,7 @@ class LightsTab(PatternCalls, TabService):
             compat.messagebox.showinfo(title, "\n\n".join(lines))
         else:
             self.toast("Loaded %d show%s%s" % (n, "" if n == 1 else "s",
-                                               "" if same else ". They come from another game, so pick a song for each."),
+                                               "" if same else ". They come from another game, so pick a song for each one that had one."),
                        "ok")
         return first
 

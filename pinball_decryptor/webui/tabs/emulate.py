@@ -1375,7 +1375,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                scenes_on=self._scene_edits_on() or self._spike3_era())
 
     def _overrides_wanted(self):
-        if not self.emulate_overrides_var.get() or self._assets_var is None:
+        if self._stock_run or not self.emulate_overrides_var.get() or self._assets_var is None:
             return None
         assets = self._assets()
         if not assets:
@@ -3428,6 +3428,26 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         self._spike3_why = ""
         self.start()
 
+    #: PAD-2835: 1 while :meth:`launch_stock` starts a run: none of the project's edits go into it, whatever the tick says
+    _stock_run = False
+
+    def launch_stock(self, path, spike3):
+        """PAD-2835: start the card *path* as it is, with none of the project's edits in the run (the tick for them stays
+        as it was). ``""``, or why it did not start."""
+        if self._last_up or self._starting or self._stopping or self._launched():
+            return "the emulator is already running: stop it first"
+        self.last_refusal = ""
+        self._stock_run = True
+        try:
+            self.launch_spike3_card(path) if spike3 else self.launch_card(path)  # parity: dispatch, each era has its own rig
+        finally:
+            self._stock_run = False
+        return str(self.last_refusal or "")
+
+    def run_state(self):
+        """PAD-2835: ``(up, busy, error)`` of this tab's run, for a caller off the page's thread."""
+        return bool(self._last_up), bool(self._starting or self._stopping or self._launched()), self._start_error or ""
+
     def launch_with(self, prepare):
         """Item 127, Try it: Start with a caller's one-shot preparation.
         Returns whether the launch was accepted; ``last_refusal`` says why
@@ -3947,6 +3967,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
         card = self._card()
         # PAD-2115: "apply my edits" - the project's edits as an override set, no card built
         ovr = self._overrides_wanted() if prepare is None else None
+        stock = self._stock_run             # PAD-2835: nobody is there to press Guided Setup away
         # sound on, and the panel's volume / Mute follow it LIVE through
         # audio_ctl.json, as on Spike 2 - deciding Mute once at Start meant a
         # box unticked after Start never sounded (David). Off only for the
@@ -4023,7 +4044,7 @@ class EmulateTab(BootShowMixin, EmulateLogMixin, MachineReplayMixin, EmulateMode
                                             self._paint_run_btn()))
                         return
                     mode_so, mode_files = got
-                walk = False
+                walk = stock
                 if prepare is not None:
                     more = self._s3_prepare(prepare, card)
                     if more is None:

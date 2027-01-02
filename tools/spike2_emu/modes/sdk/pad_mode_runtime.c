@@ -54701,9 +54701,10 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
     C = cap_take();
     N = nm_take();
     P = ph_take();
+    mvz_up = mvz_take();
     for (s = 0; s < GFX_SETS; s++) work |= gfx_set[s].state == GFX_LOADED || gfx_set[s].state == GFX_DROP;
     for (s = 0; s < FLIP_FBS; s++) held |= flip_fb[s].fb != 0;
-    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || held)) {
+    if (gfx_gl_ok >= 0 && (work || L->n_v > 6 || L->cover || R || C || N || P || mvz_up || held)) {
         unsigned long long t = gfx_now_us(), dt;
         int mine = L->n_v > 6 || L->cover;
         if (!fx.CurrentContext()) {
@@ -54713,7 +54714,7 @@ static int flip_wrap(int fd, unsigned crtc, unsigned fb, unsigned flags, void *d
         flip_cur_fd = fd;
         flip_cur_fb = fb;
         gfx_frame(0, 0, L, mine, R, C, N, P);
-        if (mine || R || C || N || P) {
+        if (mine || R || C || N || P || mvz_up) {
             unsigned q = (mine ? L->quads : 0) + (R ? R->quads : 0) + (C ? C->quads : 0) + (N ? N->quads : 0)
                          + (P ? P->quads : 0);
             gfx_drawn++;

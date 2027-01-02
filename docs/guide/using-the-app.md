@@ -211,6 +211,7 @@ project: the Replace, Write and Mod Pack tabs all work out of it.
   - **Pinball Brothers, Spooky, American Pinball, Barrels of Fun, Pedretti:**
     it is beside the file box on the **Select card** tab.
   - A Stern Spike 3 card is locked, so add its OTP key first.
+  - On a Spike 3 multi-boot card the zip also has the boot menu's log of its last two starts.
   - Rob Zombie, America's Most Haunted, Domino's and Jetsons keep no logs on
     their cards.
   - A Chicago Gaming machine that runs from the storage on its board keeps

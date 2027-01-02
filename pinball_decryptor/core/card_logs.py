@@ -21,6 +21,8 @@ import time
 import zipfile
 from dataclasses import dataclass
 
+from . import ext4_journal
+from .ext4_reader import Ext4Reader
 from .partition_image import PartitionImage
 
 FILE_MAX = 2 * 1024 * 1024
@@ -310,6 +312,9 @@ def save(source, zip_path, *, maker="", keyfile=None, log=None, progress=None, c
     try:
         img, label = _open(source, maker, keyfile)
         with img:
+            for reader in getattr(img, "_readers", {}).values():
+                if isinstance(reader, Ext4Reader):      # switched off at the wall: the newest lines are in its journal
+                    ext4_journal.replay(reader)
             files, lines, ours = collect(img, cancel, maker, label)
             looked = PLACES[maker].paths if maker in PLACES else ("/dump/**",)
     except CardLogsError as e:
